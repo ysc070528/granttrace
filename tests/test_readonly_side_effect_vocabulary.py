@@ -326,6 +326,21 @@ class RunTogetherWordTests(unittest.TestCase):
                 self.assertIsNone(concrete_path_risk("GET", "/reports/" + value))
                 self.assertIsNone(read_only_risk(endpoint("GET", operation_id=value)))
 
+    def test_a_folding_that_changes_letters_is_read_in_one_case(self) -> None:
+        # The dotless i and the long s fold to ASCII letters; the writer's case changes cannot be
+        # mapped onto the folded word, so it is read as written in one case (the stricter reading).
+        for value in ("w\u0131thdrawall", "\u017fubmitorder", "W\u0130THDRAWALL"):
+            with self.subTest(value=value):
+                self.assertIsNotNone(concrete_path_risk("GET", "/reports/" + quote(value, safe="")))
+
+    def test_a_read_and_a_write_word_run_together_only_when_the_write_is_whole(self) -> None:
+        for value in ("getandsettings", "findorderstatus", "listandsettings"):
+            with self.subTest(read=value):
+                self.assertIsNone(concrete_path_risk("GET", "/reports/" + value))
+        for value in ("getandset", "getandsetall", "findorinsertrow"):
+            with self.subTest(compound=value):
+                self.assertIsNotNone(concrete_path_risk("GET", "/reports/" + value))
+
     def test_the_router_and_word_readings_still_agree_on_lower_case_ascii(self) -> None:
         # concrete_path_risk skips the router reading for lower-case ASCII pieces; both readings must agree.
         for piece in RUN_TOGETHER + DERIVED_WORDS + tuple(SIDE_EFFECT_VERBS):

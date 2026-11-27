@@ -33,6 +33,7 @@ import json
 import tempfile
 import threading
 import unittest
+import unittest.mock
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -538,6 +539,85 @@ class RefusalConclusionTests(_LoopbackCase):
         self.assertIsNotNone(result.refusal)
         refusals = getattr(auditor._request_accounting, "refusals", None) or []
         self.assertEqual([item["safety_signal"] for item in refusals], ["write_authorization"])
+
+
+# ---------------------------------------------------------------------------
+# Fail-closed branches of the new checks
+# ---------------------------------------------------------------------------
+
+class FailClosedBranchTests(_LoopbackCase):
+    """Every branch that cannot decide refuses; none of them lets a request leave."""
+
+    def test_an_authorization_is_used_only_for_its_own_request(self) -> None:
+        url = self.recorder.origin + "/users/1001"
+        authorization = WriteAuthorization("PATCH", url)
+        self.assertFalse(authorization.use("PUT", url))
+        self.assertFalse(authorization.use("PATCH", url + "/x"))
+        self.assertTrue(authorization.allows("PATCH", url))
+        self.assertTrue(authorization.use("PATCH", url))
+        self.assertFalse(authorization.use("PATCH", url))
+        self.assertFalse(authorization.allows("PATCH", url))
+
+    def test_an_authorization_used_after_the_decision_is_refused(self) -> None:
+        # Another request uses the authorization between this request's decision and its send.
+        transport = _transport()
+        url = self.recorder.origin + "/users/1001"
+        authorization = WriteAuthorization("PATCH", url)
+        with unittest.mock.patch.object(WriteAuthorization, "use", return_value=False):
+            attempts: List[int] = []
+            result = transport.send("PATCH", url, {}, {"role": "x"}, write_authorization=authorization,
+                                    on_attempt=lambda: attempts.append(1))
+        self.assert_refused(result, attempts, "write_authorization", "transport_base")
+
+    def test_the_write_decision_refuses_an_invalid_method(self) -> None:
+        from core.transport import write_authorization_risk
+
+        for method in ("GET ", "", "PA TCH"):
+            with self.subTest(method=method):
+                risk = write_authorization_risk(method, self.recorder.origin + "/x", None)
+                self.assertIsNotNone(risk)
+                assert risk is not None
+                self.assertEqual(risk["safety_signal"], "method")
+
+    def test_a_prebuilt_request_with_an_invalid_method_and_a_body_is_refused_for_its_method(self) -> None:
+        request = urllib.request.Request(self.recorder.origin + "/users/1001", data=b"{}", method="GET ")
+        decision = _transport().request_decision(request)
+        self.assertIsNotNone(decision)
+        assert decision is not None
+        self.assertEqual(decision["safety_signal"], "method")
+        self.assertEqual(decision["policy_layer"], "transport_request")
+
+    def test_target_paths_outside_or_unparseable_are_never_authorized(self) -> None:
+        auditor = _auditor(self.recorder.origin + "/api", _StateAuthorityAuditor, allow_write_tests=True,
+                           write_allowlist=["PATCH /users/{id}"],
+                           bola_config={"POST /users/search": {"read_only": True}})
+        base = self.recorder.origin + "/api"
+        self.assertEqual(auditor._target_path(base), "/")
+        self.assertEqual(auditor._target_path(base + "/users/1"), "/users/1")
+        self.assertIsNone(auditor._target_path(self.recorder.origin + "/apiv2/users/1"))
+        self.assertIsNone(auditor._target_path("http://[::1/users/1"))
+        self.assertIsNone(auditor._target_path(None))  # type: ignore[arg-type]
+        for url in (self.recorder.origin + "/users/search", "http://[::1/api/users/search"):
+            with self.subTest(post=url):
+                risk = auditor._post_declaration_risk(url)
+                self.assertIsNotNone(risk)
+                assert risk is not None
+                self.assertEqual(risk["safety_signal"], "post_read_only_declaration")
+        self.assertIsNone(auditor._post_declaration_risk(base + "/users/search"))
+        self.assertIsNone(auditor._write_request_risk("PATCH", base + "/users/1002"))
+        self.assertIsNotNone(auditor._write_request_risk("PATCH", "http://[::1/api/users/1002"))
+        self.assertEqual(self.recorder.take(), [])
+
+    def test_a_write_check_that_cannot_run_refuses(self) -> None:
+        auditor = _auditor(self.recorder.origin, _StateAuthorityAuditor, allow_write_tests=True,
+                           write_allowlist=["PATCH /users/{id}"])
+        url = self.recorder.origin + "/users/1002"
+        with unittest.mock.patch("core.auditor.read_path_risk", side_effect=ValueError("cannot parse")):
+            self.assertIsNotNone(auditor._write_request_risk("PATCH", url))
+        with unittest.mock.patch("core.auditor.WriteAuthorization", side_effect=ValueError("cannot build")):
+            result = auditor._http_request("PATCH", url, data={"role": "user"}, identity_name="visitor")
+        self.assert_refused(result, [], "write_authorization", "auditor")
+        self.assertEqual(auditor.stats["transport_attempts"], 0)
 
 
 if __name__ == "__main__":
