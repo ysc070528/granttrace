@@ -358,9 +358,20 @@ class IdentityTransportHardeningTests(unittest.TestCase):
                 return False
 
         Response.headers["Content-Type"] = "application/json; charset=unsupported-encoding"
-        auditor = APISentinelAuditor(str(ROOT / "openapi.json"), "http://127.0.0.1", request_delay=0)
-        with patch.object(auditor._transport.opener, "open", return_value=Response()):
-            result = auditor._http_request("PATCH", "http://127.0.0.1/users/2", {"role": "admin"}, "visitor")
+
+        # A write is sent only under the write gates (IND-08): write tests enabled, an allowlisted
+        # PATCH below the target and independent state authority.
+        class StateAuthorityAuditor(APISentinelAuditor):
+            def _authoritative_patch_state(self, ep, mutation_url, readback):
+                return {"role": "user"}
+
+        auditor = StateAuthorityAuditor(str(ROOT / "openapi.json"), "http://127.0.0.1", request_delay=0,
+                                        allow_write_tests=True,
+                                        write_allowlist=["PATCH /api/users/{user_id}/settings"])
+        with patch.object(auditor._transport.opener, "open", return_value=Response()) as opener:
+            result = auditor._http_request("PATCH", "http://127.0.0.1/api/users/2/settings", {"role": "admin"},
+                                           "visitor")
+        self.assertEqual(opener.call_count, 1)
         self.assertEqual(result.status, 0)
         self.assertIn("LookupError", result.error)
 

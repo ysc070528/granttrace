@@ -22,7 +22,7 @@ from unittest.mock import patch
 
 from core.auditor import APISentinelAuditor
 from core.models import HTTPResult
-from core.transport import HttpTransport
+from core.transport import HttpTransport, WriteAuthorization
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -101,7 +101,9 @@ class HttpTransportTests(unittest.TestCase):
     def test_default_headers_can_be_overridden(self) -> None:
         transport = _transport()
         with patch.object(transport.opener, "open", side_effect=OSError("stop")) as opener:
-            transport.send("PATCH", self.base + "/ok", {"accept": "text/plain"}, data={"a": 1})
+            # A write needs an explicit authorization for this method and URL (IND-08).
+            transport.send("PATCH", self.base + "/ok", {"accept": "text/plain"}, data={"a": 1},
+                           write_authorization=WriteAuthorization("PATCH", self.base + "/ok"))
         request = opener.call_args.args[0]
         self.assertEqual(request.get_header("Accept"), "text/plain")
         self.assertTrue(request.get_header("User-agent").startswith("GrantTrace/"))

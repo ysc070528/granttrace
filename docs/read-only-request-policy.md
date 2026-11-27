@@ -19,8 +19,10 @@ parameters handed to handlers, and lenient request-line parsing.
 
 The policy holds for the CLI and for the supported Python extension points
 (constructor arguments, `request_guard`, the documented auditor overrides
-`_http_request` and `_authoritative_patch_state`). It is not a sandbox
-against code running in the same Python process.
+`_http_request` and `_authoritative_patch_state`). A program that drives
+`APISentinelAuditor` or `HttpTransport` directly gets the same refusals as a
+CLI scan, including for writes (see Writes). It is not a sandbox against code
+running in the same Python process.
 
 ## Layers
 
@@ -30,9 +32,9 @@ sent.
 | Layer (`policy_layer`) | Where | Decides on |
 | --- | --- | --- |
 | configuration validation | `core.config_validator` | identities, method-override headers, read-only POST bodies, before any request |
-| `auditor` | `APISentinelAuditor._http_request` → `_request_risk` | method token; ambiguity; documented template metadata; concrete path |
-| `transport_request` | `HttpTransport.request_decision` → `request_refusal_risk` | method-override headers, write query strings, write POST bodies |
-| `transport_base` | `HttpTransport.read_policy_decision` → `concrete_request_risk` | method token; ambiguity; concrete path below the fixed `base_url` |
+| `auditor` | `APISentinelAuditor._http_request` → `_request_risk` | method token; GET/HEAD body; ambiguity; documented template metadata; concrete path; POST `read_only` declaration; write gates |
+| `transport_request` | `HttpTransport.request_decision` → `request_refusal_risk` | method-override headers, GET/HEAD bodies and body framing headers, write query strings, write POST bodies |
+| `transport_base` | `HttpTransport.request_decision` → `write_authorization_risk`, then `read_policy_decision` → `concrete_request_risk` | method token; write authorization; ambiguity; concrete path below the fixed `base_url` |
 | `transport_guard` | the optional `request_guard` (the auditor installs `_transport_request_risk`) | additional refusals only |
 
 The transport layers read the `urllib.request.Request` that is about to be
@@ -73,6 +75,66 @@ refused.
 
 A literal path and a template filled with the same value always get the same
 decision.
+
+### Action vocabulary
+
+GET, HEAD and a declared read-only POST read action words with one vocabulary;
+POST may only be stricter.
+
+* The generic write verbs (`create`, `update`, `delete`, `transfer`, `upload`,
+  ...) count in every form, plural and -ing included: `/transfers` and
+  `/uploads` are refused, as they have been since v2.7.
+* Side-effect words that are also resource nouns or states (`refund`, `redeem`,
+  `renew`, `purge`, `clear`, `drop`, `destroy`, `truncate`, `flush`, `wipe`,
+  `logout`/`log-out`, `signout`/`sign-out`, `unsubscribe`, `confirm`, `verify`,
+  `resend`, `retry`, `kill`, `ban`, `unban`, `unblock`, `unlock`, `rotate`,
+  `accept`, `decline`, `impersonate`, `run`, `rerun`, `reboot`, `restart`,
+  `shutdown`/`shut-down`, `abort`, `unarchive`, `unlink`, `unregister`,
+  `deregister`, `ensure`, `provision`, `spawn`, `materialize`) count in their
+  base form in a path piece, a filled value or an operationId:
+  `/payments/{id}/refund`, `/cache/purge`, `purgeCache`. Their plurals and -ing
+  forms are collections and states (`/refunds`, `/runs`, `/jobs/running`). For
+  GET and HEAD a following metadata word (`status`, `details`, `policy`,
+  `reason`, `count`, `id`...) makes a noun compound: `refund-status`,
+  `runDetails`.
+* In a summary or description a side-effect word names the operation's action
+  after a subject ("This endpoint refunds..."), as an imperative followed by a
+  word that is not a metadata noun ("Refund a payment", not "Refund details" or
+  the one-word title "Refund"), or inflected with an object of its own
+  ("Purges the cache", "Permanently purges all caches", "... and rotates its
+  secret").
+* A word written in one case (`deleteall`, `DELETEALL`, `createreport`,
+  `getorcreate`, `?action=purgeall`) gets the decision of its camelCase
+  spelling when it starts with an action verb of five or more letters and
+  continues with something other than an inflection or derivation of that
+  verb (`deleted`, `publishers`, `cancellations`, `enablement`, `refundable`).
+  Where the writer changed from lower to upper case (`ReSettlement`,
+  `deletedItems`, `createdAt`), a verb is split out only if that change falls
+  at the verb's end (`DeLeTeAlL`).
+
+## Writes
+
+`HttpTransport` sends GET, HEAD and POST under the read-only rules. Every other
+valid method is refused (`safety_signal: write_authorization`,
+`policy_layer: transport_base`) unless `send()` receives a
+`WriteAuthorization(method, url)` that names exactly the canonical method and
+the URL urllib sends. An authorization:
+
+* cannot name GET, HEAD or POST, and a read request that carries one is
+  refused;
+* is used by the first request it lets through and is not used by a request
+  that is refused for another reason;
+* relaxes no other rule: method-override headers and the request guard still
+  apply.
+
+`APISentinelAuditor._http_request` creates one for a PATCH or PUT only when
+every gate the CLI uses for writes holds: write tests are enabled, the URL is
+below the target and its path, as sent and once decoded, routes only to
+allowlisted operations of that method, and the auditor has independent state
+authority (only the built-in demo has one). Any other non-read method is
+refused. A POST is sent only to an operation declared `read_only: true` whose
+metadata passes the read-only checks (`safety_signal:
+post_read_only_declaration`); the declaration is read when the request is made.
 
 ## Query strings and bodies
 
@@ -121,30 +183,29 @@ A refusal is reported, never sent:
 * The vocabulary is heuristic. A read endpoint whose path or documentation
   names an action in words the rules do not know, or a write described only in
   prose such as "Permanently deletes jobs older than 30 days" (an adverb with a
-  bare plural object) or in the passive voice, is not recognised.
-* The GET and HEAD action vocabulary is much narrower than the POST one. Words
-  that the POST rules refuse but a GET path segment does not include refunds
-  and payment reversals (`refund`, `redeem`, `renew`), clearing caches and data
-  (`purge`, `clear`, `drop`, `destroy`), sessions and subscriptions (`logout`,
-  `signout`, `unsubscribe`), confirmation links (`confirm`, `verify`,
-  `resend`, `retry`) and administrative actions (`kill`, `ban`, `unlock`,
-  `rotate`); some, such as `truncate`, are refused by neither. A
-  specification that documents `GET /payments/{id}/refund` or
-  `GET /cache/purge` is scanned with the identities' real credentials. Review
-  the `--dry-run` plan for such operations before scanning a shared or
-  production target.
-* A word run together in a single case (`deleteall`, `DELETEALL`,
-  `createreport`, `getorcreate`) is not split into words, so it is not
-  recognised, although a case-insensitive router may route it to `DeleteAll`.
-  Mixed case, the dotless and dotted i and full width forms are recognised.
-* `HttpTransport` checks a request body only for POST. A GET or HEAD body
-  passed to it directly (a `_method`, an `action` or a GraphQL mutation) is
-  sent unchecked; the auditor never sends a body with GET or HEAD.
+  bare plural object) or in the passive voice, is not recognised. Review the
+  `--dry-run` plan before scanning a shared or production target.
+* A side-effect word (see Action vocabulary) counts in an identifier only in its
+  base form: an identifier that starts with its inflected form
+  (`refundsPayment`, `purgingCache`) is read as a noun. In prose, an inflected
+  form without an object ("Purges cached entries" for GET) or a one-word
+  imperative title ("Logout") is not recognised.
+* A word written in one case is split only after a verb of five or more
+  letters: `payinvoice`, `runjob` or `dropall` is not recognised, because too
+  many ordinary nouns begin with a short verb (`payload`, `runtime`,
+  `address`). Conversely a single-case adjective compound that begins with a
+  whole verb, such as `deleteditems`, is refused (SKIPPED with
+  `reason_category: safety_policy`); its camelCase spelling `deletedItems` is
+  read.
 * Values in data positions are data, as query values are; a handler that
   dispatches on a parameter value is outside what a request check can see.
-* `HttpTransport` sends a valid PATCH, PUT or DELETE passed to it directly: the
-  read-only rules cover GET, HEAD and POST, the methods the auditor reads
-  with.
+* `HttpTransport` cannot see the operator's `read_only` declarations. Used
+  directly, it sends a POST whose path names no action and whose body asks for
+  no write; the auditor refuses a POST to an operation that is not declared
+  read-only.
+* An identifier that mixes ASCII and other letters in one word is refused only
+  for a read-only POST; GET and HEAD read such identifiers as they are, as a
+  router compares them.
 * Authentication failures are not policy refusals. When the Visitor's or a
   role's credential has expired or is rejected (401), collection BOLA and the
   RBAC role checks can still conclude SECURE, because they have no proof that

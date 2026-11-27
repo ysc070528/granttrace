@@ -27,8 +27,13 @@
   cannot carry is refused.
 - A path piece in another letter case or in a form a case-insensitive router
   treats as equal (`wItHdRaW`, `wıthdraw`, `WİTHDRAW`, full width) is refused
-  like the action it routes to. Words run together in a single case
-  (`deleteall`, `DELETEALL`, `createreport`) are not yet recognised.
+  like the action it routes to. A word written in one case (`deleteall`,
+  `DELETEALL`, `createreport`, `getorcreate`) gets the decision of its
+  camelCase spelling when it starts with an action verb of five or more
+  letters; inflections and derivations (`deleted`, `publishers`,
+  `cancellations`) stay single words, and a lower-to-upper case change the
+  writer made (`ReSettlement`, `deletedItems`) is respected. This applies to
+  path pieces and filled values, operationIds and body or query action values.
 - A `name=value` pair in a path (matrix `;action=delete`, an exploded object)
   gets the same write-switch rules as the query string.
 - A `_method` or `X-HTTP-Method-Override` value in a query string or body is
@@ -49,11 +54,46 @@
   observation keeps its verdict and is marked `shared_observation_refused`.
   A 401 for an expired or rejected credential is a response, not a refusal,
   and is not covered (see `docs/read-only-request-policy.md`, Known limits).
+- GET and HEAD recognise the side effects the POST rules already knew:
+  payment reversals (`refund`, `redeem`, `renew`), clearing data (`purge`,
+  `clear`, `drop`, `destroy`, `truncate`, `flush`, `wipe`), session and
+  subscription ends (`logout`, `log-out`, `signout`, `unsubscribe`),
+  confirmation links (`confirm`, `verify`, `resend`, `retry`) and
+  administrative or lifecycle actions (`kill`, `ban`, `unlock`, `rotate`,
+  `impersonate`, `run`, `reboot`, `restart`, `shutdown`, `abort`, `accept`,
+  `decline` and others). A documented `GET /payments/{id}/refund` or
+  `GET /cache/purge`, or a safe template filled with such a value, is no
+  longer sent. In identifiers and paths only the base form names the action:
+  `/refunds`, `/runs`, `/jobs/running` and, for GET and HEAD, noun compounds
+  with a metadata word (`refund-status`, `runDetails`, "Retry policy") are
+  still read. In prose the word counts as an imperative or third-person
+  clause with an object ("Refund a payment", "Purges the cache"). What GET or
+  HEAD refuses, a declared read-only POST refuses as well.
+- Third-person forms of verbs that end in a consonant and "y" ("Modifies the
+  record", "Verifies the token") are recognised; they were spelt "modifys".
+- A declared read-only POST on a collection whose plural is a verb form
+  (`POST /refunds/search`, `POST /bans/search`) is no longer refused; base
+  and -ing forms (`/refunds/refund`, `/clearing/search`) still are.
+- A GET or HEAD request never carries a body. `HttpTransport` refuses a GET
+  or HEAD body (`{"_method": "DELETE"}`, a GraphQL mutation, any JSON value)
+  or a `Transfer-Encoding` or non-zero `Content-Length` header before any
+  connection (`policy_layer: transport_request`, `safety_signal:
+  request_body`); the auditor refuses it first (`policy_layer: auditor`).
+- `HttpTransport` sends GET, HEAD and POST under the read-only rules and
+  refuses every other method (PATCH, PUT, DELETE, OPTIONS, TRACE, WebDAV and
+  extension methods) unless `send()` receives a `WriteAuthorization` for
+  exactly that method and URL (`safety_signal: write_authorization`). An
+  authorization is used by the first request it lets through, cannot name GET,
+  HEAD or POST, and relaxes no other rule.
+- The Python API keeps the CLI's boundary. `APISentinelAuditor._http_request`
+  sends a PATCH or PUT only with write tests enabled, to a URL below the target
+  that routes only to allowlisted operations of that method, with independent
+  state authority, and then with a fresh `WriteAuthorization`; any other
+  method is refused. It sends a POST only to an operation declared
+  `read_only: true` whose metadata passes the read-only checks
+  (`safety_signal: post_read_only_declaration`).
 - Known limits of the read-only policy are listed in
-  `docs/read-only-request-policy.md`: the GET and HEAD action vocabulary is
-  narrower than the POST one (a documented `GET /payments/{id}/refund` or
-  `GET /cache/purge` is sent), words run together in one case are not split,
-  and a GET or HEAD body passed to `HttpTransport` directly is not checked.
+  `docs/read-only-request-policy.md`.
 - A read action no longer clears an operation whose name writes when the
   resource is missing. Compounds such as getOrCreateCart, findOrCreateUser,
   fetchOrGenerateKey, getOrInitializeSession, findOrInsertRow, getAndSet,

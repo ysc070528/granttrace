@@ -216,12 +216,52 @@ _CLAUSE_DETERMINERS = ("a", "an", "the", "this", "that", "these", "those", "all"
                        "some", "both", "its", "their", "your", "our", "his", "her", "my", "it", "them", "one")
 
 
+# Side effects that a documented GET or HEAD can trigger, beyond the generic _ACTIONS: payment
+# reversals, cache and data clearing, session and subscription ends, confirmation links, and
+# administrative and lifecycle actions. These words are also resource nouns ("/refunds", "/bans",
+# "/retries", "/unlocks") or states ("/jobs/running"), so in identifiers and paths only the base
+# form names the action (/payments/{id}/refund, purgeCache); for GET and HEAD a following metadata
+# word marks a noun compound (refund-status, runDetails). In prose they name the operation's own
+# action only in an imperative or third-person clause with an object. A declared read-only POST
+# refuses them as well. Base forms only.
+_SIDE_EFFECT_ACTIONS = (
+    "refund", "redeem", "renew", "purge", "clear", "drop", "destroy", "logout", "logoff", "signout", "signoff",
+    "unsubscribe", "confirm", "verify", "resend", "retry", "kill", "ban", "unban", "unblock", "unlock",
+    "rotate", "accept", "decline", "impersonate", "truncate", "flush", "wipe", "run", "rerun", "reboot",
+    "restart", "shutdown", "abort", "unarchive", "unlink", "unregister", "deregister",
+    "ensure", "provision", "spawn", "materialize", "materialise",
+)
+# Two-word spellings of the same actions: log-out, log_out, logOut, sign-out, shutDown.
+_SIDE_EFFECT_PHRASES = {"log out": "logs out", "log off": "logs off", "sign out": "signs out",
+                        "sign off": "signs off", "shut down": "shuts down"}
+# Verbs whose -ing form doubles the final consonant (running, banning, dropping, shutting).
+_DOUBLED_FINAL = frozenset({"reset", "submit", "stop", "transfer", "drop", "ban", "unban", "run", "rerun", "shut",
+                            "cancel"})
+# A side-effect word followed by one of these in a GET/HEAD identifier or summary is a noun
+# compound that names data about the action: refund-status, runDetails, "Retry policy".
+# "history", "logs", "list" and "records" are not here: "clear history" is an action.
+_NOUN_FOLLOWERS = (
+    "status", "statuses", "state", "states", "detail", "details", "info", "information", "summary", "summaries",
+    "count", "counts", "id", "ids", "metadata", "policy", "policies", "reason", "reasons", "type", "types",
+    "amount", "amounts", "eligibility", "date", "dates", "time", "times", "window", "windows", "rule", "rules",
+    "config", "configuration", "options", "limit", "limits", "quota", "quotas", "attempt", "attempts",
+)
+
+
+def _third_person_form(verb: str) -> str:
+    if len(verb) > 1 and verb.endswith("y") and verb[-2] not in "aeiou":
+        return verb[:-1] + "ies"  # modify -> modifies, verify -> verifies, retry -> retries
+    return verb + ("es" if verb.endswith(("s", "x", "z", "ch", "sh", "o")) else "s")
+
+
 def _word_forms(verbs: tuple[str, ...]) -> set[str]:
     forms = set(verbs)
     for verb in verbs:
+        # The historical "+s" spelling (modifys) is kept so no earlier match is lost.
         forms.add(verb + ("es" if verb.endswith(("s", "x", "z", "ch", "sh", "o")) else "s"))
+        forms.add(_third_person_form(verb))
         forms.add((verb[:-1] if verb.endswith("e") else verb) + "ing")
-        if verb in {"reset", "submit", "stop", "transfer", "drop", "ban", "unban"}:
+        if verb in _DOUBLED_FINAL:
             forms.add(verb + verb[-1] + "ing")
     return forms
 
@@ -231,7 +271,39 @@ def _alternation(forms: set[str]) -> str:
 
 
 def _third_person(verbs: tuple[str, ...]) -> set[str]:
-    return {verb + ("es" if verb.endswith(("s", "x", "z", "ch", "sh", "o")) else "s") for verb in verbs}
+    return {_third_person_form(verb) for verb in verbs}
+
+
+_SIDE_EFFECT_BASE = frozenset(_SIDE_EFFECT_ACTIONS) | frozenset(_SIDE_EFFECT_PHRASES)
+_SIDE_EFFECT_THIRD = frozenset(_third_person(_SIDE_EFFECT_ACTIONS)) | frozenset(_SIDE_EFFECT_PHRASES.values())
+_SIDE_EFFECT_ING = frozenset(
+    {(verb[:-1] if verb.endswith("e") else verb) + "ing" for verb in _SIDE_EFFECT_ACTIONS}
+    | {verb + verb[-1] + "ing" for verb in _SIDE_EFFECT_ACTIONS if verb in _DOUBLED_FINAL}
+    | {"logging out", "logging off", "signing out", "signing off", "shutting down"}
+)
+_NOUN_FOLLOWER_SET = frozenset(_NOUN_FOLLOWERS)
+
+# A single-case word that starts with an action verb continues as an inflection or derivation of
+# that verb (deleted, publishers, cancellations, enablement), or as the verb's object run together
+# with it (deleteall, createreport). Only these suffixes, alone or after a doubled final consonant,
+# make one word with the verb.
+_INFLECTION_SUFFIXES = frozenset({
+    "s", "es", "d", "ed", "r", "er", "ers", "rs", "or", "ors", "ing", "ings", "ion", "ions", "ation", "ations",
+    "ment", "ments", "able", "ables", "ible", "al", "als", "ance", "ances", "ence", "ences", "ee", "ees", "ive",
+    "ives", "ory", "ories", "ure", "ures", "ant", "ants", "ent", "ents", "ity", "ities", "ly", "less", "ful",
+    "ness", "ship", "age", "ages", "ist", "ists", "ism", "y", "ies", "ied", "ier", "iers", "ary", "aries",
+})
+# Ordinary nouns that begin with a whole action verb.
+_SINGLE_WORD_NOUNS = frozenset({"startup", "startups", "changelog", "changelogs"})
+# Shorter verbs are not split out of a single-case word: too many ordinary nouns begin with them
+# (payload, payroll, sendgrid, runtime, bandwidth, address).
+_SINGLE_CASE_MIN_VERB = 5
+
+
+def _inflection(verb: str, rest: str) -> bool:
+    """True when ``verb + rest`` is one word: an inflection or derivation of ``verb``."""
+    return rest in _INFLECTION_SUFFIXES or (len(rest) > 1 and rest[0] == verb[-1]
+                                            and rest[1:] in _INFLECTION_SUFFIXES)
 
 
 _STRONG_WRITE = _alternation(set(_COMPOUND_WRITE_VERBS))
@@ -271,51 +343,170 @@ _CREATED_ON_DEMAND = re.compile(
 )
 
 
+class _SingleCaseWords:
+    """Reads a word written in one case (deleteall, DELETEALL, getorcreate) as its camelCase spelling would be read.
+
+    A word starts with an action verb of at least _SINGLE_CASE_MIN_VERB letters and continues
+    with something other than an inflection or derivation of that verb: the verb and its object
+    run together, which a case-insensitive router may route to DeleteAll. A read action, a
+    conjunction and a write run together (getorcreate, findandmodify) are a compound write.
+    """
+
+    def __init__(self, verbs: Any, writes: Any, followers: bool) -> None:
+        long_verbs = {verb for verb in verbs if len(verb) >= _SINGLE_CASE_MIN_VERB and " " not in verb}
+        self._verbs = re.compile(r"(?:" + "|".join(sorted(long_verbs, key=lambda word: (-len(word), word))) + r")")
+        self._side_effects = _SIDE_EFFECT_BASE if followers else frozenset()
+        self._compound = re.compile(
+            r"(?:" + "|".join(sorted(_COMPOUND_READ_ACTIONS, key=lambda word: (-len(word), word))) + r")"
+            r"(?:or|else|otherwise|and|then|also)"
+            r"(?:" + "|".join(sorted(_COMPOUND_MODIFIERS, key=lambda word: (-len(word), word))) + r")?"
+            r"(?P<write>" + "|".join(sorted(set(writes), key=lambda word: (-len(word), word))) + r")"
+        )
+
+    def __call__(self, raw: str, words: str, routed: str) -> str:
+        """``"action"``, ``"compound"`` or ``""`` for one identifier or path piece."""
+        first = routed.split(" ", 1)[0] if routed else ""
+        if len(first) <= 3:
+            return ""
+        # Where the writer marked word starts with a lower-to-upper case change (ReSettlement,
+        # deletedItems, createdAt), a verb is split out only if one of them falls at its end
+        # (DeLeTeAlL): the camelCase reading already decides the rest.
+        boundaries = _case_boundaries(raw, first)
+        compound = self._compound.match(first)
+        if compound and not boundaries:
+            rest = first[compound.end():]
+            if not rest or not _inflection(compound.group("write"), rest):
+                return "compound"
+        if len(first) <= _SINGLE_CASE_MIN_VERB or first in _SINGLE_WORD_NOUNS:
+            return ""
+        match = self._verbs.match(first)
+        if not match:
+            return ""
+        verb = match.group(0)
+        rest = first[len(verb):]
+        if not rest or _inflection(verb, rest) or (boundaries and len(verb) not in boundaries):
+            return ""
+        if verb in self._side_effects and rest in _NOUN_FOLLOWER_SET:
+            return ""  # refundstatus reads as refundStatus: a noun compound for GET and HEAD.
+        return "action"
+
+
+_CASE_BOUNDARY = re.compile(r"(?<=[a-z0-9])(?=[A-Z])")
+_FIRST_RUN = re.compile(r"[A-Za-z0-9]+")
+
+
+def _case_boundaries(raw: str, first: str) -> frozenset:
+    """Offsets in ``first`` (the folded first word) where ``raw`` changes from lower to upper case.
+
+    Empty when the writer marked no word start, and also when the visible first word does not
+    fold to ``first`` letter for letter (a folding that changes length): the piece is then read
+    as written in one case, which is the stricter reading.
+    """
+    run = _FIRST_RUN.search(_visible(raw))
+    if not run or run.group().lower() != first:
+        return frozenset()
+    return frozenset(match.start() for match in _CASE_BOUNDARY.finditer(run.group()))
+
+
 class _ActionPatterns:
-    def __init__(self, verbs: tuple[str, ...], methods: str) -> None:
+    def __init__(self, verbs: tuple[str, ...], methods: str, *, post: bool = False) -> None:
         word = _alternation(_word_forms(verbs))
-        self.leading = re.compile(r"^" + word, re.IGNORECASE)
+        # Identifiers and paths: a declared read-only POST on a collection whose plural is a
+        # side-effect verb form (POST /refunds/search) is a read; base and -ing forms still count.
+        identifier_forms = _word_forms(verbs) - (_SIDE_EFFECT_THIRD if post else frozenset())
+        self.leading = re.compile(r"^" + _alternation(set(identifier_forms)), re.IGNORECASE)
         self.conjoined = re.compile(r"\b(?:and|then|also)\s+(?:it\s+)?" + word, re.IGNORECASE)
+        followers = "" if post else r"(?!\s+" + _alternation(set(_NOUN_FOLLOWERS)) + r")"
+        side_base = _alternation(set(_SIDE_EFFECT_BASE))
+        side_inflected = _alternation(set(_SIDE_EFFECT_THIRD | _SIDE_EFFECT_ING))
+        side_any = _alternation(set(_SIDE_EFFECT_BASE | _SIDE_EFFECT_THIRD | _SIDE_EFFECT_ING))
+        determiner = _alternation(set(_CLAUSE_DETERMINERS))
+        # Identifiers and paths: the base form leads (/payments/{id}/refund, purgeCache, log-out).
+        self.side_effect = re.compile(r"^" + side_base + followers, re.IGNORECASE)
+        # "getItemAndRefund", "Returns the token and rotates its secret".
+        self.side_conjoined = re.compile(
+            r"\b(?:and|then|also)\s+(?:it\s+)?(?:" + side_base + followers + r"|" + side_inflected + r"\s+"
+            + determiner + r")",
+            re.IGNORECASE,
+        )
         alternative = tuple(verb for verb in verbs + _COMPOUND_WRITE_VERBS + _ADJACENT_WRITE_VERBS
                             if verb not in _PROSE_EXCLUDED_VERBS)
         # "Get or create a cart", "Fetch or generate an API key": a read action
         # coordinated with a write at the start of a clause.
         self.alternative = re.compile(
             r"^(?:" + _alternation(_word_forms(_POST_READ_INTENTS + ("return",))) + r"|look\s+up)"
-            r"\s+(?:and\s+)?or\s+" + _alternation(_word_forms(alternative)),
+            r"\s+(?:and\s+)?or\s+" + _alternation(_word_forms(alternative) | _SIDE_EFFECT_BASE | _SIDE_EFFECT_THIRD),
             re.IGNORECASE,
         )
         # "Returns the cart, or creates one if none exists": a third-person verb
         # with its own object or condition; "by email or login name" is not one.
         self.alternative_clause = re.compile(
-            r"\bor\s+" + _alternation(_third_person(alternative))
+            r"\bor\s+" + _alternation(_third_person(alternative) | _SIDE_EFFECT_THIRD)
             + r"\s+" + _alternation(set(_PROSE_OBJECTS)),
             re.IGNORECASE,
         )
         subject = (r"(?:(?:this|the)\s+(?:(?:" + methods + r")\s+)?"
                    r"(?:endpoint|operation|request|api|method|" + methods + r")\s+"
                    r"(?:(?:is\s+(?:used|designed|intended)\s+to|will|may|can|also|is)\s+)?"
-                   r"|(?:will|may|can)\s+)?")
-        self.description = re.compile(r"^" + subject + word, re.IGNORECASE)
+                   r"|(?:will|may|can)\s+)")
+        self.description = re.compile(r"^" + subject + "?" + word, re.IGNORECASE)
         # "Permanently deletes the job", "This endpoint asynchronously triggers a
         # rebuild": one or two -ly adverbs before the operation's own verb, which
         # then takes an object of its own (a determiner or pronoun). Without that
         # object the words are usually a noun phrase: "Weekly updates for the team",
         # "Daily transfers summary". A grammatical frame, not more vocabulary.
         self.adverbial = re.compile(
-            r"^" + subject + r"(?:[a-z]+ly\s+){1,2}" + word + r"\s+" + _alternation(set(_CLAUSE_DETERMINERS)),
+            r"^" + subject + r"?(?:[a-z]+ly\s+){1,2}" + word + r"\s+" + determiner,
             re.IGNORECASE,
         )
         self.informational = re.compile(
             r"^" + word + r"\s+(?:are|were)\s+(?:available|supported|listed|documented|possible)\b",
             re.IGNORECASE,
         )
+        # Side effects in prose: after a subject ("This endpoint refunds"), as an imperative with
+        # a following word that is not a metadata noun ("Refund a payment", not "Refund details"
+        # or a one-word title "Refund"), or inflected with an object of its own ("Purges the
+        # cache", "Permanently purges all caches"); "Refunds for a payment" is a noun phrase.
+        self.side_description = re.compile(
+            r"^" + subject + side_any
+            + r"|^" + side_base + followers + r"\s+\w"
+            + r"|^" + side_inflected + r"\s+" + determiner
+            + r"|^" + subject + r"?(?:[a-z]+ly\s+){1,2}" + side_any + r"\s+" + determiner,
+            re.IGNORECASE,
+        )
+        run_verbs = set(verbs) | set(_SIDE_EFFECT_ACTIONS) | (set(_POST_IDENTIFIER_ACTIONS) if post else set())
+        writes = set(_COMPOUND_WRITE_VERBS) | set(_ADJACENT_WRITE_VERBS) | set(verbs) | set(_SIDE_EFFECT_ACTIONS)
+        self.single_case = _SingleCaseWords(run_verbs, writes, followers=not post)
+
+    def classify(self, raw: Any) -> str:
+        """``"action"``, ``"compound"`` or ``""`` for one identifier or path piece as written.
+
+        It is read as words (deleteReport), in the single case a case-insensitive router
+        compares (wItHdRaW) and, for a word written in one case, as the camelCase spelling the
+        router may route it to (deleteall as deleteAll).
+        """
+        if not isinstance(raw, str):
+            return ""
+        words = _words(raw)
+        if self.leading.search(words) or self.side_effect.search(words):
+            return "action"
+        # An ASCII piece without upper-case letters reads the same both ways.
+        routed = words if raw.isascii() and raw == raw.lower() else _routed_words(raw)
+        if routed != words and (self.leading.search(routed) or self.side_effect.search(routed)):
+            return "action"
+        return self.single_case(raw, words, routed)
+
+    def names_action(self, clause: str) -> bool:
+        """Whether one prose clause (already read as words) names the operation's own action."""
+        return bool((self.description.search(clause) and not self.informational.search(clause))
+                    or self.adverbial.search(clause) or self.conjoined.search(clause)
+                    or self.side_description.search(clause) or self.side_conjoined.search(clause))
 
 
 _READ_PATTERNS = _ActionPatterns(_ACTIONS, "get|head")
-_POST_PATTERNS = _ActionPatterns(_POST_ACTIONS, "get|head|post")
+_POST_PATTERNS = _ActionPatterns(_POST_ACTIONS, "get|head|post", post=True)
 _LEADING_READ_INTENT = re.compile(r"^" + _alternation(_word_forms(_POST_READ_INTENTS)), re.IGNORECASE)
-# Retained names: the GET/HEAD vocabulary is unchanged.
+# Retained names: the strong GET/HEAD vocabulary (all forms of _ACTIONS) is unchanged.
 _LEADING_ACTION = _READ_PATTERNS.leading
 _CONJOINED_ACTION = _READ_PATTERNS.conjoined
 
@@ -363,20 +554,23 @@ def _mixes_scripts(value: Any) -> bool:
 
 def _mutation_signal(endpoint: Dict[str, Any], patterns: _ActionPatterns, post: bool = False) -> Tuple[str, str]:
     """The metadata field that names a write, and the rule: "action" or "compound"."""
-    identifier = _words(endpoint.get("operation_id", ""))
-    if patterns.leading.search(identifier) or patterns.conjoined.search(identifier) or (
-            post and _POST_IDENTIFIER_LEADING.search(identifier)):
+    raw_identifier = endpoint.get("operation_id", "")
+    identifier = _words(raw_identifier)
+    identifier_kind = patterns.classify(raw_identifier)
+    if identifier_kind == "action" or patterns.conjoined.search(identifier) or (
+            patterns.side_conjoined.search(identifier)) or (post and _POST_IDENTIFIER_LEADING.search(identifier)):
         return "operation_id", "action"
-    if _COMPOUND_WRITE.search(identifier):
+    if identifier_kind == "compound" or _COMPOUND_WRITE.search(identifier):
         return "operation_id", "compound"
     path = str(endpoint.get("path", ""))
     # Object placeholders are data, not action names.
     path = re.sub(r"\{[^}]*\}", "", path)
-    segments = [_words(part) for part in path.split("/")]
-    if any(patterns.leading.search(words) or (post and _POST_IDENTIFIER_LEADING.search(words))
-           for words in segments) or any(patterns.leading.search(_routed_words(part)) for part in path.split("/")):
+    parts = path.split("/")
+    segments = [_words(part) for part in parts]
+    kinds = [patterns.classify(part) for part in parts]
+    if "action" in kinds or any(post and _POST_IDENTIFIER_LEADING.search(words) for words in segments):
         return "path", "action"
-    if any(_COMPOUND_WRITE.search(words) for words in segments):
+    if "compound" in kinds or any(_COMPOUND_WRITE.search(words) for words in segments):
         return "path", "compound"
     for field in ("summary", "description"):
         value = endpoint.get(field, "")
@@ -386,10 +580,7 @@ def _mutation_signal(endpoint: Dict[str, Any], patterns: _ActionPatterns, post: 
         # write verbs such as "Return the report created by POST".
         clauses = re.split(r"[.!?;\n]+", value)
         words = [_words(clause) for clause in clauses]
-        if any((patterns.description.search(clause)
-                and not patterns.informational.search(clause))
-               or patterns.adverbial.search(clause)
-               or patterns.conjoined.search(clause) for clause in words):
+        if any(patterns.names_action(clause) for clause in words):
             return field, "action"
         if any(patterns.alternative.search(clause) or patterns.alternative_clause.search(clause)
                or (_MISSING_RESOURCE.search(clause) and _CREATED_ON_DEMAND.search(clause))
@@ -506,10 +697,16 @@ _LINE_END = re.compile(r"[\r\n]")
 _BODY_MAX_NODES = 100000
 _BODY_ACTION_VERBS = re.compile(
     r"^" + _alternation(_word_forms(_POST_ACTIONS) | set(_COMPOUND_WRITE_VERBS) | set(_ADJACENT_WRITE_VERBS)
-                        | {"copy", "mutation"}), re.IGNORECASE)
+                        | set(_SIDE_EFFECT_BASE) | {"copy", "mutation"}), re.IGNORECASE)
 # Namespaced actions ("cart.create", "users:delete", "orders/bulk-insert") name
-# the write in a later word; only unambiguous verbs count there.
-_BODY_ACTION_ANY_WORD = frozenset(_POST_ACTIONS) | frozenset(_COMPOUND_WRITE_VERBS) | {"copy", "mutation"}
+# the write in a later word; only unambiguous verbs count there ("dry run" is not a run).
+_BODY_ACTION_ANY_WORD = (frozenset(_POST_ACTIONS) | frozenset(_COMPOUND_WRITE_VERBS)
+                         | (frozenset(_SIDE_EFFECT_ACTIONS) - {"run", "rerun"}) | {"copy", "mutation"})
+# A body or query action written in one case ("deleteall", "cart.DELETEALL", "getorcreate").
+_BODY_SINGLE_CASE = _SingleCaseWords(set(_POST_ACTIONS) | set(_SIDE_EFFECT_ACTIONS) | set(_COMPOUND_WRITE_VERBS),
+                                     set(_COMPOUND_WRITE_VERBS) | set(_ADJACENT_WRITE_VERBS) | set(_POST_ACTIONS)
+                                     | set(_SIDE_EFFECT_ACTIONS), followers=False)
+_BODY_PIECE = re.compile(r"[^\W_]+")
 
 
 # Request headers that make a server treat a request as another method.
@@ -599,8 +796,14 @@ def _action_names_write(value: str) -> bool:
     words = _words(value).split()
     if len(words) > 1 and words[1] == "with":
         return False  # A filter operator: startsWith, endsWith, beginsWith.
-    return bool(_BODY_ACTION_VERBS.search(" ".join(words))
-                or any(word in _BODY_ACTION_ANY_WORD for word in words[1:]))
+    if _BODY_ACTION_VERBS.search(" ".join(words)) or any(word in _BODY_ACTION_ANY_WORD for word in words[1:]):
+        return True
+    for piece in _BODY_PIECE.findall(_visible(value)):
+        piece_words = _words(piece)
+        routed = piece_words if piece.isascii() and piece == piece.lower() else _routed_words(piece)
+        if _BODY_SINGLE_CASE(piece, piece_words, routed):
+            return True
+    return False
 
 
 def _flag_asks_for_write(key: str, value: Any) -> bool:
@@ -814,14 +1017,12 @@ def concrete_path_risk(method: str, path: str) -> Optional[Dict[str, str]]:
         decoded = path
     for candidate in {path, decoded, re.sub(r"\{[^}]*\}", "", decoded)}:
         raw_pieces = [piece for part in candidate.split("/") for piece in part.split(";")]
-        pieces = [_words(piece) for piece in raw_pieces]
-        # An ASCII piece without upper-case letters reads the same both ways (_routed_words equals
-        # _words there), so only the other pieces need the router reading.
-        if any(patterns.leading.search(words) for words in pieces) or any(
-                patterns.leading.search(_routed_words(piece)) for piece in raw_pieces
-                if not (piece.isascii() and piece == piece.lower())):
+        # Each piece is read as words, in the router's single case and, when written in one
+        # case, as its camelCase spelling (_ActionPatterns.classify).
+        kinds = [patterns.classify(piece) for piece in raw_pieces]
+        if "action" in kinds:
             return {"safety_reason": reason, "safety_signal": "path"}
-        if any(_COMPOUND_WRITE.search(words) for words in pieces):
+        if "compound" in kinds or any(_COMPOUND_WRITE.search(_words(piece)) for piece in raw_pieces):
             return {"safety_reason": compound, "safety_signal": "path"}
     pairs = _path_pairs(decoded) if "=" in decoded else []
     kind = _body_write_kind([{name: value} for name, value in pairs]) if pairs else None

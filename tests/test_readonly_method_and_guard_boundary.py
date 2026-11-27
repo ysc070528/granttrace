@@ -26,7 +26,7 @@ from urllib.parse import quote, urlsplit
 
 import core.scan_safety as scan_safety
 from core.auditor import APISentinelAuditor
-from core.transport import HttpTransport
+from core.transport import HttpTransport, WriteAuthorization
 
 DANGEROUS = "/reports/withdraw"
 BENIGN = "/reports/summary"
@@ -290,9 +290,17 @@ class MethodSpellingEntryPointTests(_LoopbackCase):
             with self.subTest(method=method):
                 self.server.clear()
                 path = "/reports/search" if method == "POST" else "/reports/1001"
-                result = transport.send(method, self.server.origin + path, {}, data=data)
+                # A write is sent only with an explicit authorization for this method and URL (IND-08).
+                options = ({"write_authorization": WriteAuthorization(method, self.server.origin + path)}
+                           if method in ("PATCH", "PUT", "DELETE") else {})
+                result = transport.send(method, self.server.origin + path, {}, data=data, **options)
                 self.assertEqual(result.status, 200)
                 self.assertEqual(self.server.snapshot(), [(method, path)])
+                if options:
+                    self.server.clear()
+                    refused = transport.send(method, self.server.origin + path, {}, data=data)
+                    self.assertEqual(refused.status, 0)
+                    self.assertEqual(self.server.snapshot(), [])
 
     def test_rate_limit_retry_uses_the_canonical_read_method(self) -> None:
         auditor = self.auditor()
