@@ -53,7 +53,8 @@ PROSE_READS = ("Returns the logout URL", "Gets refund status", "Lists purge hist
                "Weekly updates for the team", "Daily transfers summary", "Refunds for a payment",
                "Refunds issued last month", "Run", "Refund", "Price change", "Dry run", "Last update",
                "Deletion status of a job", "Bulk delete status", "Deletion requests for the account",
-               "Permanently stored records", "Automatically generated report", "Job run", "Payment refund details")
+               "Permanently stored records", "Automatically generated report", "Job run", "Payment refund details",
+               "Ban", "Kill", "Unlock")
 
 
 class ShortVerbTests(unittest.TestCase):

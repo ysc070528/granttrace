@@ -409,13 +409,6 @@ def _trailing_action(words: str) -> bool:
                                            for word in head)
 
 
-# Action homographs (R-1): words that name a write when they are the action on a resource, and are
-# common read nouns otherwise: /accounts/{id}/close, closeTicket and "Resolve an incident" write;
-# closePrice, /tests/{id}/results, end-date, leave-requests and "Complete list of users" read.
-# Each word lists the objects it acts on and the objects it reads (resolveHostname). They are not in
-# the vocabulary: a plural (/posts) or a noun compound is a read. Where nothing but the word's
-# position tells (the last piece of a path, or the piece before it), the operation is refused unless
-# its metadata leads with a read action and names the word (_read_evidence).
 def _plurals(*words: str) -> FrozenSet[str]:
     forms = set()
     for word in words:
@@ -429,6 +422,56 @@ def _plurals(*words: str) -> FrozenSet[str]:
     return frozenset(forms)
 
 
+# Short verbs (R-2): a single-case word that is a vocabulary verb of four letters or fewer followed
+# exactly by one of these objects is that verb and its object (payinvoice, runjob, dropall). A short
+# verb followed by anything else begins an ordinary word (payload, runtime, address, stopwatch,
+# runbook, dropdown, lockfile), so the objects are a closed list. "file", "token" and "load" are not
+# objects here: lockfile, savepoint and payload are words.
+_SHORT_OBJECTS = _plurals("job", "task", "invoice", "order", "payment", "user", "account", "cache", "build",
+                          "workflow", "pipeline", "table", "database", "queue", "message", "member", "item",
+                          "container", "server", "process", "worker", "node", "pod", "subscription") | frozenset(
+    {"all", "everything", "now", "db", "dbs"})
+
+
+def _short_compound(word: str, verbs: FrozenSet[str]) -> bool:
+    """True when ``word`` (one word, one case) is a short verb of ``verbs`` run together with a listed object."""
+    return any(word.startswith(verb) and word[len(verb):] in _SHORT_OBJECTS
+               for verb in verbs if len(verb) <= 4 and " " not in verb)
+
+
+# Actions inside a longer piece (R-3): after one of these modifiers, or before one of these objects, a
+# vocabulary word in the middle of a piece of three or more words is the piece's action
+# (bulk-delete-users, do-refund-now, user-delete-all). "token" is not an object here: a
+# password-reset-tokens piece names tokens.
+_ACTION_MODIFIERS = frozenset({"bulk", "mass", "batch", "do", "force", "forced", "perform", "hard", "instant",
+                               "please"})
+_MEDIAL_OBJECTS = _SHORT_OBJECTS - frozenset({"db", "dbs"}) | frozenset({"immediately", "everyone", "users"})
+_MEDIAL_BLOCKERS = _TRAILING_BLOCKERS - _ACTION_MODIFIERS
+
+
+def _medial_action(words: str) -> bool:
+    """True when an action word inside a piece of three or more words is the piece's action."""
+    parts = words.split()
+    if len(parts) < 3 or parts[-1] in _NOUN_FOLLOWER_SET or parts[-1] in _RECORD_FOLLOWER_SET:
+        return False  # session-logout-url, user-delete-requests, user-logout-history: data about the action
+    for index in range(1, len(parts) - 1):
+        word = parts[index]
+        if word not in _TRAILING_ACTIONS or word in _TRAILING_NOUNS:
+            continue
+        if any(before in _MEDIAL_BLOCKERS or _VERSION_WORD.fullmatch(before) for before in parts[:index]):
+            return False  # get-user-logout-url, pre-delete-hooks, last-update-time, test-run-results
+        if parts[index - 1] in _ACTION_MODIFIERS or parts[index + 1] in _MEDIAL_OBJECTS:
+            return True
+    return False
+
+
+# Action homographs (R-1): words that name a write when they are the action on a resource, and are
+# common read nouns otherwise: /accounts/{id}/close, closeTicket and "Resolve an incident" write;
+# closePrice, /tests/{id}/results, end-date, leave-requests and "Complete list of users" read.
+# Each word lists the objects it acts on and the objects it reads (resolveHostname). They are not in
+# the vocabulary: a plural (/posts) or a noun compound is a read. Where nothing but the word's
+# position tells (the last piece of a path, or the piece before it), the operation is refused unless
+# its metadata leads with a read action and names the word (_read_evidence).
 _EVERY_OBJECT = frozenset({"all", "everything", "every"})
 _HOMOGRAPH_ACTION_OBJECTS: Dict[str, FrozenSet[str]] = {
     "close": _plurals("account", "ticket", "issue", "incident", "case", "position", "order", "session",
@@ -630,6 +673,16 @@ def _cleared(path: str, segments: Iterable[int], templates: Tuple[str, ...]) -> 
                 literal[index] is not None and literal[index] == parts[index] for index in wanted):
             return True
     return False
+
+
+# One-word summaries that are an imperative title ("Logout", "Shutdown", "Purge"); noun homographs such as
+# "Run" or "Refund" name the resource, except these, which are action titles.
+_TITLE_ACTION_HOMOGRAPHS = frozenset({"logout", "logoff", "signout", "login", "signin", "signup", "shutdown",
+                                      "reboot", "restart", "abort"})
+_TITLE_ACTIONS = (frozenset(_ACTIONS) | frozenset(_SIDE_EFFECT_ACTIONS)) - (_NOUN_HOMOGRAPHS - _TITLE_ACTION_HOMOGRAPHS)
+# Events that a short title names as data ("Job run", "Payment refund", "Order checkout").
+_PROSE_TRAILING_NOUNS = _TRAILING_NOUNS | frozenset({"run", "rerun", "retry", "refund", "checkout", "capture",
+                                                     "login", "signup", "signin"})
 
 
 # Look-alike letters of other scripts that a reader takes for ASCII (Unicode confusables, the
@@ -908,6 +961,34 @@ class _ActionPatterns:
         writes = set(_COMPOUND_WRITE_VERBS) | set(_ADJACENT_WRITE_VERBS) | set(verbs) | set(_SIDE_EFFECT_ACTIONS)
         self.single_case = _SingleCaseWords(run_verbs, writes, followers=not post,
                                             reads_as_action=self._reads_as_action)
+        self.short_verbs = frozenset(run_verbs)
+        # Explicit write prose (R-3). A manner adverb before a verb with a bare object ("Permanently
+        # deletes jobs older than 30 days"); a clearing verb in the third person with any object
+        # ("Purges cached entries"); a modifier before an action ("Force logout of all users", not
+        # "Bulk delete status"); a destructive noun before "of" ("Deletion of stale sessions", not
+        # "Deletion status of a job" or "History of deletions").
+        preposition = r"(?:for|of|by|to|in|on|at|with|from|about|as|per|and|or|when|if|after|before|during|via|into)"
+        followers = _alternation(set(_NOUN_FOLLOWERS) | set(_RECORD_FOLLOWERS))
+        adverb = (r"(?:permanently|immediately|irreversibly|irrevocably|forcibly|forcefully|instantly|"
+                  r"asynchronously|synchronously|recursively|completely|automatically|unconditionally|silently|"
+                  r"entirely|fully)")
+        strong = _alternation(_word_forms(verbs))
+        side = _alternation(set(_SIDE_EFFECT_BASE | _SIDE_EFFECT_THIRD | _SIDE_EFFECT_ING))
+        # A side-effect word before a metadata noun is a noun compound ("Automatically refund status"
+        # is not a clause); a vocabulary verb takes any object ("Immediately revokes keys").
+        self.adverbial_bare = re.compile(
+            r"^" + subject + r"?(?:" + adverb + r"\s+){1,2}(?:" + strong + r"\s+(?!" + preposition + r"\b)\w|"
+            + side + r"\s+(?!" + preposition + r"\b|" + followers + r")\w)", re.IGNORECASE)
+        self.clearing_third = re.compile(
+            r"^" + subject + r"?(?:clears|purges|flushes|wipes|truncates|destroys|erases|nukes|obliterates)\s+(?!"
+            + preposition + r"\b)\w", re.IGNORECASE)
+        bases = _alternation(set(verbs) | set(_SIDE_EFFECT_BASE))
+        self.modified = re.compile(r"^(?:force|forced|bulk|mass|batch|hard)\s+" + bases + r"(?!\s+" + followers + r")",
+                                   re.IGNORECASE)
+        self.nominal = re.compile(
+            r"^(?:(?:the|a|an)\s+)?(?:(?:permanent|immediate|bulk|mass|forced|scheduled|automatic)\s+)?"
+            r"(?:deletions?|removals?|purges?|purging|wipe|wiping|erasure|truncation|destruction|cancellation|"
+            r"termination|revocation|deactivation|invalidation)\s+of\b", re.IGNORECASE)
 
     def _reads_as_action(self, words: str) -> bool:
         return bool(self.leading.search(words) or self.side_effect.search(words) or _trailing_action(words))
@@ -936,9 +1017,12 @@ class _ActionPatterns:
                 # A single noun-homograph piece (checkout) may be named by the next piece
                 # (/checkout/sessions); the caller decides with noun_base_followed().
                 return "noun_base" if piece and not self.post and reading in _NOUN_HOMOGRAPHS else "action"
-            if _trailing_action(reading):
+            if _trailing_action(reading) or _medial_action(reading):
                 return "action"
         kind = self.single_case(raw, words, routed)
+        if not kind and any(" " not in reading and _short_compound(reading, self.short_verbs)
+                            for reading in {words, routed}) and not _case_boundaries(raw, routed.split(" ")[0]):
+            return "action"  # payinvoice, runjob, DROPALL
         if kind or raw.isascii() or not _mixes_scripts(raw):
             return kind
         # Look-alike letters of another script (r\u0435fund with a Cyrillic e) read as the ASCII
@@ -954,7 +1038,16 @@ class _ActionPatterns:
         return bool((self.description.search(clause) and not self.informational.search(clause))
                     or self.adverbial.search(clause) or self.conjoined.search(clause)
                     or self.side_description.search(clause) or self.side_conjoined.search(clause)
-                    or self.phrasal.search(clause))
+                    or self.phrasal.search(clause) or self.adverbial_bare.search(clause)
+                    or self.clearing_third.search(clause) or self.modified.search(clause)
+                    or self.nominal.search(clause))
+
+    def names_action_title(self, title: str) -> bool:
+        """Whether a whole summary (as words) is an action title: "Logout", "Log out", "Session logout"."""
+        if title in _TITLE_ACTIONS or (title in _SIDE_EFFECT_PHRASES):
+            return True
+        parts = title.split()
+        return 2 <= len(parts) <= 4 and parts[-1] not in _PROSE_TRAILING_NOUNS and _trailing_action(title)
 
 
 _READ_PATTERNS = _ActionPatterns(_ACTIONS, "get|head")
@@ -1125,6 +1218,8 @@ def _mutation_signal(endpoint: Dict[str, Any], patterns: _ActionPatterns, post: 
         if any(patterns.names_action(clause) for clause in words):
             return field, "action"
         if any(_homograph_clause(clause.split())[0] == "action" for clause in words):
+            return field, "action"
+        if field == "summary" and patterns.names_action_title(_words(value)):
             return field, "action"
         if any(patterns.alternative.search(clause) or patterns.alternative_clause.search(clause)
                or (_MISSING_RESOURCE.search(clause) and _CREATED_ON_DEMAND.search(clause))
