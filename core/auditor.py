@@ -56,6 +56,7 @@ from core.scan_safety import (
     read_path_risk,
     relative_request_path,
     target_path_risk,
+    target_path_warnings,
     write_method_override_risk,
     unparseable_request_risk,
 )
@@ -152,6 +153,8 @@ class APISentinelAuditor(RequestBuilderMixin, ResultRecorderMixin):
             # Fixed with the specification the auditor starts with; a replaced parser can only refuse
             # more at the auditor's own layer.
             read_clearances=self._read_safety_cache.clearances,
+            # The POST declaration, checked by a method a subclass cannot override (R-5).
+            post_guard=self.__post_transport_gate,
         )
         self.insecure_ssl = bool(insecure_ssl)
         self.allow_write_tests = bool(allow_write_tests)
@@ -510,6 +513,13 @@ class APISentinelAuditor(RequestBuilderMixin, ResultRecorderMixin):
         return path[len(base_path):] if path.startswith(base_path + "/") else None
 
     def _post_declaration_risk(self, url: str) -> Optional[Dict[str, str]]:
+        """The POST declaration check; see ``__post_declaration_gate``, which the request path calls itself."""
+        return self.__post_declaration_gate(url)
+
+    def __post_transport_gate(self, method: str, url: str) -> Optional[Dict[str, str]]:
+        return self.__post_declaration_gate(url) if method == "POST" else None
+
+    def __post_declaration_gate(self, url: str) -> Optional[Dict[str, str]]:
         """Refuse a POST unless every reading of its path is owned by declared, safe operations only.
 
         The path is read as sent and once decoded, as a router and a handler may read it.
@@ -522,21 +532,25 @@ class APISentinelAuditor(RequestBuilderMixin, ResultRecorderMixin):
         documented operations come from the parser snapshot.
         """
         refusal = {"safety_reason": _UNDECLARED_POST_REASON, "safety_signal": "post_read_only_declaration"}
-        path = self._target_path(url)
+        # The helpers are this class's own: the name-mangled gate is called by _http_request and by the
+        # transport, so overriding _request_risk, _transport_request_risk or _post_declaration_risk
+        # (or these helpers) cannot open an undeclared POST. This covers the supported extension
+        # points; it is no defence against arbitrary code running in the same process.
+        path = APISentinelAuditor._target_path(self, url)
         if path is None:
             return refusal
         try:
             readings = {path, urllib.parse.unquote(path, errors="strict")}
         except (TypeError, ValueError):
             return refusal
-        posts = self._method_routes().posts
+        posts = APISentinelAuditor._method_routes(self).posts
         for reading in readings:
             matched = [(endpoint, safe, parameters) for pattern, endpoint, safe, parameters in posts
                        if pattern.fullmatch(reading)]
             if not matched:
                 return refusal
             fewest = min(parameters for _, _, parameters in matched)
-            if not all(safe and self._is_read_only_post(dict(endpoint))
+            if not all(safe and APISentinelAuditor._is_read_only_post(self, dict(endpoint))
                        for endpoint, safe, parameters in matched if parameters == fewest):
                 return refusal
         return None
@@ -662,6 +676,11 @@ class APISentinelAuditor(RequestBuilderMixin, ResultRecorderMixin):
         risk = self._request_risk(method, url)
         if risk:
             return self._policy_refused(risk)
+        if method == "POST":
+            # The declaration is this class's own decision, whatever _request_risk returned (R-5).
+            declared = self.__post_declaration_gate(url)
+            if declared:
+                return self._policy_refused(declared)
         # A write gets its own single-use authorization at the transport, decided by this class's
         # write gates themselves: overriding the private _request_risk cannot open them.
         authorization: Optional[WriteAuthorization] = None
@@ -2288,9 +2307,14 @@ class APISentinelAuditor(RequestBuilderMixin, ResultRecorderMixin):
                     entry.update({"safety_blocked": True, "reason_category": "invalid_input",
                                   "reason": "Invalid property policy; no request will be sent"})
             entries.append(entry)
-        return sanitize_evidence({"mode": "DRY_RUN", "requests_sent": 0,
-                                  "note": "Local plan only; not a successful scan or a recovery guarantee",
-                                  "target": self.target_base_url, "operations": entries},
+        plan: Dict[str, Any] = {"mode": "DRY_RUN", "requests_sent": 0,
+                                "note": "Local plan only; not a successful scan or a recovery guarantee",
+                                "target": self.target_base_url, "operations": entries}
+        warnings = target_path_warnings(self.target_base_url)
+        if warnings:
+            # Only when there is one, so that the plan of an ordinary target keeps its exact shape.
+            plan["target_warnings"] = warnings
+        return sanitize_evidence(plan,
                                  self.include_sensitive_evidence, self._secret_values)
 
     def run(self) -> None:

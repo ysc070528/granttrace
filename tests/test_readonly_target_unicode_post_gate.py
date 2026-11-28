@@ -121,7 +121,7 @@ class TargetWarningTests(unittest.TestCase):
         self.assertEqual([warning["safety_signal"] for warning in plan["target_warnings"]], ["target_path_prefix"])
         clean = APISentinelAuditor(str(spec_path), "http://127.0.0.1:9/api", request_delay=0,
                                    identities_config=IDENTITIES, offline=True)
-        self.assertEqual(clean.build_plan()["target_warnings"], [])
+        self.assertNotIn("target_warnings", clean.build_plan())  # an ordinary target keeps the plan's shape
         config_path = Path(folder.name) / "config.json"
         config_path.write_text(json.dumps({"identities": IDENTITIES}), encoding="utf-8")
         out, err = io.StringIO(), io.StringIO()

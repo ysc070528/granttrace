@@ -318,8 +318,13 @@ class HttpTransport:
         base_url: str = "",
         allow_action_base_path: bool = False,
         read_clearances: Iterable[str] = (),
+        post_guard: Optional[RequestGuard] = None,
     ) -> None:
         self.request_guard = request_guard
+        # Asked about every POST before request_guard, fixed when the transport is built: the auditor
+        # passes its declaration check here so that a subclass that overrides the auditor's policy
+        # methods, or calls the transport directly, still sends only declared read-only POSTs.
+        self._post_guard = post_guard
         self._base_url = str(base_url or "")
         # Documented GET/HEAD templates whose metadata cleared an action homograph or a singular
         # resource name (core.scan_safety.read_clearance). Fixed here like base_url; without them
@@ -405,6 +410,14 @@ class HttpTransport:
             return refusal_decision(None, LAYER_BASE)
         if base is not None:
             return refusal_decision(base, LAYER_BASE)
+        post_guard = self._post_guard
+        if post_guard is not None:
+            try:
+                declared = None if canonical_http_method(method) != "POST" else post_guard(method, url)
+            except Exception:
+                return refusal_decision(None, LAYER_GUARD)
+            if declared is not None:
+                return refusal_decision(declared, LAYER_GUARD)
         guard = self.request_guard
         if guard is None:
             return None

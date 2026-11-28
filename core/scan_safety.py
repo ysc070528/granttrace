@@ -110,6 +110,46 @@ def invalid_method_risk() -> Dict[str, str]:
     return {"safety_reason": _INVALID_METHOD_REASON, "safety_signal": "method"}
 
 
+# Characters a reader, a proxy or an NFKC-normalizing router may take for a path separator or a dot
+# that NFKC itself leaves alone: division slash, fraction slash, big solidus, box-drawing diagonal,
+# set minus, reverse solidus operator and small reverse solidus.
+_SEPARATOR_LOOKALIKES = frozenset("∕⁄⧸╱∖⧵﹨․")
+_ROUTING_CHARACTERS = "/\\?#;%"
+
+
+def _normalization_reroutes(decoded: str) -> bool:
+    """True when NFKC normalization, or a separator look-alike, changes how ``decoded`` would be routed.
+
+    A server or proxy that normalizes Unicode (NFKC) would see /api/users/../admin in
+    /api/users/．．/admin, a new segment in x／y, a query in x？q; a look-alike such as the division
+    slash reads as a separator. Letters that NFKC only reshapes (fullwidth, accents) change nothing
+    here and are read as words by the vocabulary rules.
+    """
+    if decoded.isascii():
+        return False
+    if any(char in _SEPARATOR_LOOKALIKES for char in decoded):
+        return True
+    normalized = unicodedata.normalize("NFKC", decoded)
+    if normalized == decoded:
+        return False
+    if any(normalized.count(char) != decoded.count(char) for char in _ROUTING_CHARACTERS):
+        return True
+    if any(char in _SEPARATOR_LOOKALIKES for char in normalized):
+        return True
+    return any(part.split(";", 1)[0] in {".", ".."} for part in normalized.split("/"))
+
+
+def _normalized_query_risk(url: str) -> Optional[Dict[str, str]]:
+    """The write-switch check of the query string as an NFKC-normalizing server reads it (upsert＝true)."""
+    query = urlsplit(url).query
+    if not query or query.isascii():
+        return None
+    normalized = unicodedata.normalize("NFKC", query)
+    if normalized == query:
+        return None
+    return query_write_risk("http://normalized.invalid/?" + normalized)
+
+
 def read_path_risk(url: str) -> Optional[Dict[str, str]]:
     """Reject routing ambiguity, or a query string that asks for a write, without rewriting a concrete read URL.
 
@@ -132,10 +172,11 @@ def read_path_risk(url: str) -> Optional[Dict[str, str]]:
     else:
         if (_PATH_ESCAPE.search(decoded) or _PATH_CONTROL.search(decoded)
                 or "//" in decoded
-                or any(part.split(";", 1)[0] in {".", ".."} for part in decoded.split("/"))):
+                or any(part.split(";", 1)[0] in {".", ".."} for part in decoded.split("/"))
+                or _normalization_reroutes(decoded)):
             ambiguous = True
     if not ambiguous:
-        return query_write_risk(url)
+        return query_write_risk(url) or _normalized_query_risk(url)
     return {
         "safety_reason": "Read-only safety policy blocked an ambiguous request path; no request was sent",
         "safety_signal": "path_ambiguity",
@@ -1921,6 +1962,47 @@ def target_path_risk(base_url: str) -> Optional[Dict[str, str]]:
     if _concrete_path_risk("GET", "/" + last, (), bare_homographs=False):
         return {"safety_reason": _TARGET_PATH_REASON, "safety_signal": "target_path"}
     return None
+
+
+_TARGET_PREFIX_WARNING = ("An earlier segment of the target path names a state-changing action; it is treated as a "
+                          "prefix and every request is sent below it; confirm that the target is a read-only prefix")
+_TARGET_HOMOGRAPH_WARNING = ("A segment of the target path is a word that can name an action (close, test, post...); "
+                             "it is treated as a prefix; confirm that the target is a read-only prefix")
+
+
+def target_path_warnings(base_url: str) -> List[Dict[str, Any]]:
+    """Warnings, not refusals, about the target's own path (R-4).
+
+    target_path_risk refuses a last segment that names an action. The earlier segments stay a
+    prefix the requests are routed below (/upload-gateway/api), so one that names an action
+    (/admin/impersonate/api) is reported here with signal ``target_path_prefix``; a segment that
+    is a bare action homograph (an API Gateway stage named test) with ``target_path_homograph``.
+    A segment that ends with a service word is a service name. Each warning gives the segment's
+    1-based position and a fixed text; no segment is echoed. An unparseable URL gives no warnings:
+    target_path_risk refuses it.
+    """
+    try:
+        path = urlsplit(str(base_url)).path
+    except ValueError:
+        return []
+    segments = [segment for segment in path.split("/") if segment]
+    warnings: List[Dict[str, Any]] = []
+    for position, segment in enumerate(segments, start=1):
+        try:
+            text = unquote(segment, errors="strict")
+        except UnicodeDecodeError:
+            text = segment
+        words = _words(text).split()
+        if words and words[-1] in _SERVICE_WORDS:
+            continue
+        last = position == len(segments)
+        if not last and _concrete_path_risk("GET", "/" + text, (), bare_homographs=False):
+            warnings.append({"segment": position, "safety_signal": "target_path_prefix",
+                             "safety_reason": _TARGET_PREFIX_WARNING})
+        elif _homograph_reading(_homograph_piece_words(text))[0] == "bare":
+            warnings.append({"segment": position, "safety_signal": "target_path_homograph",
+                             "safety_reason": _TARGET_HOMOGRAPH_WARNING})
+    return warnings
 
 
 _KNOWN_METHODS = _WRITE_METHODS | _OTHER_OVERRIDE_WRITE_METHODS | {"GET", "HEAD", "POST", "OPTIONS", "TRACE"}

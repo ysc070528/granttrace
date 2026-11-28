@@ -32,7 +32,7 @@ from core.report_diff import (
 from core.reporter import SecurityReportGenerator
 from core.reproduction import build_reproduction_templates
 from core.sarif import SarifReportGenerator
-from core.scan_safety import is_loopback_target
+from core.scan_safety import is_loopback_target, target_path_risk, target_path_warnings
 
 
 BANNER = rf"""
@@ -475,7 +475,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         return _run_init_config(args)
     if args.validate_config:
         config_path = args.config or "config.json"
-        return run_config_validation(config_path, args.spec, remote_ref_config=remote_ref_config)
+        code = run_config_validation(config_path, args.spec, remote_ref_config=remote_ref_config)
+        _print_target_warnings(args.target, args.allow_action_target_path)
+        return code
 
     spec_path = args.spec if args.spec is not None else "openapi.json"
     comparison_key: Optional[str] = None
@@ -525,6 +527,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         # Protect them before running the audit or writing an offline plan.
         auditor.parser.get_endpoints()
         _validate_report_paths(args, auditor.parser.source_files)
+        _print_target_warnings(args.target, args.allow_action_target_path)
         if args.dry_run:
             return _print_dry_run(args, auditor, spec_path, config)
         print("Scan target: " + sanitize_log_text(_display_target(args, auditor)))
@@ -676,6 +679,16 @@ def _load_scan_configuration(
         _print_issues(val_result.warnings, _onboarding_private_values(config))
 
     return None, config
+
+
+def _print_target_warnings(target: str, allow_action_target_path: bool) -> None:
+    """Warn about the target's own path (R-4): fixed texts and positions only, never the segment."""
+    for warning in target_path_warnings(target):
+        print(f"[WARN] Target path segment {warning['segment']}: {warning['safety_reason']} "
+              f"(safety_signal={warning['safety_signal']})", file=sys.stderr)
+    if not allow_action_target_path and target_path_risk(target) is not None:
+        print("[WARN] The target's last path segment names a state-changing action; the scan refuses this target "
+              "unless --allow-action-target-path is passed (safety_signal=target_path)", file=sys.stderr)
 
 
 def _print_dry_run(args: argparse.Namespace, auditor: APISentinelAuditor, spec_path: str,
