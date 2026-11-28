@@ -370,12 +370,12 @@ class _SingleCaseWords:
             return ""
         # Where the writer marked word starts with a lower-to-upper case change (ReSettlement,
         # deletedItems, createdAt), a verb is split out only if one of them falls at its end
-        # (DeLeTeAlL): the camelCase reading already decides the rest.
-        boundaries = _case_boundaries(raw, first)
+        # (DeLeTeAlL): the camelCase reading already decides the rest. The boundaries are read
+        # only once a compound or a verb matched.
         compound = self._compound.match(first)
-        if compound and not boundaries:
+        if compound:
             rest = first[compound.end():]
-            if not rest or not _inflection(compound.group("write"), rest):
+            if (not rest or not _inflection(compound.group("write"), rest)) and not _case_boundaries(raw, first):
                 return "compound"
         if len(first) <= _SINGLE_CASE_MIN_VERB or first in _SINGLE_WORD_NOUNS:
             return ""
@@ -384,10 +384,13 @@ class _SingleCaseWords:
             return ""
         verb = match.group(0)
         rest = first[len(verb):]
-        if not rest or _inflection(verb, rest) or (boundaries and len(verb) not in boundaries):
+        if not rest or _inflection(verb, rest):
             return ""
         if verb in self._side_effects and rest in _NOUN_FOLLOWER_SET:
             return ""  # refundstatus reads as refundStatus: a noun compound for GET and HEAD.
+        boundaries = _case_boundaries(raw, first)
+        if boundaries and len(verb) not in boundaries:
+            return ""
         return "action"
 
 
@@ -478,16 +481,18 @@ class _ActionPatterns:
         writes = set(_COMPOUND_WRITE_VERBS) | set(_ADJACENT_WRITE_VERBS) | set(verbs) | set(_SIDE_EFFECT_ACTIONS)
         self.single_case = _SingleCaseWords(run_verbs, writes, followers=not post)
 
-    def classify(self, raw: Any) -> str:
+    def classify(self, raw: Any, words: Optional[str] = None) -> str:
         """``"action"``, ``"compound"`` or ``""`` for one identifier or path piece as written.
 
         It is read as words (deleteReport), in the single case a case-insensitive router
         compares (wItHdRaW) and, for a word written in one case, as the camelCase spelling the
-        router may route it to (deleteall as deleteAll).
+        router may route it to (deleteall as deleteAll). ``words`` is ``_words(raw)`` when the
+        caller has it already.
         """
         if not isinstance(raw, str):
             return ""
-        words = _words(raw)
+        if words is None:
+            words = _words(raw)
         if self.leading.search(words) or self.side_effect.search(words):
             return "action"
         # An ASCII piece without upper-case letters reads the same both ways.
@@ -567,7 +572,7 @@ def _mutation_signal(endpoint: Dict[str, Any], patterns: _ActionPatterns, post: 
     path = re.sub(r"\{[^}]*\}", "", path)
     parts = path.split("/")
     segments = [_words(part) for part in parts]
-    kinds = [patterns.classify(part) for part in parts]
+    kinds = [patterns.classify(part, words) for part, words in zip(parts, segments)]
     if "action" in kinds or any(post and _POST_IDENTIFIER_LEADING.search(words) for words in segments):
         return "path", "action"
     if "compound" in kinds or any(_COMPOUND_WRITE.search(words) for words in segments):
@@ -1019,10 +1024,11 @@ def concrete_path_risk(method: str, path: str) -> Optional[Dict[str, str]]:
         raw_pieces = [piece for part in candidate.split("/") for piece in part.split(";")]
         # Each piece is read as words, in the router's single case and, when written in one
         # case, as its camelCase spelling (_ActionPatterns.classify).
-        kinds = [patterns.classify(piece) for piece in raw_pieces]
+        pieces = [_words(piece) for piece in raw_pieces]
+        kinds = [patterns.classify(piece, words) for piece, words in zip(raw_pieces, pieces)]
         if "action" in kinds:
             return {"safety_reason": reason, "safety_signal": "path"}
-        if "compound" in kinds or any(_COMPOUND_WRITE.search(_words(piece)) for piece in raw_pieces):
+        if "compound" in kinds or any(_COMPOUND_WRITE.search(words) for words in pieces):
             return {"safety_reason": compound, "safety_signal": "path"}
     pairs = _path_pairs(decoded) if "=" in decoded else []
     kind = _body_write_kind([{name: value} for name, value in pairs]) if pairs else None
