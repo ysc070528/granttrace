@@ -50,9 +50,12 @@ from core.scan_safety import (
     concrete_path_risk,
     concrete_request_risk,
     invalid_method_risk,
+    read_only_body_risk,
     read_only_risk,
     read_path_risk,
     relative_request_path,
+    target_path_risk,
+    write_method_override_risk,
     unparseable_request_risk,
 )
 from core.transport import HttpTransport, WriteAuthorization, read_body_risk, refusal_decision
@@ -112,8 +115,17 @@ class APISentinelAuditor(RequestBuilderMixin, ResultRecorderMixin):
         bopla_config: Optional[Dict[str, Any]] = None,
         remote_ref_config: Optional[RemoteRefConfig] = None,
         offline: bool = False,
+        allow_action_target_path: bool = False,
     ) -> None:
         self._validate_target(target_base_url, allow_http)
+        if not allow_action_target_path and target_path_risk(str(target_base_url)) is not None:
+            # Every request of a scan is sent below the target, and its own path is not read as
+            # data on each request, so a target such as http://host/admin/impersonate is refused.
+            raise ValueError(
+                "The target URL's own path names a state-changing action; every request would be sent "
+                "below it. Use a target without that path, or pass allow_action_target_path=True "
+                "(CLI: --allow-action-target-path) only after confirming that the path is a read-only prefix")
+        self.allow_action_target_path = bool(allow_action_target_path)
         self.remote_ref_config = remote_ref_config
         self.offline = bool(offline)
         self.parser = OpenAPIParser(spec_path, remote_ref_config=remote_ref_config, offline=self.offline)
@@ -130,6 +142,7 @@ class APISentinelAuditor(RequestBuilderMixin, ResultRecorderMixin):
             # the auditor's specification-aware decision is added on top.
             base_url=self.target_base_url,
             request_guard=self._transport_request_risk,
+            allow_action_base_path=bool(allow_action_target_path),
         )
         self.insecure_ssl = bool(insecure_ssl)
         self.allow_write_tests = bool(allow_write_tests)
@@ -527,6 +540,8 @@ class APISentinelAuditor(RequestBuilderMixin, ResultRecorderMixin):
         refusal = {"safety_reason": _UNAUTHORIZED_WRITE_REASON, "safety_signal": "write_authorization"}
         if method not in self.WRITE_METHODS or not self.allow_write_tests or not self._has_patch_state_authority():
             return refusal
+        if write_method_override_risk(method, url) is not None:
+            return refusal  # ?_method=DELETE on an allowlisted PATCH asks for another method
         path = self._target_path(url)
         if path is None:
             return refusal
@@ -2181,6 +2196,9 @@ class APISentinelAuditor(RequestBuilderMixin, ResultRecorderMixin):
                                 or self._request_risk(ep["method"], self._build_url(ep, "visitor")))
                     except (ParameterSerializationError, RemoteRefError) as exc:
                         parameter_error = str(exc)
+                if not risk and post_bodies is not None:
+                    # The scan refuses a declared read-only POST whose body asks for a write.
+                    risk = read_only_body_risk(post_bodies[0]) or read_only_body_risk(post_bodies[1])
                 selector = self._has_object_selector(ep) or (
                     post_bodies is not None and self._body_selects_object(post_bodies[0]))
                 if risk:
@@ -2235,6 +2253,18 @@ class APISentinelAuditor(RequestBuilderMixin, ResultRecorderMixin):
             else:
                 entry.update({"reason_category": "detector_unimplemented",
                               "reason": f"No detector is implemented for {ep['method']}"})
+                if ep["method"] == "HEAD":
+                    # No HEAD request is sent; the plan still shows what the read-only policy decides.
+                    risk = read_only_risk(ep)
+                    if not risk:
+                        try:
+                            risk = (self._request_risk("HEAD", self._build_url(ep, "owner"))
+                                    or self._request_risk("HEAD", self._build_url(ep, "visitor")))
+                        except (ParameterSerializationError, RemoteRefError):
+                            risk = None
+                    if risk:
+                        entry.update({"safety_blocked": True, "safety_reason": risk["safety_reason"],
+                                      "safety_signal": risk["safety_signal"]})
             if key in self.bopla_config:
                 policy = self.bopla_config[key]
                 entry["property_check"] = "BOPLA"

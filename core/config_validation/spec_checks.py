@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import json
+import re
 import tempfile
 from pathlib import Path
+from urllib.parse import quote
 from typing import Any, Dict, List, Optional, Set, Tuple
 
 from core.config_validation.base import ConfigIssue, ValidatorBase
@@ -14,6 +16,7 @@ from core.models import parse_operation_key
 from core.parameters import ParameterSerializationError, normalize_parameter_value
 from core.parser import OpenAPIParser
 from core.remote_refs import RemoteRefConfig, RemoteRefOfflineBlockedError, sanitize_error_message
+from core.scan_safety import concrete_path_risk, read_only_risk
 
 
 class SpecChecks(ValidatorBase):
@@ -86,6 +89,7 @@ class SpecChecks(ValidatorBase):
         if isinstance(bopla_entries, dict):
             for index, operation in enumerate(bopla_entries):
                 cls._check_spec_operation(operation, f"bopla[{index}]", operations, issues)
+        cls._check_read_only_policy(config, operations, issues)
 
         for operation, endpoint in operations.items():
             # Anonymous probes reuse the selected Owner URL; they do not select
@@ -123,6 +127,73 @@ class SpecChecks(ValidatorBase):
                 cls._check_parameter_schemas(documented.get("parameters"), values, origins, issues, seen)
             parameters = mapping.get("parameters", (documented or operations[operation]).get("parameters"))
             cls._check_parameter_schemas(parameters, values, origins, issues, seen)
+
+    @classmethod
+    def _check_read_only_policy(
+        cls, config: Dict[str, Any], operations: Dict[str, Dict[str, Any]], issues: List[ConfigIssue],
+    ) -> None:
+        """Warn about every configured read operation, and every filled value, the read-only policy refuses.
+
+        The scan applies the same rules (read_only_risk on the operation, concrete_path_risk on the
+        path filled with the Owner's and the Visitor's values) and reports the operation as SKIPPED
+        with reason_category safety_policy; no request is sent. A warning here says so before any
+        scan. Only safe-to-display signals are reported, never metadata or values.
+        """
+        reported: Set[str] = set()
+        bola = config.get("bola") if isinstance(config.get("bola"), dict) else {}
+        for section in ("bola", "parameter_values", "bopla"):
+            entries = config.get(section)
+            if not isinstance(entries, dict):
+                continue
+            for operation in entries:
+                endpoint = operations.get(operation) if isinstance(operation, str) else None
+                if endpoint is None or operation in reported:
+                    continue
+                method = endpoint.get("method")
+                policy = bola.get(operation) if isinstance(bola, dict) else None
+                if method not in ("GET", "HEAD") and not (
+                        method == "POST" and isinstance(policy, dict) and policy.get("read_only") is True):
+                    continue
+                risk = read_only_risk(endpoint)
+                if risk is not None:
+                    reported.add(operation)
+                    issues.append(cls._read_only_policy_issue(f"{section}.{operation}", risk))
+        for operation, endpoint in operations.items():
+            if operation in reported or endpoint.get("method") not in ("GET", "HEAD"):
+                continue
+            for role in ("owner", "visitor"):
+                values, origins = cls._effective_parameter_values(config, operation, role)
+                used: List[str] = []
+
+                def fill(match: "re.Match[str]") -> str:
+                    name = match.group(1)
+                    if name in values and isinstance(values[name], (str, int, float)) \
+                            and not isinstance(values[name], bool):
+                        used.append(name)
+                        return quote(str(values[name]), safe="")
+                    return match.group(0)
+                path = re.sub(r"\{([^}]+)\}", fill, str(endpoint.get("path", "")))
+                if not used:
+                    continue
+                risk = concrete_path_risk(str(endpoint["method"]), path)
+                if risk is not None:
+                    reported.add(operation)
+                    origin = origins.get(used[0], f"parameter_values.{operation}.{role}")
+                    issues.append(cls._read_only_policy_issue(origin.rsplit(".", 1)[0], risk))
+                    break
+
+    @staticmethod
+    def _read_only_policy_issue(path: str, risk: Dict[str, str]) -> ConfigIssue:
+        return ConfigIssue(
+            path=path,
+            message="The read-only policy refuses this operation or a value filled into it; the scan reports it "
+                    "as SKIPPED (safety_policy) and sends no request",
+            expected="a read operation whose metadata and filled values name no state-changing action",
+            actual=f"safety_signal={risk.get('safety_signal', 'unspecified')}",
+            suggestion="Remove the entry or select other parameter values; review the operation with "
+                       "--dry-run before scanning a shared or production target",
+            is_warning=True,
+        )
 
     @classmethod
     def _validate_configured_readback_parameters(

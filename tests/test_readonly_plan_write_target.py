@@ -8,7 +8,8 @@ T-7  build_plan() refuses what the scan refuses: a declared read-only POST whose
 T-8  An authorized write cannot carry a query or body method override to another method; a
      WriteAuthorization cannot be copied, deep-copied or pickled; an attempt that fails after the
      authorization was used does not make it reusable.
-T-9  A target whose own path names an action is refused unless the operator opts in explicitly
+T-9  A target whose last path segment names an action (it points at an action endpoint) is refused
+     unless the operator opts in explicitly
      (allow_action_target_path / --allow-action-target-path); the transport refuses such a base
      path by default too. A GET/HEAD identifier that mixes ASCII with look-alike letters is read
      with the look-alikes folded, so rеfund (Cyrillic e) is refund.
@@ -297,8 +298,12 @@ class TargetPathAndConfusableTests(_Folder):
                 self.assertIsNotNone(risk)
                 assert risk is not None
                 self.assertEqual(risk["safety_signal"], "target_path")
+        # Earlier segments are service prefixes, as before (/upload-gateway/api); a last segment that
+        # ends with a service word is one as well.
         for url in ("http://127.0.0.1:9", "http://127.0.0.1:9/", "http://127.0.0.1:9/api/v1",
-                    "http://127.0.0.1:9/refunds-service/api"):
+                    "http://127.0.0.1:9/refunds-service/api", "http://127.0.0.1:9/upload-gateway/api",
+                    "http://127.0.0.1:9/deposit-gw/api", "http://127.0.0.1:9/upload-gateway",
+                    "http://127.0.0.1:9/admin/impersonate/api"):
             with self.subTest(url=url):
                 self.assertIsNone(scan_safety.target_path_risk(url))
 

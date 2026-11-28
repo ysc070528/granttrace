@@ -115,6 +115,13 @@ def build_argument_parser() -> argparse.ArgumentParser:
               "state and rollback; against --target these checks stop before any write (INCONCLUSIVE)"),
     )
     parser.add_argument(
+        "--allow-action-target-path",
+        action="store_true",
+        help=("Allow a --target whose own path names a state-changing action (for example /admin/impersonate). "
+              "Every request is sent below that path, so it is refused by default; confirm first that the "
+              "path is a read-only prefix"),
+    )
+    parser.add_argument(
         "--write-endpoint",
         action="append",
         default=[],
@@ -512,6 +519,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             bopla_config=config.get("bopla"),
             remote_ref_config=remote_ref_config,
             offline=bool(args.dry_run),
+            allow_action_target_path=args.allow_action_target_path,
         )
         # Local $ref documents become inputs when endpoint schemas resolve.
         # Protect them before running the audit or writing an offline plan.

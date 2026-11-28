@@ -34,6 +34,8 @@ from core.scan_safety import (
     method_override_risk,
     query_write_risk,
     read_only_body_risk,
+    target_path_risk,
+    write_method_override_risk,
 )
 
 # An additional, refusal-only request policy: guard(method, url) receives the
@@ -110,6 +112,17 @@ class WriteAuthorization:
     def __repr__(self) -> str:
         return f"WriteAuthorization(method={self._method!r})"
 
+    # A copy would be a second unused authorization for the same write, so neither copying nor
+    # serialization is supported; create one authorization per request instead.
+    def __copy__(self) -> "WriteAuthorization":
+        raise TypeError("a WriteAuthorization cannot be copied; create one for each request")
+
+    def __deepcopy__(self, memo: Any) -> "WriteAuthorization":
+        raise TypeError("a WriteAuthorization cannot be copied; create one for each request")
+
+    def __reduce_ex__(self, protocol: Any) -> Any:
+        raise TypeError("a WriteAuthorization cannot be serialized")
+
 
 def _announces_body(headers: Mapping[str, str]) -> bool:
     """True when the headers frame a body: any Transfer-Encoding, or a Content-Length other than 0."""
@@ -150,6 +163,11 @@ def request_refusal_risk(method: str, url: str, headers: Mapping[str, str],
         return invalid_method_risk()
     if method in _BODYLESS_METHODS and (data is not None or _announces_body(headers)):
         return read_body_risk()
+    if method not in _READ_METHODS:
+        # An authorized write names one method; it may not ask the server to run another one.
+        override = write_method_override_risk(method, url, data)
+        if override:
+            return override
     if method in _READ_METHODS:
         query = query_write_risk(url)
         if query:
@@ -242,7 +260,9 @@ class HttpTransport:
        class's configuration: the method must be a single RFC 9110 token (it is
        checked and sent in one canonical upper-case spelling), and a GET, HEAD
        or POST must not have an ambiguous URL or a state-changing concrete path
-       below ``base_url`` (core.scan_safety.concrete_request_risk). It depends
+       below ``base_url`` (core.scan_safety.concrete_request_risk); a ``base_url``
+       whose own path names an action refuses every request unless the transport
+       was built with ``allow_action_base_path``. It depends
        only on core.scan_safety and on ``base_url``, which is fixed when the
        transport is built; not on ``request_guard`` and not on any auditor
        method. ``base_url`` is the operator's configured target: its own path
@@ -296,9 +316,14 @@ class HttpTransport:
         insecure_ssl: bool,
         request_guard: Optional[RequestGuard] = None,
         base_url: str = "",
+        allow_action_base_path: bool = False,
     ) -> None:
         self.request_guard = request_guard
         self._base_url = str(base_url or "")
+        # The base path is not read as data on every request, so a base path that itself names an
+        # action (/admin/impersonate) refuses every request unless the operator opted in.
+        self._base_path_risk = None if allow_action_base_path or not self._base_url else target_path_risk(
+            self._base_url)
         self.request_delay = request_delay
         self.request_timeout = request_timeout
         self.max_response_bytes = max_response_bytes
@@ -367,6 +392,8 @@ class HttpTransport:
         exception) or that is malformed (see RequestGuard) refuses the request.
         This method never raises.
         """
+        if self._base_path_risk is not None:
+            return refusal_decision(self._base_path_risk, LAYER_BASE)
         try:
             base = concrete_request_risk(method, url, self._base_url)
         except Exception:
