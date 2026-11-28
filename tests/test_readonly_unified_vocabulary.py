@@ -167,6 +167,44 @@ class LifecycleVerbTests(unittest.TestCase):
         self.assertIsNone(read_only_risk(get(summary="Complete list of users")))
 
 
+class OperationalVerbTests(unittest.TestCase):
+    """T-6 follow-up: false negatives of the round-two positive corpus (operations, moderation, messaging)."""
+
+    VERBS = ("migrate", "escalate", "silence", "drain", "cordon", "uncordon", "exec", "broadcast", "upvote",
+             "downvote", "copy", "fork", "poweroff")
+
+    def test_each_is_refused(self) -> None:
+        for verb in self.VERBS:
+            with self.subTest(verb=verb):
+                for method in ("GET", "HEAD", "POST"):
+                    self.assertIsNotNone(concrete_path_risk(method, f"/items/1001/{verb}"), method)
+                self.assertIsNotNone(read_only_risk(get(operation_id=verb + "Item")))
+                self.assertIsNotNone(read_only_risk(get(summary=verb.capitalize() + " the item")))
+
+    def test_marking_as_read_is_an_action(self) -> None:
+        for path in ("/notifications/{id}/mark-read", "/notifications/mark-all-as-read", "/messages/{id}/mark_unread",
+                     "/inbox/mark-as-read"):
+            with self.subTest(path=path):
+                self.assertIsNotNone(read_only_risk(get(path)))
+        self.assertIsNotNone(read_only_risk(get(operation_id="markAsRead")))
+        self.assertIsNotNone(read_only_risk(get(summary="Marks all notifications as read")))
+
+    def test_their_collections_and_compounds_stay_reads(self) -> None:
+        for path in ("/migrations", "/migrations/{id}/status", "/alerts/silences", "/repos/{id}/forks",
+                     "/ads/{id}/copy-text", "/nodes/{id}/drain-status", "/repos/{id}/fork-count",
+                     "/notifications/unread-count", "/broadcasts/{id}"):
+            with self.subTest(path=path):
+                self.assertIsNone(read_only_risk(get(path)), path)
+
+    def test_read_nouns_outside_the_vocabulary_stay_reads(self) -> None:
+        # resolve (DNS resolution), scale, test, fire, star (GET /gists/{id}/star checks a star) and post
+        # are also read nouns or read checks in common APIs, so they are not vocabulary words.
+        for path in ("/dns/resolve", "/maps/{id}/scale", "/suites/{id}/test", "/regions/{id}/fire-risk",
+                     "/gists/{id}/star", "/blog/post/{id}"):
+            with self.subTest(path=path):
+                self.assertIsNone(read_only_risk(get(path)), path)
+
+
 class TrailingActionAndNamespaceTests(unittest.TestCase):
     """T-2 (P1-01): an action after a noun, and the method part of a namespaced operationId."""
 
