@@ -95,7 +95,8 @@ POST may only be stricter.
   `pause`, `suspend`, `deploy`, `rollback`/`roll-back`, `tear-down`, `opt-out`,
   `capture`, `void`, `dismiss`, `acknowledge`, `vote`, `join`, `release`, `lock`,
   `claim`, `settle`, `replay`, `reindex`, `regenerate`, `evict`, `erase`,
-  `expire`, `freeze` and others; the
+  `expire`, `freeze`, `migrate`, `escalate`, `drain`, `exec`, `broadcast`,
+  `upvote`, `copy`, `fork`, `mark-as-read` and others; the
   full list is `core.scan_safety._SIDE_EFFECT_ACTIONS` and
   `_SIDE_EFFECT_PHRASES`) counts in its base form in a path piece, a filled
   value or an operationId: `/payments/{id}/refund`, `/cache/purge`,
@@ -240,8 +241,9 @@ A refusal is reported, never sent:
 
 * The vocabulary is heuristic. A read endpoint whose path or documentation
   names an action in words the rules do not know (`resume`, `leave`, `close`,
-  `end`, `reverse` and `complete` are not in it, as they are also common read
-  nouns in APIs), or a
+  `end`, `reverse`, `complete`, `resolve`, `scale`, `test`, `fire`, `star` and
+  `post` are not in it, as they are also common read nouns or read checks in
+  APIs: DNS resolution, `GET /gists/{id}/star`), or a
   write described only in prose such as "Permanently deletes jobs older than
   30 days" (an adverb with a bare plural object) or in the passive voice, is
   not recognised. Review the `--dry-run` plan before scanning a shared or
@@ -265,6 +267,9 @@ A refusal is reported, never sent:
   safety_policy`); its camelCase spelling is read.
 * Conservative readings refuse some read endpoints: a singular resource named
   after a noun-homograph word (`/refund/{id}`, `/run/{id}`, `/checkout/{id}`),
+  read checks and downloads named with an action word (GitHub
+  `GET /repos/{owner}/{repo}/pulls/{n}/merge`, GitLab
+  `GET /projects/{id}/repository/archive`),
   verification and transformation endpoints (`/tokens/verify`,
   `/images/{id}/rotate`), `refresh-tokens` (also an imperative), and a
   clearing verb with any following noun (`/purge-schedule`, `/drop-zones`);

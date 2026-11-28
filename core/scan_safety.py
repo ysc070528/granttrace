@@ -240,7 +240,9 @@ _CORE_SIDE_EFFECT_ACTIONS = (
     "dismiss", "acknowledge", "vote", "join", "like", "ack", "expire", "lock", "claim", "consume", "dequeue",
     "regenerate", "reindex", "rebuild", "recalculate", "reprocess", "replay", "resubmit", "redeliver", "release",
     "promote", "demote", "kick", "evict", "quarantine", "erase", "nuke", "obliterate", "chargeback", "settle",
-    "fulfill", "fulfil", "ship", "reopen", "finish", "halt", "freeze", "unfreeze",
+    "fulfill", "fulfil", "ship", "reopen", "finish", "halt", "freeze", "unfreeze", "migrate", "escalate",
+    "silence", "drain", "cordon", "uncordon", "exec", "broadcast", "upvote", "downvote", "copy", "fork",
+    "poweroff",
 )
 # One vocabulary: GET and HEAD read the base form of every word a declared read-only POST refuses
 # (add, register, subscribe, sync, toggle...), so the two methods differ only where POST is
@@ -253,7 +255,10 @@ _SIDE_EFFECT_PHRASES = {"log out": "logs out", "log off": "logs off", "sign out"
                         "sign in": "signs in", "sign up": "signs up", "end session": "ends session",
                         "roll back": "rolls back", "tear down": "tears down", "opt out": "opts out",
                         "opt in": "opts in", "power off": "powers off", "kick out": "kicks out",
-                        "check in": "checks in", "check out": "checks out"}
+                        "check in": "checks in", "check out": "checks out", "mark read": "marks read",
+                        "mark unread": "marks unread", "mark as read": "marks as read",
+                        "mark as unread": "marks as unread", "mark all read": "marks all read",
+                        "mark all as read": "marks all as read"}
 # Verbs whose -ing form doubles the final consonant (running, banning, dropping, shutting).
 _DOUBLED_FINAL = frozenset({"reset", "submit", "stop", "transfer", "drop", "ban", "unban", "run", "rerun", "shut",
                             "cancel"})
@@ -285,7 +290,8 @@ _NOUN_HOMOGRAPHS = frozenset({
     "logout", "logoff", "signout", "login", "signin", "signup", "abort", "spawn", "block", "change", "edit",
     "patch", "checkout", "invite", "clone", "add", "grant", "register", "toggle", "increment", "decrement",
     "deploy", "vote", "rollback", "teardown", "follow", "capture", "refresh", "archive", "sync", "merge", "move",
-    "like", "lock", "claim", "replay", "release", "quarantine", "chargeback", "ship", "freeze",
+    "like", "lock", "claim", "replay", "release", "quarantine", "chargeback", "ship", "freeze", "copy", "fork",
+    "silence",
 })
 # Noun homographs that also take records as their object: archive-logs, sync-records and
 # merge-records are actions, archive-status and merge_requests are noun compounds.
@@ -371,7 +377,7 @@ _TRAILING_PHRASES = frozenset(_SIDE_EFFECT_PHRASES)
 _TRAILING_NOUNS = frozenset({
     "release", "change", "edit", "patch", "move", "block", "claim", "lock", "ship", "vote", "like", "capture",
     "archive", "replay", "chargeback", "quarantine", "freeze", "decline", "spawn", "invite", "grant", "toggle",
-    "increment", "decrement", "register", "follow", "add", "clone", "merge", "deploy",
+    "increment", "decrement", "register", "follow", "add", "clone", "merge", "deploy", "copy", "fork",
 })
 # Words before a trailing action word that make the piece a noun phrase or a read: dry-run,
 # test-run, auto-update, last-update, getLogoutUrl, how-to-merge.
@@ -673,7 +679,8 @@ class _ActionPatterns:
         self.phrasal = re.compile(
             r"^" + subject + r"?(?:log|logs|sign|signs|shut|shuts|kick|kicks)\s+(?:\w+\s+){1,3}?(?:out|off|down)\b"
             r"|^" + subject + r"?(?:end|ends)\s+(?:(?:the|this|that|a|an|current|active|all|every|any|user|users|"
-            r"their|your|its|his|her|my)\s+){0,3}sessions?\b",
+            r"their|your|its|his|her|my)\s+){0,3}sessions?\b"
+            r"|^" + subject + r"?(?:mark|marks)\s+(?:\w+\s+){0,3}?as\s+(?:read|unread|seen|done)\b",
             re.IGNORECASE,
         )
         run_verbs = set(verbs) | set(_SIDE_EFFECT_ACTIONS) | (set(_POST_IDENTIFIER_ACTIONS) if post else set())

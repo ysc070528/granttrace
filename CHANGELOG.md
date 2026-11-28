@@ -67,8 +67,9 @@
   (`archive`, `block`, `endsession`, `pause`, `suspend`, `deploy`, `rollback`,
   `roll-back`, `tear-down`, `opt-out`, `capture`, `void`, `dismiss`,
   `acknowledge`, `vote`, `join`, `release`, `lock`, `claim`, `settle`,
-  `replay`, `reindex`, `regenerate`, `evict`, `erase`, `expire`, `freeze` and
-  others). A documented `GET /payments/{id}/refund`,
+  `replay`, `reindex`, `regenerate`, `evict`, `erase`, `expire`, `freeze`,
+  `migrate`, `escalate`, `drain`, `exec`, `broadcast`, `upvote`, `copy`, `fork`,
+  `mark-as-read` and others). A documented `GET /payments/{id}/refund`,
   `GET /cache/purge` or `GET /docs/{id}/archive`, or a safe template filled with
   such a value, is no longer sent. Plurals and -ing forms are collections and
   states (`/refunds`, `/runs`, `/jobs/running`, `/archives`). The vocabulary is

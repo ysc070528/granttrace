@@ -191,7 +191,7 @@ class OperationalVerbTests(unittest.TestCase):
 
     def test_their_collections_and_compounds_stay_reads(self) -> None:
         for path in ("/migrations", "/migrations/{id}/status", "/alerts/silences", "/repos/{id}/forks",
-                     "/ads/{id}/copy-text", "/nodes/{id}/drain-status", "/repos/{id}/fork-count",
+                     "/ads/{id}/ad-copy", "/nodes/{id}/drain-status", "/repos/{id}/fork-count",
                      "/notifications/unread-count", "/broadcasts/{id}"):
             with self.subTest(path=path):
                 self.assertIsNone(read_only_risk(get(path)), path)
