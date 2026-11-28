@@ -1181,12 +1181,13 @@ def _graphql_operations(text: str) -> Optional[List[Tuple[str, str]]]:
 
 
 def _graphql_selects_query(request: Dict[str, Any]) -> bool:
-    """True when a GraphQL request body names, in operationName, a query operation of its own document.
+    """True when a GraphQL request body names, in operationName, a read operation of its own document.
 
     The operation name is then a label chosen by the client, not an action: GetRefund in
-    "query GetRefund { refund { id } }". A document with any mutation, an operation name without a
-    document (a persisted query), a name that no operation of the document has, or an anonymous
-    operation is not proof, and the name is read as an action as before.
+    "query GetRefund { refund { id } }"; a subscription reads as well. A document with any
+    mutation, an operation name without a document (a persisted query), a name that no operation
+    of the document has, or an anonymous operation is not proof, and the name is read as an action
+    as before.
     """
     document = name = None
     for key, value in request.items():

@@ -93,9 +93,10 @@
   write; dry-run spellings (`dry-run`, `test_run`) do not. A query string that
   overrides the method to POST (`?_method=POST`) is refused like the
   `X-HTTP-Method-Override` header. A GraphQL `operationName` is read as a label
-  only when the request's document has no mutation and has a query operation
-  of that name (`GetRefund` in `query GetRefund { ... }`); without a document
-  (a persisted query) it is still read as an action.
+  only when the request's document has no mutation and has a query or
+  subscription operation of that name (`GetRefund` in
+  `query GetRefund { ... }`); without a document (a persisted query) it is
+  still read as an action.
 - Single-case words: `deleteship` and `updateage` are a verb and its object;
   `clearinghouse` and `importantnotes` get their camelCase reading. Look-alike
   letters of other scripts are folded for GET and HEAD (`r\u0435fund` with a
@@ -106,7 +107,8 @@
   of the POST vocabulary is refused in an operationId (`refundsAndSearch`) and
   in a path piece (`/confirms/search`). The one relaxation is a whole path
   piece that names a collection: `refunds`, `bans`, `unlocks`, `kills`,
-  `declines`, `drops` and `retries` (`POST /refunds/search`).
+  `declines` and `drops` (`POST /refunds/search`). `retries`, which 2.8.0 did
+  not recognise as a form of `retry`, is read as a collection as before.
 - A declared read-only POST is sent only when the path as sent and the path
   once decoded are each owned only by declared, safe operations (the matching
   templates with the fewest parameters); an encoded slash or backslash in a

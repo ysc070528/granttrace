@@ -201,8 +201,8 @@ state-changing method (every method the IANA HTTP Method Registry lists as not
 safe, plus PURGE; in a query string also POST, as the override header has
 always been read; safe methods are not overrides), a true write flag, or a
 dry-run switch turned off. A GraphQL `operationName` names the operation's
-action unless the request's document has no mutation and has a query operation
-of that name. A body is checked as the JSON it is sent as.
+action unless the request's document has no mutation and has a query or
+subscription operation of that name. A body is checked as the JSON it is sent as.
 
 ## Refusals
 
