@@ -317,11 +317,12 @@ class RunTogetherWordTests(unittest.TestCase):
     def test_the_writers_own_word_starts_decide_mixed_case(self) -> None:
         # A lower-to-upper case change marks a word start. A verb is split out of a word written in
         # one case, or where such a change falls at the verb's end; otherwise camelCase decides.
-        for value in ("DeLeTeAlL", "DELETEall", "deleteALL", "ReFundPayment"):
+        # settle (an invoice, a trade) is a vocabulary word, so findAndSettle is a compound write.
+        for value in ("DeLeTeAlL", "DELETEall", "deleteALL", "ReFundPayment", "findAndSettle"):
             with self.subTest(refused=value):
                 self.assertIsNotNone(concrete_path_risk("GET", "/reports/" + value))
         for value in ("ReSettlement", "deletedItems", "createdAt", "UpdatedBy", "CancellationPolicy",
-                      "findAndSettle", "RefundStatus", "runDetails", "Purges"):
+                      "RefundStatus", "runDetails", "Purges"):
             with self.subTest(read=value):
                 self.assertIsNone(concrete_path_risk("GET", "/reports/" + value))
                 self.assertIsNone(read_only_risk(endpoint("GET", operation_id=value)))

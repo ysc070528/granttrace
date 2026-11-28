@@ -93,7 +93,9 @@ POST may only be stricter.
   `register`, `sync`, `refresh`, `toggle`, `increment`, `grant`, `invite`,
   `checkout`, `merge`, `move`, `upsert`, `archive`, `block`, `endsession`,
   `pause`, `suspend`, `deploy`, `rollback`/`roll-back`, `tear-down`, `opt-out`,
-  `capture`, `void`, `dismiss`, `acknowledge`, `vote`, `join` and others; the
+  `capture`, `void`, `dismiss`, `acknowledge`, `vote`, `join`, `release`, `lock`,
+  `claim`, `settle`, `replay`, `reindex`, `regenerate`, `evict`, `erase`,
+  `expire`, `freeze` and others; the
   full list is `core.scan_safety._SIDE_EFFECT_ACTIONS` and
   `_SIDE_EFFECT_PHRASES`) counts in its base form in a path piece, a filled
   value or an operationId: `/payments/{id}/refund`, `/cache/purge`,
@@ -110,15 +112,17 @@ POST may only be stricter.
   is also a common noun and does not take records as its object:
   `run-history`, `login-history`, `ban-list`, `change-log`, but not
   `archive-logs` or `merge-records`. After the clearing verbs `clear`, `purge`,
-  `flush`, `wipe`, `truncate`, `destroy`, `drop` and `rotate` no noun makes a
-  compound: "Clear state", "Clear history", `purge-logs` and `rotate-logs` are
-  refused. A path piece that is only such a noun-homograph word is named by the
+  `flush`, `wipe`, `truncate`, `destroy`, `drop`, `rotate`, `erase`, `nuke` and
+  `obliterate` no noun makes a compound: "Clear state", "Clear history",
+  `purge-logs` and `rotate-logs` are refused. A path piece that is only such a noun-homograph word is named by the
   next piece: `/v1/checkout/sessions` is read, `/checkout` and
   `/checkout/{id}` are refused.
 * An action after a noun in a two- or three-word piece is refused
   (`session-logout`, `cache-purge`, `user_delete`, `jobs_run`), unless a read
   word or a noun-making modifier comes first (`get-logout-url`, `dry-run`,
-  `test-run`, `last-update`, `auto-update`). The method part of a namespaced
+  `test-run`, `last-update`, `auto-update`), or the last word is a noun
+  homograph that heads the compound as an entity (`iOSRelease`,
+  `price-change`, `security-patch`; the list is `_TRAILING_NOUNS`). The method part of a namespaced
   operationId is read on its own: `AuthController_logOut`, `Payments_Refund`,
   `BillingService.refundPayment`, `Orders#cancel`.
 * A read action followed by a conjunction and any vocabulary word is a compound
@@ -236,7 +240,8 @@ A refusal is reported, never sent:
 
 * The vocabulary is heuristic. A read endpoint whose path or documentation
   names an action in words the rules do not know (`resume`, `leave`, `close`,
-  `expire`, `like` are not in it, as they are also common read nouns), or a
+  `end`, `reverse` and `complete` are not in it, as they are also common read
+  nouns in APIs), or a
   write described only in prose such as "Permanently deletes jobs older than
   30 days" (an adverb with a bare plural object) or in the passive voice, is
   not recognised. Review the `--dry-run` plan before scanning a shared or

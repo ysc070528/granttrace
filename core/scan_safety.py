@@ -233,9 +233,14 @@ _CORE_SIDE_EFFECT_ACTIONS = (
     "rotate", "accept", "decline", "impersonate", "truncate", "flush", "wipe", "run", "rerun", "reboot",
     "restart", "shutdown", "abort", "unarchive", "unlink", "unregister", "deregister",
     "ensure", "provision", "spawn", "materialize", "materialise",
-    # Lifecycle and moderation actions outside the POST vocabulary.
+    # Lifecycle, moderation and processing actions outside the POST vocabulary. Not here because they
+    # are also common read nouns in APIs: leave (balances), resume (a CV), close (a closing price),
+    # end (end users), reverse (reverse geocoding), complete ("Complete list of ...").
     "archive", "block", "endsession", "pause", "suspend", "deploy", "rollback", "teardown", "capture", "void",
-    "dismiss", "acknowledge", "vote", "join",
+    "dismiss", "acknowledge", "vote", "join", "like", "ack", "expire", "lock", "claim", "consume", "dequeue",
+    "regenerate", "reindex", "rebuild", "recalculate", "reprocess", "replay", "resubmit", "redeliver", "release",
+    "promote", "demote", "kick", "evict", "quarantine", "erase", "nuke", "obliterate", "chargeback", "settle",
+    "fulfill", "fulfil", "ship", "reopen", "finish", "halt", "freeze", "unfreeze",
 )
 # One vocabulary: GET and HEAD read the base form of every word a declared read-only POST refuses
 # (add, register, subscribe, sync, toggle...), so the two methods differ only where POST is
@@ -280,13 +285,15 @@ _NOUN_HOMOGRAPHS = frozenset({
     "logout", "logoff", "signout", "login", "signin", "signup", "abort", "spawn", "block", "change", "edit",
     "patch", "checkout", "invite", "clone", "add", "grant", "register", "toggle", "increment", "decrement",
     "deploy", "vote", "rollback", "teardown", "follow", "capture", "refresh", "archive", "sync", "merge", "move",
+    "like", "lock", "claim", "replay", "release", "quarantine", "chargeback", "ship", "freeze",
 })
 # Noun homographs that also take records as their object: archive-logs, sync-records and
 # merge-records are actions, archive-status and merge_requests are noun compounds.
 _RECORD_OBJECT_ACTIONS = frozenset({"archive", "sync", "merge", "move"})
 # Verbs whose object is stored data or state: no following noun makes a compound, so "Clear state",
 # "Clear history", purge-logs and rotate-logs are actions.
-_CLEARING_ACTIONS = frozenset({"clear", "purge", "flush", "wipe", "truncate", "destroy", "drop", "rotate"})
+_CLEARING_ACTIONS = frozenset({"clear", "purge", "flush", "wipe", "truncate", "destroy", "drop", "rotate", "erase",
+                               "nuke", "obliterate"})
 # Two-word noun compounds that begin with a vocabulary word: follow-ups, add-ons.
 _WORD_FOLLOWERS = {"follow": ("up", "ups"), "add": ("on", "ons")}
 
@@ -358,6 +365,14 @@ _GET_SIDE_BASE = _noun_aware_base()
 # Every base form an action piece can end with (session-logout, cache-purge, user_delete).
 _TRAILING_ACTIONS = frozenset(_ACTIONS) | frozenset(_POST_ACTIONS) | frozenset(_SIDE_EFFECT_ACTIONS)
 _TRAILING_PHRASES = frozenset(_SIDE_EFFECT_PHRASES)
+# Noun homographs that read as the head noun at the end of a compound (iOSRelease, price-change,
+# security-patch, user-block): an entity or an event, not the operation's action. The others stay
+# actions there (session-logout, server-shutdown, payment-refund, jobs_run, token-refresh).
+_TRAILING_NOUNS = frozenset({
+    "release", "change", "edit", "patch", "move", "block", "claim", "lock", "ship", "vote", "like", "capture",
+    "archive", "replay", "chargeback", "quarantine", "freeze", "decline", "spawn", "invite", "grant", "toggle",
+    "increment", "decrement", "register", "follow", "add", "clone", "merge", "deploy",
+})
 # Words before a trailing action word that make the piece a noun phrase or a read: dry-run,
 # test-run, auto-update, last-update, getLogoutUrl, how-to-merge.
 _TRAILING_BLOCKERS = frozenset({
@@ -379,7 +394,7 @@ def _trailing_action(words: str) -> bool:
         return False
     if " ".join(parts[-2:]) in _TRAILING_PHRASES and len(parts) >= 3:
         head = parts[:-2]
-    elif parts[-1] in _TRAILING_ACTIONS:
+    elif parts[-1] in _TRAILING_ACTIONS and parts[-1] not in _TRAILING_NOUNS:
         head = parts[:-1]
     else:
         return False

@@ -185,6 +185,11 @@ class TrailingActionAndNamespaceTests(unittest.TestCase):
                 self.assertIsNotNone(read_only_risk(get("/api/v1/session", operation_id=operation_id)))
 
     def test_noun_phrases_and_reads_ending_in_a_noun_stay_reads(self) -> None:
+        # A noun homograph that heads a compound at its end is an entity, not the action (iOSRelease).
+        for path in ("/apps/{id}/ios-release", "/catalog/price-change", "/kernels/security-patch",
+                     "/users/{id}/account-lock", "/elections/{id}/final-vote"):
+            with self.subTest(trailing_noun=path):
+                self.assertIsNone(read_only_risk(get(path)), path)
         for path in ("/config/logout-url", "/api/dry-run", "/api/test-run", "/settings/auto-update",
                      "/items/last-update", "/jobs/latest-run", "/jobs/next-run", "/orders/{id}/refund-status",
                      "/how-to-guides", "/api/v1/users", "/api/v1/session"):
