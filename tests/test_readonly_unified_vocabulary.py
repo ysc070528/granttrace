@@ -234,10 +234,8 @@ class SingleCaseAgreementTests(unittest.TestCase):
                 self.assertIsNotNone(concrete_path_risk("GET", "/reports/" + value))
 
     def test_an_inflected_verb_followed_by_a_noun_is_read_as_camel_case(self) -> None:
-        for value, camel in (("deleteditems", "deletedItems"), ("clearinghouse", "clearingHouse"),
-                             ("importantnotes", "importantNotes"), ("confirmedorders", "confirmedOrders"),
-                             ("disabledusers", "disabledUsers"), ("publishedposts", "publishedPosts"),
-                             ("unlinkedaccounts", "unlinkedAccounts"), ("materializedviews", "materializedViews")):
+        for value, camel in (("clearinghouse", "clearingHouse"), ("importantnotes", "importantNotes"),
+                             ("acceptancetests", "acceptanceTests")):
             with self.subTest(value=value):
                 self.assertIsNone(concrete_path_risk("GET", "/reports/" + camel))
                 self.assertIsNone(concrete_path_risk("GET", "/reports/" + value))
@@ -245,6 +243,19 @@ class SingleCaseAgreementTests(unittest.TestCase):
         for value in ("updatesfeed", "deletingall", "submittingorder"):
             with self.subTest(strict=value):
                 self.assertIsNotNone(concrete_path_risk("GET", "/reports/" + value))
+
+    def test_a_d_or_ed_split_is_not_guessed(self) -> None:
+        # deletedocument is "delete document", not "deleted ocument": without a dictionary a -d/-ed
+        # split cannot be told apart from a verb and its object, so these single-case adjective
+        # compounds stay refused (documented false positives); their camelCase spelling is read.
+        for value in ("deletedocument", "createdraft", "deletedevice", "updatedetails", "deletedata"):
+            with self.subTest(verb_and_object=value):
+                self.assertIsNotNone(concrete_path_risk("GET", "/reports/" + value))
+        for value, camel in (("deleteditems", "deletedItems"), ("confirmedorders", "confirmedOrders"),
+                             ("disabledusers", "disabledUsers"), ("publishedposts", "publishedPosts")):
+            with self.subTest(conservative=value):
+                self.assertIsNotNone(concrete_path_risk("GET", "/reports/" + value))
+                self.assertIsNone(concrete_path_risk("GET", "/reports/" + camel))
 
 
 if __name__ == "__main__":

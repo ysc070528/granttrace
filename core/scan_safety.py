@@ -223,32 +223,72 @@ _CLAUSE_DETERMINERS = ("a", "an", "the", "this", "that", "these", "those", "all"
 # reversals, cache and data clearing, session and subscription ends, confirmation links, and
 # administrative and lifecycle actions. These words are also resource nouns ("/refunds", "/bans",
 # "/retries", "/unlocks") or states ("/jobs/running"), so in identifiers and paths only the base
-# form names the action (/payments/{id}/refund, purgeCache); for GET and HEAD a following metadata
-# word marks a noun compound (refund-status, runDetails). In prose they name the operation's own
-# action only in an imperative or third-person clause with an object. A declared read-only POST
-# refuses them as well. Base forms only.
-_SIDE_EFFECT_ACTIONS = (
+# form names the action for GET and HEAD (/payments/{id}/refund, purgeCache); a following noun can
+# make a noun compound (see _NOUN_FOLLOWERS). In prose they name the operation's own action only in
+# an imperative or third-person clause with an object. A declared read-only POST refuses them as
+# well. Base forms only.
+_CORE_SIDE_EFFECT_ACTIONS = (
     "refund", "redeem", "renew", "purge", "clear", "drop", "destroy", "logout", "logoff", "signout", "signoff",
     "unsubscribe", "confirm", "verify", "resend", "retry", "kill", "ban", "unban", "unblock", "unlock",
     "rotate", "accept", "decline", "impersonate", "truncate", "flush", "wipe", "run", "rerun", "reboot",
     "restart", "shutdown", "abort", "unarchive", "unlink", "unregister", "deregister",
     "ensure", "provision", "spawn", "materialize", "materialise",
+    # Lifecycle and moderation actions outside the POST vocabulary.
+    "archive", "block", "endsession", "pause", "suspend", "deploy", "rollback", "teardown", "capture", "void",
+    "dismiss", "acknowledge", "vote", "join",
 )
-# Two-word spellings of the same actions: log-out, log_out, logOut, sign-out, shutDown.
+# One vocabulary: GET and HEAD read the base form of every word a declared read-only POST refuses
+# (add, register, subscribe, sync, toggle...), so the two methods differ only where POST is
+# stricter (every form, not only the base form). _ACTIONS itself keeps every form for every method.
+_SIDE_EFFECT_ACTIONS = _CORE_SIDE_EFFECT_ACTIONS + tuple(
+    verb for verb in _POST_ACTIONS if verb not in _ACTIONS and verb not in _CORE_SIDE_EFFECT_ACTIONS)
+# Two-word spellings of the same actions: log-out, log_out, logOut, sign-out, shutDown, sign-in.
 _SIDE_EFFECT_PHRASES = {"log out": "logs out", "log off": "logs off", "sign out": "signs out",
-                        "sign off": "signs off", "shut down": "shuts down"}
+                        "sign off": "signs off", "shut down": "shuts down", "log in": "logs in",
+                        "sign in": "signs in", "sign up": "signs up", "end session": "ends session",
+                        "roll back": "rolls back", "tear down": "tears down", "opt out": "opts out",
+                        "opt in": "opts in", "power off": "powers off", "kick out": "kicks out",
+                        "check in": "checks in", "check out": "checks out"}
 # Verbs whose -ing form doubles the final consonant (running, banning, dropping, shutting).
 _DOUBLED_FINAL = frozenset({"reset", "submit", "stop", "transfer", "drop", "ban", "unban", "run", "rerun", "shut",
                             "cancel"})
 # A side-effect word followed by one of these in a GET/HEAD identifier or summary is a noun
-# compound that names data about the action: refund-status, runDetails, "Retry policy".
-# "history", "logs", "list" and "records" are not here: "clear history" is an action.
+# compound that names data about the action: refund-status, runDetails, "Retry policy",
+# sync-status, merge_requests, logout-url, archive.zip. "token" is not here: "refresh tokens" is
+# also an imperative.
 _NOUN_FOLLOWERS = (
     "status", "statuses", "state", "states", "detail", "details", "info", "information", "summary", "summaries",
     "count", "counts", "id", "ids", "metadata", "policy", "policies", "reason", "reasons", "type", "types",
     "amount", "amounts", "eligibility", "date", "dates", "time", "times", "window", "windows", "rule", "rules",
     "config", "configuration", "options", "limit", "limits", "quota", "quotas", "attempt", "attempts",
+    "url", "urls", "uri", "link", "links", "code", "codes", "key", "keys", "request", "requests", "session",
+    "sessions", "event", "events", "metric", "metrics", "stat", "stats", "statistics", "requirement",
+    "requirements", "artifact", "artifacts", "breakdown", "breakdowns", "setting", "settings", "feed", "feeds",
+    "note", "notes", "version", "versions", "level", "levels", "rate", "rates", "interval", "intervals",
+    "method", "methods", "point", "points", "value", "values", "number", "numbers", "height", "hash", "hashes",
+    "size", "sizes", "mode", "modes", "schedule", "schedules", "template", "templates", "preview", "previews",
+    "zip", "tar", "gz", "tgz", "bz2", "xz",
 )
+# Nouns for stored records. After a word that is also a common noun they make a noun compound
+# (run-history, login-history, ban-list, change-log); after a verb that takes records as its
+# object they are that object (archive-logs, merge-records), and never after a clearing verb.
+_RECORD_FOLLOWERS = ("history", "histories", "list", "lists", "log", "logs", "record", "records", "result",
+                     "results")
+# Base forms that are also common nouns in API names.
+_NOUN_HOMOGRAPHS = frozenset({
+    "refund", "run", "rerun", "ban", "retry", "restart", "reboot", "shutdown", "kill", "decline", "unlock",
+    "logout", "logoff", "signout", "login", "signin", "signup", "abort", "spawn", "block", "change", "edit",
+    "patch", "checkout", "invite", "clone", "add", "grant", "register", "toggle", "increment", "decrement",
+    "deploy", "vote", "rollback", "teardown", "follow", "capture", "refresh", "archive", "sync", "merge", "move",
+})
+# Noun homographs that also take records as their object: archive-logs, sync-records and
+# merge-records are actions, archive-status and merge_requests are noun compounds.
+_RECORD_OBJECT_ACTIONS = frozenset({"archive", "sync", "merge", "move"})
+# Verbs whose object is stored data or state: no following noun makes a compound, so "Clear state",
+# "Clear history", purge-logs and rotate-logs are actions.
+_CLEARING_ACTIONS = frozenset({"clear", "purge", "flush", "wipe", "truncate", "destroy", "drop", "rotate"})
+# Two-word noun compounds that begin with a vocabulary word: follow-ups, add-ons.
+_WORD_FOLLOWERS = {"follow": ("up", "ups"), "add": ("on", "ons")}
 
 
 def _third_person_form(verb: str) -> str:
@@ -282,9 +322,83 @@ _SIDE_EFFECT_THIRD = frozenset(_third_person(_SIDE_EFFECT_ACTIONS)) | frozenset(
 _SIDE_EFFECT_ING = frozenset(
     {(verb[:-1] if verb.endswith("e") else verb) + "ing" for verb in _SIDE_EFFECT_ACTIONS}
     | {verb + verb[-1] + "ing" for verb in _SIDE_EFFECT_ACTIONS if verb in _DOUBLED_FINAL}
-    | {"logging out", "logging off", "signing out", "signing off", "shutting down"}
+    | {"logging out", "logging off", "signing out", "signing off", "shutting down", "logging in", "signing in",
+       "signing up", "ending session", "rolling back", "tearing down", "opting out", "opting in", "powering off",
+       "kicking out", "checking in", "checking out"}
 )
 _NOUN_FOLLOWER_SET = frozenset(_NOUN_FOLLOWERS)
+_RECORD_FOLLOWER_SET = frozenset(_RECORD_FOLLOWERS)
+
+
+def _followers_of(base: str) -> frozenset:
+    """The words that make ``base`` (a side-effect base form) the first part of a GET/HEAD noun compound."""
+    if base in _CLEARING_ACTIONS:
+        return frozenset()
+    followers = _NOUN_FOLLOWER_SET | frozenset(_WORD_FOLLOWERS.get(base, ()))
+    if base in _NOUN_HOMOGRAPHS and base not in _RECORD_OBJECT_ACTIONS:
+        followers |= _RECORD_FOLLOWER_SET
+    return followers
+
+
+def _noun_aware_base() -> str:
+    """The side-effect base forms for GET and HEAD, each followed by what may not follow it as an action."""
+    groups: Dict[frozenset, set] = {}
+    for base in _SIDE_EFFECT_BASE:
+        groups.setdefault(_followers_of(base), set()).add(base)
+    parts = []
+    for followers, bases in sorted(groups.items(), key=lambda item: sorted(item[1])):
+        part = _alternation(bases)
+        if followers:
+            part += r"(?!\s+" + _alternation(set(followers)) + r")"
+        parts.append(part)
+    return r"(?:" + "|".join(parts) + r")"
+
+
+_GET_SIDE_BASE = _noun_aware_base()
+# Every base form an action piece can end with (session-logout, cache-purge, user_delete).
+_TRAILING_ACTIONS = frozenset(_ACTIONS) | frozenset(_POST_ACTIONS) | frozenset(_SIDE_EFFECT_ACTIONS)
+_TRAILING_PHRASES = frozenset(_SIDE_EFFECT_PHRASES)
+# Words before a trailing action word that make the piece a noun phrase or a read: dry-run,
+# test-run, auto-update, last-update, getLogoutUrl, how-to-merge.
+_TRAILING_BLOCKERS = frozenset({
+    "dry", "test", "trial", "practice", "mock", "simulated", "simulation", "fake", "preview", "sample", "demo",
+    "example", "auto", "self", "last", "latest", "next", "first", "previous", "prev", "recent", "current",
+    "pending", "initial", "final", "default", "pre", "post",
+    "to", "of", "for", "by", "with", "in", "on", "at", "the", "a", "an", "and", "or", "then", "also", "how",
+    "what", "why", "when", "where", "which", "who", "my", "your", "our", "their", "its", "this", "that", "not",
+    "no", "non", "is", "are", "was", "be", "can", "will", "may", "do", "does", "did", "return", "returns",
+    "head", "options",  # HTTP read methods used as operationId prefixes (headObject)
+}) | frozenset(_POST_READ_INTENTS)
+_VERSION_WORD = re.compile(r"v?\d+")
+
+
+def _trailing_action(words: str) -> bool:
+    """True when a two- or three-word piece is a noun followed by an action: session logout, cache purge."""
+    parts = words.split()
+    if not 2 <= len(parts) <= 4:
+        return False
+    if " ".join(parts[-2:]) in _TRAILING_PHRASES and len(parts) >= 3:
+        head = parts[:-2]
+    elif parts[-1] in _TRAILING_ACTIONS:
+        head = parts[:-1]
+    else:
+        return False
+    return 1 <= len(head) <= 2 and not any(word in _TRAILING_BLOCKERS or _VERSION_WORD.fullmatch(word)
+                                           for word in head)
+
+
+# Look-alike letters of other scripts that a reader takes for ASCII (Unicode confusables, the
+# Cyrillic and Greek letters that are visually identical to Latin ones).
+_CONFUSABLES = str.maketrans({
+    "\u0430": "a", "\u0435": "e", "\u0451": "e", "\u043e": "o", "\u0440": "p", "\u0441": "c", "\u0443": "y",
+    "\u0445": "x", "\u0456": "i", "\u0458": "j", "\u0455": "s", "\u0501": "d", "\u04bb": "h", "\u051b": "q",
+    "\u051d": "w", "\u0410": "A", "\u0412": "B", "\u0415": "E", "\u041a": "K", "\u041c": "M", "\u041d": "H",
+    "\u041e": "O", "\u0420": "P", "\u0421": "C", "\u0422": "T", "\u0425": "X", "\u0423": "Y", "\u0406": "I",
+    "\u0408": "J", "\u0405": "S", "\u03bf": "o", "\u03b1": "a", "\u03b9": "i", "\u03ba": "k", "\u03bd": "v",
+    "\u03c1": "p", "\u03c4": "t", "\u03c5": "u", "\u03c7": "x", "\u0391": "A", "\u0392": "B", "\u0395": "E",
+    "\u0396": "Z", "\u0397": "H", "\u0399": "I", "\u039a": "K", "\u039c": "M", "\u039d": "N", "\u039f": "O",
+    "\u03a1": "P", "\u03a4": "T", "\u03a5": "Y", "\u03a7": "X", "\u0585": "o", "\u057d": "u",
+})
 # The one intended relaxation of the POST identifier rules: a declared read-only POST on a
 # collection whose name is the plural of a POST vocabulary word (POST /refunds/search). It applies
 # only to a whole path piece; an operationId keeps main's rule (refundsAndSearch is refused), and
@@ -295,12 +409,21 @@ _POST_COLLECTION_PLURALS = frozenset({"refunds", "bans", "unlocks", "kills", "de
 # that verb (deleted, publishers, cancellations, enablement), or as the verb's object run together
 # with it (deleteall, createreport). Only these suffixes, alone or after a doubled final consonant,
 # make one word with the verb.
+# "ship", "age", "ly", "less", "ful", "ness", "ism" and "ist" are not here: they do not make words
+# from these verbs, so deleteship and updateage are a verb and its object.
 _INFLECTION_SUFFIXES = frozenset({
     "s", "es", "d", "ed", "r", "er", "ers", "rs", "or", "ors", "ing", "ings", "ion", "ions", "ation", "ations",
     "ment", "ments", "able", "ables", "ible", "al", "als", "ance", "ances", "ence", "ences", "ee", "ees", "ive",
-    "ives", "ory", "ories", "ure", "ures", "ant", "ants", "ent", "ents", "ity", "ities", "ly", "less", "ful",
-    "ness", "ship", "age", "ages", "ist", "ists", "ism", "y", "ies", "ied", "ier", "iers", "ary", "aries",
+    "ives", "ory", "ories", "ure", "ures", "ant", "ants", "ent", "ents", "ity", "ities", "y", "ies", "ied", "ier",
+    "iers", "ary", "aries",
 })
+# Suffixes after which a single-case word can continue with a second word (clearinghouse,
+# importantnotes, acceptancetests): the inflected word and the rest are read as their camelCase
+# spelling. "d", "ed", "s" and "r" are not here: deletedocument and createdraft are a verb and its
+# object, and no rule can tell them from deleted-items without a dictionary.
+_SPLIT_SUFFIXES = ("ations", "ation", "ments", "ment", "ances", "ance", "ences", "ence", "ings", "ing", "ions",
+                   "ion", "ants", "ant", "ents", "ent")
+_SPLIT_MIN_REST = 4
 # Ordinary nouns that begin with a whole action verb.
 _SINGLE_WORD_NOUNS = frozenset({"startup", "startups", "changelog", "changelogs"})
 # Shorter verbs are not split out of a single-case word: too many ordinary nouns begin with them
@@ -324,7 +447,8 @@ _MODIFIER = r"(?:" + _alternation(set(_COMPOUND_MODIFIERS)) + r"\s+)?"
 _COMPOUND_WRITE = re.compile(
     r"\b(?:or|else|otherwise|and|then|also)\s+(?:it\s+)?" + _MODIFIER + _STRONG_WRITE
     + r"|\b" + _alternation(set(_COMPOUND_READ_ACTIONS)) + r"\s+(?:or|and|else)\s+" + _MODIFIER
-    + _alternation(set(_ADJACENT_WRITE_VERBS))
+    + _alternation(set(_ADJACENT_WRITE_VERBS) | set(_ACTIONS) | set(_POST_ACTIONS) | set(_SIDE_EFFECT_ACTIONS)
+                   | set(_SIDE_EFFECT_PHRASES))
     + r"|\bif\s+not\s+exists?\b|\bunless\s+exists?\b"
     + r"|\b(?:compute|put|" + _STRONG_WRITE + r")\s+if\s+(?:absent|missing)\b"
     + r"|\bif\s+(?:absent|missing)\s+(?:put|" + _STRONG_WRITE + r")",
@@ -360,9 +484,15 @@ class _SingleCaseWords:
     conjunction and a write run together (getorcreate, findandmodify) are a compound write.
     """
 
-    def __init__(self, verbs: Any, writes: Any, followers: bool) -> None:
+    def __init__(self, verbs: Any, writes: Any, followers: bool, reads_as_action: Any = None) -> None:
         long_verbs = {verb for verb in verbs if len(verb) >= _SINGLE_CASE_MIN_VERB and " " not in verb}
         self._verbs = re.compile(r"(?:" + "|".join(sorted(long_verbs, key=lambda word: (-len(word), word))) + r")")
+        # Inflected forms that do not begin with their base verb (deleting, submitting).
+        inflected = {form for form in _word_forms(tuple(long_verbs)) if not any(
+            form.startswith(verb) for verb in long_verbs)}
+        self._inflected = re.compile(r"(?:" + "|".join(sorted(inflected, key=lambda word: (-len(word), word)))
+                                     + r")") if inflected else None
+        self._reads_as_action = reads_as_action
         self._side_effects = _SIDE_EFFECT_BASE if followers else frozenset()
         self._compound = re.compile(
             r"(?:" + "|".join(sorted(_COMPOUND_READ_ACTIONS, key=lambda word: (-len(word), word))) + r")"
@@ -389,17 +519,50 @@ class _SingleCaseWords:
             return ""
         match = self._verbs.match(first)
         if not match:
+            # deletingall, submittingorder: an inflected form that drops or doubles a letter.
+            form = self._inflected.match(first) if self._inflected is not None else None
+            if form and len(first) - form.end() >= 2:
+                return self._camel_reading(raw, first, form.end())
             return ""
         verb = match.group(0)
         rest = first[len(verb):]
         if not rest or _inflection(verb, rest):
             return ""
-        if verb in self._side_effects and rest in _NOUN_FOLLOWER_SET:
+        if verb in self._side_effects and rest in _followers_of(verb):
             return ""  # refundstatus reads as refundStatus: a noun compound for GET and HEAD.
+        cut = _inflected_prefix(verb, rest)
+        if cut:
+            return self._camel_reading(raw, first, cut)
         boundaries = _case_boundaries(raw, first)
         if boundaries and len(verb) not in boundaries:
             return ""
         return "action"
+
+    def _camel_reading(self, raw: str, first: str, cut: int) -> str:
+        """The decision for ``first`` read as two words split at ``cut`` (clearinghouse as clearing house)."""
+        boundaries = _case_boundaries(raw, first)
+        if boundaries and cut not in boundaries:
+            return ""
+        reads = self._reads_as_action
+        if reads is None:
+            return "action"
+        return "action" if reads(first[:cut] + " " + first[cut:]) else ""
+
+
+def _inflected_prefix(verb: str, rest: str) -> int:
+    """The length of an inflected word at the start of ``verb + rest`` that a second word follows, or 0."""
+    for doubled in (False, True):
+        body = rest
+        if doubled:
+            if len(rest) < 2 or rest[0] != verb[-1]:
+                continue
+            body = rest[1:]
+        for suffix in _SPLIT_SUFFIXES:
+            if suffix.startswith(("i", "e")) and verb.endswith("e"):
+                continue  # an e-final verb drops its e before these (creating), so this is not one
+            if body.startswith(suffix) and len(body) - len(suffix) >= _SPLIT_MIN_REST:
+                return len(verb) + int(doubled) + len(suffix)
+    return 0
 
 
 _CASE_BOUNDARY = re.compile(r"(?<=[a-z0-9])(?=[A-Z])")
@@ -432,16 +595,17 @@ class _ActionPatterns:
             identifier_forms |= _SIDE_EFFECT_ING | _SIDE_EFFECT_BASE
         self.leading = re.compile(r"^" + _alternation(identifier_forms), re.IGNORECASE)
         self.conjoined = re.compile(r"\b(?:and|then|also)\s+(?:it\s+)?" + word, re.IGNORECASE)
-        followers = "" if post else r"(?!\s+" + _alternation(set(_NOUN_FOLLOWERS)) + r")"
         side_base = _alternation(set(_SIDE_EFFECT_BASE))
+        # GET and HEAD: a following noun can make a noun compound (_followers_of); POST: never.
+        side_head = side_base if post else _GET_SIDE_BASE
         side_inflected = _alternation(set(_SIDE_EFFECT_THIRD | _SIDE_EFFECT_ING))
         side_any = _alternation(set(_SIDE_EFFECT_BASE | _SIDE_EFFECT_THIRD | _SIDE_EFFECT_ING))
         determiner = _alternation(set(_CLAUSE_DETERMINERS))
         # Identifiers and paths: the base form leads (/payments/{id}/refund, purgeCache, log-out).
-        self.side_effect = re.compile(r"^" + side_base + followers, re.IGNORECASE)
+        self.side_effect = re.compile(r"^" + side_head, re.IGNORECASE)
         # "getItemAndRefund", "Returns the token and rotates its secret".
         self.side_conjoined = re.compile(
-            r"\b(?:and|then|also)\s+(?:it\s+)?(?:" + side_base + followers + r"|" + side_inflected + r"\s+"
+            r"\b(?:and|then|also)\s+(?:it\s+)?(?:" + side_head + r"|" + side_inflected + r"\s+"
             + determiner + r")",
             re.IGNORECASE,
         )
@@ -485,14 +649,25 @@ class _ActionPatterns:
         # cache", "Permanently purges all caches"); "Refunds for a payment" is a noun phrase.
         self.side_description = re.compile(
             r"^" + subject + side_any
-            + r"|^" + side_base + followers + r"\s+\w"
+            + r"|^" + side_head + r"\s+\w"
             + r"|^" + side_inflected + r"\s+" + determiner
             + r"|^" + subject + r"?(?:[a-z]+ly\s+){1,2}" + side_any + r"\s+" + determiner,
             re.IGNORECASE,
         )
+        # Phrasal verbs with their object in between: "Logs the user out", "Ends the current session".
+        self.phrasal = re.compile(
+            r"^" + subject + r"?(?:log|logs|sign|signs|shut|shuts|kick|kicks)\s+(?:\w+\s+){1,3}?(?:out|off|down)\b"
+            r"|^" + subject + r"?(?:end|ends)\s+(?:(?:the|this|that|a|an|current|active|all|every|any|user|users|"
+            r"their|your|its|his|her|my)\s+){0,3}sessions?\b",
+            re.IGNORECASE,
+        )
         run_verbs = set(verbs) | set(_SIDE_EFFECT_ACTIONS) | (set(_POST_IDENTIFIER_ACTIONS) if post else set())
         writes = set(_COMPOUND_WRITE_VERBS) | set(_ADJACENT_WRITE_VERBS) | set(verbs) | set(_SIDE_EFFECT_ACTIONS)
-        self.single_case = _SingleCaseWords(run_verbs, writes, followers=not post)
+        self.single_case = _SingleCaseWords(run_verbs, writes, followers=not post,
+                                            reads_as_action=self._reads_as_action)
+
+    def _reads_as_action(self, words: str) -> bool:
+        return bool(self.leading.search(words) or self.side_effect.search(words) or _trailing_action(words))
 
     def classify(self, raw: Any, words: Optional[str] = None, *, piece: bool = False) -> str:
         """``"action"``, ``"compound"`` or ``""`` for one identifier or path piece as written.
@@ -509,19 +684,34 @@ class _ActionPatterns:
             words = _words(raw)
         if self.post and piece and words in _POST_COLLECTION_PLURALS:
             return ""
-        if self.leading.search(words) or self.side_effect.search(words):
-            return "action"
         # An ASCII piece without upper-case letters reads the same both ways.
         routed = words if raw.isascii() and raw == raw.lower() else _routed_words(raw)
-        if routed != words and (self.leading.search(routed) or self.side_effect.search(routed)):
-            return "action"
-        return self.single_case(raw, words, routed)
+        for reading in ((words,) if routed == words else (words, routed)):
+            if self.leading.search(reading):
+                return "action"
+            if self.side_effect.search(reading):
+                # A single noun-homograph piece (checkout) may be named by the next piece
+                # (/checkout/sessions); the caller decides with noun_base_followed().
+                return "noun_base" if piece and not self.post and reading in _NOUN_HOMOGRAPHS else "action"
+            if _trailing_action(reading):
+                return "action"
+        kind = self.single_case(raw, words, routed)
+        if kind or raw.isascii() or not _mixes_scripts(raw):
+            return kind
+        # Look-alike letters of another script (r\u0435fund with a Cyrillic e) read as the ASCII
+        # word they show; a router that compares bytes would not match them, a reader would.
+        folded = _visible(raw).translate(_CONFUSABLES)
+        if folded == _visible(raw):
+            return ""
+        kind = self.classify(folded, piece=piece)
+        return "action" if kind == "noun_base" else kind
 
     def names_action(self, clause: str) -> bool:
         """Whether one prose clause (already read as words) names the operation's own action."""
         return bool((self.description.search(clause) and not self.informational.search(clause))
                     or self.adverbial.search(clause) or self.conjoined.search(clause)
-                    or self.side_description.search(clause) or self.side_conjoined.search(clause))
+                    or self.side_description.search(clause) or self.side_conjoined.search(clause)
+                    or self.phrasal.search(clause))
 
 
 _READ_PATTERNS = _ActionPatterns(_ACTIONS, "get|head")
@@ -573,6 +763,49 @@ def _mixes_scripts(value: Any) -> bool:
     return False
 
 
+def _piece_kinds(patterns: _ActionPatterns, raw_pieces: List[str], word_pieces: List[str]) -> List[str]:
+    """The kind of every path piece; a lone noun-homograph piece is named by the next piece.
+
+    /v1/checkout/sessions is a noun compound split over two pieces; /checkout, /checkout/{id} and
+    /payments/{id}/refund are actions. Only the next non-empty piece's first word is read.
+    """
+    kinds = []
+    for raw, words in zip(raw_pieces, word_pieces):
+        if "=" in raw:
+            # A name=value piece (;kind=withdraw, =upsert,=true) gets the query string's rules for its
+            # value (_path_pairs); only the name can be routed on.
+            name = raw.split("=", 1)[0]
+            kinds.append(patterns.classify(name, piece=True) if name else "")
+        else:
+            kinds.append(patterns.classify(raw, words, piece=True))
+    for index, kind in enumerate(kinds):
+        if kind == "noun_base":
+            following = next((words for words in word_pieces[index + 1:] if words), "")
+            first = following.split(" ", 1)[0]
+            kinds[index] = "" if first and first in _followers_of(word_pieces[index]) else "action"
+    return kinds
+
+
+# Not "/": an operationId the parser synthesizes for an operation without one is "<method>_<path>",
+# and its path is checked, and reported, as the path.
+_NAMESPACE_SEPARATOR = re.compile(r"::|__|[.#]")
+
+
+def _namespace_parts(raw: Any) -> List[str]:
+    """The parts of a namespaced operationId (AuthController_logOut, BillingService.refundPayment).
+
+    Dots, ::, # and __ always separate; a single underscore separates only in an identifier that
+    also uses upper case (Payments_Refund), since in snake_case it is the word separator.
+    """
+    if not isinstance(raw, str):
+        return []
+    parts = _NAMESPACE_SEPARATOR.split(raw)
+    if any(char.isupper() for char in raw):
+        parts = [piece for part in parts for piece in part.split("_")]
+    parts = [part for part in parts if re.search(r"[A-Za-z]", part)]
+    return parts if len(parts) > 1 else []
+
+
 def _mutation_signal(endpoint: Dict[str, Any], patterns: _ActionPatterns, post: bool = False) -> Tuple[str, str]:
     """The metadata field that names a write, and the rule: "action" or "compound"."""
     raw_identifier = endpoint.get("operation_id", "")
@@ -583,12 +816,19 @@ def _mutation_signal(endpoint: Dict[str, Any], patterns: _ActionPatterns, post: 
         return "operation_id", "action"
     if identifier_kind == "compound" or _COMPOUND_WRITE.search(identifier):
         return "operation_id", "compound"
+    # The method part of a namespaced operationId reads like an operationId of its own.
+    for part in _namespace_parts(raw_identifier):
+        kind = patterns.classify(part)
+        if kind == "action" or (post and _POST_IDENTIFIER_LEADING.search(_words(part))):
+            return "operation_id", "action"
+        if kind == "compound" or _COMPOUND_WRITE.search(_words(part)):
+            return "operation_id", "compound"
     path = str(endpoint.get("path", ""))
     # Object placeholders are data, not action names.
     path = re.sub(r"\{[^}]*\}", "", path)
     parts = path.split("/")
     segments = [_words(part) for part in parts]
-    kinds = [patterns.classify(part, words, piece=True) for part, words in zip(parts, segments)]
+    kinds = _piece_kinds(patterns, parts, segments)
     if "action" in kinds or any(post and _POST_IDENTIFIER_LEADING.search(words) for words in segments):
         return "path", "action"
     if "compound" in kinds or any(_COMPOUND_WRITE.search(words) for words in segments):
@@ -726,7 +966,11 @@ _BODY_ACTION_ANY_WORD = (frozenset(_POST_ACTIONS) | frozenset(_COMPOUND_WRITE_VE
 # A body or query action written in one case ("deleteall", "cart.DELETEALL", "getorcreate").
 _BODY_SINGLE_CASE = _SingleCaseWords(set(_POST_ACTIONS) | set(_SIDE_EFFECT_ACTIONS) | set(_COMPOUND_WRITE_VERBS),
                                      set(_COMPOUND_WRITE_VERBS) | set(_ADJACENT_WRITE_VERBS) | set(_POST_ACTIONS)
-                                     | set(_SIDE_EFFECT_ACTIONS), followers=False)
+                                     | set(_SIDE_EFFECT_ACTIONS), followers=False,
+                                     reads_as_action=lambda words: bool(_BODY_ACTION_VERBS.search(words)))
+# A run that is not executed: dry-run, test run, trial_run, mock run.
+_NOT_EXECUTED = frozenset({"dry", "test", "trial", "practice", "mock", "simulated", "simulation", "fake", "preview",
+                           "sample", "demo"})
 _BODY_PIECE = re.compile(r"[^\W_]+")
 
 
@@ -819,6 +1063,14 @@ def _action_names_write(value: str) -> bool:
         return False  # A filter operator: startsWith, endsWith, beginsWith.
     if _BODY_ACTION_VERBS.search(" ".join(words)) or any(word in _BODY_ACTION_ANY_WORD for word in words[1:]):
         return True
+    for index in range(1, len(words)):
+        # A namespaced run (jobs:run, force_run, tasks/run-now), not a dry run.
+        if words[index] in {"run", "rerun"} and words[index - 1] not in _NOT_EXECUTED:
+            return True
+    for index in range(len(words) - 1):
+        # A two-word action in any position: user.log_out, node.shut_down, session.end_session.
+        if words[index] + " " + words[index + 1] in _SIDE_EFFECT_PHRASES:
+            return True
     for piece in _BODY_PIECE.findall(_visible(value)):
         piece_words = _words(piece)
         routed = piece_words if piece.isascii() and piece == piece.lower() else _routed_words(piece)
@@ -838,8 +1090,105 @@ def _flag_asks_for_write(key: str, value: Any) -> bool:
     return _body_value_is(value, _EXPLICIT_TRUE_VALUES if words[0] in _BODY_FLAG_NOUNS else _TRUE_VALUES)
 
 
-def _body_write_kind(body: Any) -> Optional[str]:
-    """The kind of write a request body or query asks for, or None. Keys and values are never returned."""
+def _graphql_operations(text: str) -> Optional[List[Tuple[str, str]]]:
+    """The (type, name) of every operation in a GraphQL document, or None when ``text`` is not one.
+
+    Lexes like a GraphQL server: comments and string literals are skipped; at brace depth 0 the
+    keywords query, mutation and subscription start an operation, an optional name follows, and a
+    bare selection set is an anonymous query; fragment definitions are not operations.
+    """
+    operations: List[Tuple[str, str]] = []
+    depth, index, length = 0, 0, len(text)
+    while index < length:
+        char = text[index]
+        if char == "#":
+            line_end = _LINE_END.search(text, index)
+            index = line_end.start() if line_end else length
+        elif char == '"':
+            if text.startswith('"""', index):
+                end = text.find('"""', index + 3)
+                index = length if end < 0 else end + 3
+            else:
+                index += 1
+                while index < length and text[index] not in '"\r\n':
+                    index += 2 if text[index] == "\\" else 1
+                index += 1
+        elif char == "{":
+            if depth == 0:
+                operations.append(("query", ""))  # a bare selection set is an anonymous query
+            depth += 1
+            index += 1
+        elif char == "}":
+            depth -= 1
+            if depth < 0:
+                return None
+            index += 1
+        elif depth == 0 and (char == "_" or char.isalpha()):
+            name = _GRAPHQL_NAME.match(text, index)
+            if not name:
+                return None
+            index = name.end()
+            keyword = name.group()
+            if keyword in ("query", "mutation", "subscription"):
+                after = _skip_graphql_ignored(text, index)
+                operation_name = _GRAPHQL_NAME.match(text, after)
+                label = operation_name.group() if operation_name else ""
+                if operation_name:
+                    index = operation_name.end()
+                # Skip variable definitions and directives up to the selection set.
+                brace = text.find("{", index)
+                if brace < 0:
+                    return None
+                operations.append((keyword, label))
+                depth += 1
+                index = brace + 1
+            elif keyword == "fragment":
+                brace = text.find("{", index)
+                if brace < 0:
+                    return None
+                operations.append(("fragment", ""))
+                depth += 1
+                index = brace + 1
+            else:
+                return None
+        else:
+            index += 1
+    if depth != 0:
+        return None
+    found = [operation for operation in operations if operation[0] != "fragment"]
+    return found or None
+
+
+def _graphql_selects_query(request: Dict[str, Any]) -> bool:
+    """True when a GraphQL request body names, in operationName, a query operation of its own document.
+
+    The operation name is then a label chosen by the client, not an action: GetRefund in
+    "query GetRefund { refund { id } }". A document with any mutation, an operation name without a
+    document (a persisted query), a name that no operation of the document has, or an anonymous
+    operation is not proof, and the name is read as an action as before.
+    """
+    document = name = None
+    for key, value in request.items():
+        normalized = _words(str(key))
+        if normalized == "query" and isinstance(value, str):
+            document = value
+        elif normalized == "operation name" and isinstance(value, str):
+            name = value
+    if document is None or not name or _graphql_mutation(document):
+        return False
+    operations = _graphql_operations(document)
+    if not operations:
+        return False
+    return any(kind in ("query", "subscription") and label == name for kind, label in operations) and all(
+        kind != "mutation" for kind, _ in operations)
+
+
+def _body_write_kind(body: Any, *, query: bool = False) -> Optional[str]:
+    """The kind of write a request body or query asks for, or None. Keys and values are never returned.
+
+    ``query`` marks a query string: an override to POST turns a GET into a POST there, as the
+    X-HTTP-Method-Override header does, so it is refused like the header.
+    """
     stack: List[Tuple[Any, Optional[str]]] = [(body, None)]
     nodes = 0
     while stack:
@@ -848,7 +1197,12 @@ def _body_write_kind(body: Any) -> Optional[str]:
         if nodes > _BODY_MAX_NODES:
             return "more data than can be checked"
         if isinstance(value, dict):
-            stack.extend((child, _words(str(name))) for name, child in value.items())
+            label = _graphql_selects_query(value)
+            for name, child in value.items():
+                child_key = _words(str(name))
+                if label and child_key == "operation name":
+                    continue  # the label of the selected query operation
+                stack.append((child, child_key))
             continue
         if isinstance(value, list):
             stack.extend((child, key) for child in value)
@@ -878,6 +1232,8 @@ def _body_write_kind(body: Any) -> Optional[str]:
                     return "an HTTP method override to PUT, PATCH or DELETE"
                 if override in _OTHER_OVERRIDE_WRITE_METHODS:
                     return "an HTTP method override to another state-changing method"
+                if query and override == "POST":
+                    return "an HTTP method override to POST"
         elif key in _BODY_DRY_RUN_KEYS:
             if _body_value_is(value, _FALSE_VALUES):
                 return "a dry-run switch turned off"
@@ -928,7 +1284,7 @@ def query_write_risk(url: str) -> Optional[Dict[str, str]]:
         return None  # read_path_risk refuses what cannot be parsed.
     if not query:
         return None
-    kind = _body_write_kind([{name: value} for name, value in parse_qsl(query, keep_blank_values=True)])
+    kind = _body_write_kind([{name: value} for name, value in parse_qsl(query, keep_blank_values=True)], query=True)
     if kind is None:
         return None
     return {"safety_reason": f"Read-only safety policy blocked a query string that contains {kind}; "
@@ -1041,7 +1397,7 @@ def concrete_path_risk(method: str, path: str) -> Optional[Dict[str, str]]:
         # Each piece is read as words, in the router's single case and, when written in one
         # case, as its camelCase spelling (_ActionPatterns.classify).
         pieces = [_words(piece) for piece in raw_pieces]
-        kinds = [patterns.classify(piece, words, piece=True) for piece, words in zip(raw_pieces, pieces)]
+        kinds = _piece_kinds(patterns, raw_pieces, pieces)
         if "action" in kinds:
             return {"safety_reason": reason, "safety_signal": "path"}
         if "compound" in kinds or any(_COMPOUND_WRITE.search(words) for words in pieces):
@@ -1085,6 +1441,88 @@ def concrete_request_risk(method: str, url: str, base_url: str = "") -> Optional
         return read_path_risk(url) or concrete_path_risk(verb, relative_request_path(url, base_url))
     except (AttributeError, TypeError, ValueError):
         return unparseable_request_risk()
+
+
+_TARGET_PATH_REASON = ("Read-only safety policy blocked a target whose own path names a state-changing action; "
+                       "every request is sent below it; no request was sent")
+
+
+# Words that end a service name in a base path (/upload-gateway, /deposit-gw/api): the segment is a
+# prefix the requests are routed below, not an endpoint.
+_SERVICE_WORDS = frozenset({"api", "apis", "gateway", "gateways", "gw", "service", "services", "svc", "server",
+                            "servers", "proxy", "backend", "app", "apps", "edge", "portal", "rest", "rpc"})
+
+
+def target_path_risk(base_url: str) -> Optional[Dict[str, str]]:
+    """Refuse a target base URL that points at an action endpoint (http://host/admin/impersonate).
+
+    The base path is the operator's configuration and is not read as data on every request; its
+    earlier segments are service prefixes (/upload-gateway/api). Its last segment is what the target
+    URL itself names: when that segment, read with the GET/HEAD path rules, is an action, every
+    request of a scan would be sent below an action endpoint. A last segment that ends with a
+    service word (gateway, api, service...) is a prefix. An unparseable URL is refused; ambiguity
+    of the base path is refused on every request by read_path_risk.
+    """
+    try:
+        path = urlsplit(str(base_url)).path
+    except ValueError:
+        return unparseable_request_risk()
+    segments = [segment for segment in path.split("/") if segment]
+    if not segments:
+        return None
+    last = segments[-1]
+    words = _words(unquote(last)).split()
+    if words and words[-1] in _SERVICE_WORDS:
+        return None
+    if concrete_path_risk("GET", "/" + last):
+        return {"safety_reason": _TARGET_PATH_REASON, "safety_signal": "target_path"}
+    return None
+
+
+_KNOWN_METHODS = _WRITE_METHODS | _OTHER_OVERRIDE_WRITE_METHODS | {"GET", "HEAD", "POST", "OPTIONS", "TRACE"}
+
+
+def _override_values(data: Any) -> List[str]:
+    """Every HTTP method named by a method-override key (_method, X-HTTP-Method-Override) in ``data``."""
+    found: List[str] = []
+    stack: List[Tuple[Any, Optional[str]]] = [(data, None)]
+    nodes = 0
+    while stack and nodes <= _BODY_MAX_NODES:
+        value, key = stack.pop()
+        nodes += 1
+        if isinstance(value, dict):
+            stack.extend((child, _words(str(name))) for name, child in value.items())
+        elif isinstance(value, list):
+            stack.extend((child, key) for child in value)
+        elif key in _BODY_METHOD_KEYS and isinstance(value, str) and value.strip().upper() in _KNOWN_METHODS:
+            found.append(value.strip().upper())
+    if stack:
+        found.append("")  # more data than can be checked: refuse
+    return found
+
+
+_WRITE_OVERRIDE_REASON = ("Transport write policy blocked an authorized write whose query string or body overrides "
+                          "its HTTP method; no request was sent")
+
+
+def write_method_override_risk(method: str, url: str, data: Any = None) -> Optional[Dict[str, str]]:
+    """Refuse a write whose query string or body asks the server to treat it as another method.
+
+    A WriteAuthorization names one method; ``?_method=DELETE`` or ``{"_method": "DELETE"}`` on an
+    authorized PATCH would make frameworks that honour overrides (Rack, Laravel, Symfony, Express
+    method-override) run a DELETE. An override naming the request's own method is no override.
+    A value that is no HTTP method ({"method": "card"}) is data.
+    """
+    try:
+        verb = canonical_http_method(method)
+        query = urlsplit(url).query
+    except (InvalidHttpMethod, ValueError):
+        return {"safety_reason": _WRITE_OVERRIDE_REASON, "safety_signal": "method_override"}
+    pairs = [{name: value} for name, value in parse_qsl(query, keep_blank_values=True)] if query else []
+    values = _override_values(pairs) + (_override_values(data) if data is not None else [])
+    if any(value != verb for value in values):
+        return {"safety_reason": _WRITE_OVERRIDE_REASON, "safety_signal": "method_override"}
+    return None
 
 
 def unparseable_request_risk() -> Dict[str, str]:
