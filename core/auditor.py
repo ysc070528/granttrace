@@ -78,8 +78,9 @@ class _ReadSafetyCache:
 @dataclass(frozen=True)
 class _MethodRoutes:
     snapshot: _ReadSafetyCache
-    # Documented POST operations: (route, endpoint metadata, whether its metadata passes read_only_risk).
-    posts: Tuple[Tuple[Pattern[str], Mapping[str, Any], bool], ...]
+    # Documented POST operations: (route, endpoint metadata, whether its metadata passes read_only_risk,
+    # number of path parameters: OpenAPI matches concrete paths before templated ones).
+    posts: Tuple[Tuple[Pattern[str], Mapping[str, Any], bool, int], ...]
     # Documented PATCH and PUT operations: (route, operation key).
     writes: Tuple[Tuple[Pattern[str], str], ...]
 
@@ -414,12 +415,13 @@ class APISentinelAuditor(RequestBuilderMixin, ResultRecorderMixin):
         with self._read_safety_cache_lock:
             cached = self._method_route_cache
             if cached is None or cached.snapshot is not snapshot:
-                posts: List[Tuple[Pattern[str], Mapping[str, Any], bool]] = []
+                posts: List[Tuple[Pattern[str], Mapping[str, Any], bool, int]] = []
                 writes: List[Tuple[Pattern[str], str]] = []
                 for endpoint in snapshot.others:
                     pattern = re.compile(re.sub(r"\\\{[^}]+\\\}", r"[^/]+", re.escape(endpoint["path"])))
                     if endpoint["method"] == "POST":
-                        posts.append((pattern, endpoint, read_only_risk(dict(endpoint)) is None))
+                        posts.append((pattern, endpoint, read_only_risk(dict(endpoint)) is None,
+                                      len(re.findall(r"\{[^}]+\}", endpoint["path"]))))
                     else:
                         writes.append((pattern, f"{endpoint['method']} {endpoint['path']}"))
                 cached = _MethodRoutes(snapshot, tuple(posts), tuple(writes))
@@ -483,19 +485,36 @@ class APISentinelAuditor(RequestBuilderMixin, ResultRecorderMixin):
         return path[len(base_path):] if path.startswith(base_path + "/") else None
 
     def _post_declaration_risk(self, url: str) -> Optional[Dict[str, str]]:
-        """Refuse a POST unless it routes to a documented operation declared read-only whose metadata is safe.
+        """Refuse a POST unless every reading of its path is owned by declared, safe operations only.
 
+        The path is read as sent and once decoded, as a router and a handler may read it.
+        For each reading, the owners are the documented POST operations whose template
+        matches it with the fewest path parameters (OpenAPI matches a concrete path before a
+        templated one). Every reading must have owners, and every owner must be declared
+        ``read_only: true`` with metadata that passes the read-only checks; otherwise the
+        route that receives the request is uncertain or undeclared and the POST is refused.
         The declaration is read when the request is made, as the scan reads it; the
         documented operations come from the parser snapshot.
         """
+        refusal = {"safety_reason": _UNDECLARED_POST_REASON, "safety_signal": "post_read_only_declaration"}
         path = self._target_path(url)
-        if path is not None:
-            candidates = {path, urllib.parse.unquote(path)}
-            for pattern, endpoint, safe in self._method_routes().posts:
-                if safe and any(pattern.fullmatch(item) for item in candidates) and self._is_read_only_post(
-                        dict(endpoint)):
-                    return None
-        return {"safety_reason": _UNDECLARED_POST_REASON, "safety_signal": "post_read_only_declaration"}
+        if path is None:
+            return refusal
+        try:
+            readings = {path, urllib.parse.unquote(path, errors="strict")}
+        except (TypeError, ValueError):
+            return refusal
+        posts = self._method_routes().posts
+        for reading in readings:
+            matched = [(endpoint, safe, parameters) for pattern, endpoint, safe, parameters in posts
+                       if pattern.fullmatch(reading)]
+            if not matched:
+                return refusal
+            fewest = min(parameters for _, _, parameters in matched)
+            if not all(safe and self._is_read_only_post(dict(endpoint))
+                       for endpoint, safe, parameters in matched if parameters == fewest):
+                return refusal
+        return None
 
     def _write_request_risk(self, method: str, url: str) -> Optional[Dict[str, str]]:
         """Refuse a state-changing request unless every write gate holds for this exact request.

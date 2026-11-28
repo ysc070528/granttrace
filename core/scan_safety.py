@@ -71,6 +71,9 @@ _PATH_CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f\\]")
 _BAD_PATH_ESCAPE = re.compile(r"%(?![0-9a-fA-F]{2})")
 _PATH_ESCAPE = re.compile(r"%[0-9a-fA-F]{2}")
 _ENCODED_SLASH_EDGE = re.compile(r"(?:^|/)%2f|%2f(?:/|$)", re.IGNORECASE)
+# An encoded slash or backslash anywhere in a POST path: whether the router or the handler owns the
+# request depends on when it decodes, so a declared read-only POST cannot be matched to it.
+_ENCODED_SEPARATOR = re.compile(r"%(?:2f|5c)", re.IGNORECASE)
 _INVALID_METHOD_REASON = ("Read-only safety policy blocked a request whose HTTP method is not a single valid "
                           "method token; no request was sent")
 # RFC 9110 section 5.6.2: method = token; tchar is ASCII only.
@@ -282,6 +285,11 @@ _SIDE_EFFECT_ING = frozenset(
     | {"logging out", "logging off", "signing out", "signing off", "shutting down"}
 )
 _NOUN_FOLLOWER_SET = frozenset(_NOUN_FOLLOWERS)
+# The one intended relaxation of the POST identifier rules: a declared read-only POST on a
+# collection whose name is the plural of a POST vocabulary word (POST /refunds/search). It applies
+# only to a whole path piece; an operationId keeps main's rule (refundsAndSearch is refused), and
+# every other form main refused stays refused (accepts, confirms, purges, logouts...).
+_POST_COLLECTION_PLURALS = frozenset({"refunds", "bans", "unlocks", "kills", "declines", "drops", "retries"})
 
 # A single-case word that starts with an action verb continues as an inflection or derivation of
 # that verb (deleted, publishers, cancellations, enablement), or as the verb's object run together
@@ -414,10 +422,15 @@ def _case_boundaries(raw: str, first: str) -> frozenset:
 class _ActionPatterns:
     def __init__(self, verbs: tuple[str, ...], methods: str, *, post: bool = False) -> None:
         word = _alternation(_word_forms(verbs))
-        # Identifiers and paths: a declared read-only POST on a collection whose plural is a
-        # side-effect verb form (POST /refunds/search) is a read; base and -ing forms still count.
-        identifier_forms = _word_forms(verbs) - (_SIDE_EFFECT_THIRD if post else frozenset())
-        self.leading = re.compile(r"^" + _alternation(set(identifier_forms)), re.IGNORECASE)
+        self.post = post
+        # Identifiers and paths: every form of the vocabulary, as in main, and for a declared
+        # read-only POST also the base and -ing forms of the side-effect words (refunding,
+        # running). The one relaxation, a plural collection name as a whole path piece, is applied
+        # by classify(piece=True) from _POST_COLLECTION_PLURALS.
+        identifier_forms = set(_word_forms(verbs))
+        if post:
+            identifier_forms |= _SIDE_EFFECT_ING | _SIDE_EFFECT_BASE
+        self.leading = re.compile(r"^" + _alternation(identifier_forms), re.IGNORECASE)
         self.conjoined = re.compile(r"\b(?:and|then|also)\s+(?:it\s+)?" + word, re.IGNORECASE)
         followers = "" if post else r"(?!\s+" + _alternation(set(_NOUN_FOLLOWERS)) + r")"
         side_base = _alternation(set(_SIDE_EFFECT_BASE))
@@ -481,18 +494,21 @@ class _ActionPatterns:
         writes = set(_COMPOUND_WRITE_VERBS) | set(_ADJACENT_WRITE_VERBS) | set(verbs) | set(_SIDE_EFFECT_ACTIONS)
         self.single_case = _SingleCaseWords(run_verbs, writes, followers=not post)
 
-    def classify(self, raw: Any, words: Optional[str] = None) -> str:
+    def classify(self, raw: Any, words: Optional[str] = None, *, piece: bool = False) -> str:
         """``"action"``, ``"compound"`` or ``""`` for one identifier or path piece as written.
 
         It is read as words (deleteReport), in the single case a case-insensitive router
         compares (wItHdRaW) and, for a word written in one case, as the camelCase spelling the
         router may route it to (deleteall as deleteAll). ``words`` is ``_words(raw)`` when the
-        caller has it already.
+        caller has it already. ``piece`` marks a whole path piece: for a declared read-only POST,
+        a piece that is exactly a listed collection plural (refunds) is a collection name.
         """
         if not isinstance(raw, str):
             return ""
         if words is None:
             words = _words(raw)
+        if self.post and piece and words in _POST_COLLECTION_PLURALS:
+            return ""
         if self.leading.search(words) or self.side_effect.search(words):
             return "action"
         # An ASCII piece without upper-case letters reads the same both ways.
@@ -572,7 +588,7 @@ def _mutation_signal(endpoint: Dict[str, Any], patterns: _ActionPatterns, post: 
     path = re.sub(r"\{[^}]*\}", "", path)
     parts = path.split("/")
     segments = [_words(part) for part in parts]
-    kinds = [patterns.classify(part, words) for part, words in zip(parts, segments)]
+    kinds = [patterns.classify(part, words, piece=True) for part, words in zip(parts, segments)]
     if "action" in kinds or any(post and _POST_IDENTIFIER_LEADING.search(words) for words in segments):
         return "path", "action"
     if "compound" in kinds or any(_COMPOUND_WRITE.search(words) for words in segments):
@@ -1025,7 +1041,7 @@ def concrete_path_risk(method: str, path: str) -> Optional[Dict[str, str]]:
         # Each piece is read as words, in the router's single case and, when written in one
         # case, as its camelCase spelling (_ActionPatterns.classify).
         pieces = [_words(piece) for piece in raw_pieces]
-        kinds = [patterns.classify(piece, words) for piece, words in zip(raw_pieces, pieces)]
+        kinds = [patterns.classify(piece, words, piece=True) for piece, words in zip(raw_pieces, pieces)]
         if "action" in kinds:
             return {"safety_reason": reason, "safety_signal": "path"}
         if "compound" in kinds or any(_COMPOUND_WRITE.search(words) for words in pieces):
@@ -1064,6 +1080,8 @@ def concrete_request_risk(method: str, url: str, base_url: str = "") -> Optional
     if verb not in CHECKED_METHODS:
         return None
     try:
+        if verb == "POST" and _ENCODED_SEPARATOR.search(urlsplit(url).path):
+            return unparseable_request_risk()
         return read_path_risk(url) or concrete_path_risk(verb, relative_request_path(url, base_url))
     except (AttributeError, TypeError, ValueError):
         return unparseable_request_risk()
