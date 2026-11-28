@@ -84,33 +84,65 @@ POST may only be stricter.
 * The generic write verbs (`create`, `update`, `delete`, `transfer`, `upload`,
   ...) count in every form, plural and -ing included: `/transfers` and
   `/uploads` are refused, as they have been since v2.7.
-* Side-effect words that are also resource nouns or states (`refund`, `redeem`,
-  `renew`, `purge`, `clear`, `drop`, `destroy`, `truncate`, `flush`, `wipe`,
-  `logout`/`log-out`, `signout`/`sign-out`, `unsubscribe`, `confirm`, `verify`,
-  `resend`, `retry`, `kill`, `ban`, `unban`, `unblock`, `unlock`, `rotate`,
-  `accept`, `decline`, `impersonate`, `run`, `rerun`, `reboot`, `restart`,
-  `shutdown`/`shut-down`, `abort`, `unarchive`, `unlink`, `unregister`,
-  `deregister`, `ensure`, `provision`, `spawn`, `materialize`) count in their
-  base form in a path piece, a filled value or an operationId:
-  `/payments/{id}/refund`, `/cache/purge`, `purgeCache`. Their plurals and -ing
-  forms are collections and states (`/refunds`, `/runs`, `/jobs/running`). For
-  GET and HEAD a following metadata word (`status`, `details`, `policy`,
-  `reason`, `count`, `id`...) makes a noun compound: `refund-status`,
-  `runDetails`.
+* Every other word of the read-only POST vocabulary, the side-effect words and
+  a few lifecycle verbs (`refund`, `redeem`, `renew`, `purge`, `clear`, `drop`,
+  `destroy`, `truncate`, `flush`, `wipe`, `logout`/`log-out`, `log-in`,
+  `sign-up`, `subscribe`, `unsubscribe`, `follow`, `confirm`, `verify`,
+  `resend`, `retry`, `kill`, `ban`, `unlock`, `rotate`, `accept`, `decline`,
+  `impersonate`, `run`, `reboot`, `restart`, `shutdown`, `abort`, `add`,
+  `register`, `sync`, `refresh`, `toggle`, `increment`, `grant`, `invite`,
+  `checkout`, `merge`, `move`, `upsert`, `archive`, `block`, `endsession`,
+  `pause`, `suspend`, `deploy`, `rollback`/`roll-back`, `tear-down`, `opt-out`,
+  `capture`, `void`, `dismiss`, `acknowledge`, `vote`, `join` and others; the
+  full list is `core.scan_safety._SIDE_EFFECT_ACTIONS` and
+  `_SIDE_EFFECT_PHRASES`) counts in its base form in a path piece, a filled
+  value or an operationId: `/payments/{id}/refund`, `/cache/purge`,
+  `purgeCache`, `/docs/{id}/archive`. For GET and HEAD its plurals and -ing
+  forms are collections and states (`/refunds`, `/runs`, `/jobs/running`,
+  `/archives`); a declared read-only POST refuses every form, except a whole
+  path piece that is one of the collection names `refunds`, `bans`, `unlocks`,
+  `kills`, `declines`, `drops`, `retries` (`POST /refunds/search`).
+* For GET and HEAD a following noun can make a noun compound, depending on the
+  word. A metadata noun (`status`, `details`, `policy`, `url`, `requests`,
+  `sessions`, `keys`, `metrics`...) does after any word except a clearing verb:
+  `refund-status`, `sync-status`, `merge_requests`, `logout-url`. A record noun
+  (`history`, `logs`, `list`, `records`, `results`) does only after a word that
+  is also a common noun and does not take records as its object:
+  `run-history`, `login-history`, `ban-list`, `change-log`, but not
+  `archive-logs` or `merge-records`. After the clearing verbs `clear`, `purge`,
+  `flush`, `wipe`, `truncate`, `destroy`, `drop` and `rotate` no noun makes a
+  compound: "Clear state", "Clear history", `purge-logs` and `rotate-logs` are
+  refused. A path piece that is only such a noun-homograph word is named by the
+  next piece: `/v1/checkout/sessions` is read, `/checkout` and
+  `/checkout/{id}` are refused.
+* An action after a noun in a two- or three-word piece is refused
+  (`session-logout`, `cache-purge`, `user_delete`, `jobs_run`), unless a read
+  word or a noun-making modifier comes first (`get-logout-url`, `dry-run`,
+  `test-run`, `last-update`, `auto-update`). The method part of a namespaced
+  operationId is read on its own: `AuthController_logOut`, `Payments_Refund`,
+  `BillingService.refundPayment`, `Orders#cancel`.
+* A read action followed by a conjunction and any vocabulary word is a compound
+  write: `getOrCreate`, `getOrRedeemVoucher`, `findAndArchive`, `getOrLogOut`.
 * In a summary or description a side-effect word names the operation's action
   after a subject ("This endpoint refunds..."), as an imperative followed by a
-  word that is not a metadata noun ("Refund a payment", not "Refund details" or
-  the one-word title "Refund"), or inflected with an object of its own
-  ("Purges the cache", "Permanently purges all caches", "... and rotates its
-  secret").
+  word that does not make a noun compound with it ("Refund a payment", not
+  "Refund details" or the one-word title "Refund"), inflected with an object of
+  its own ("Purges the cache", "Permanently purges all caches", "... and
+  rotates its secret"), or as a phrasal verb around its object ("Logs the user
+  out", "Ends the current session").
 * A word written in one case (`deleteall`, `DELETEALL`, `createreport`,
   `getorcreate`, `?action=purgeall`) gets the decision of its camelCase
   spelling when it starts with an action verb of five or more letters and
   continues with something other than an inflection or derivation of that
   verb (`deleted`, `publishers`, `cancellations`, `enablement`, `refundable`).
-  Where the writer changed from lower to upper case (`ReSettlement`,
-  `deletedItems`, `createdAt`), a verb is split out only if that change falls
-  at the verb's end (`DeLeTeAlL`).
+  A continuation after an -ing, -ance, -ence, -ion, -ment, -ant or -ent form is
+  read as a second word (`clearinghouse` as clearing house). Where the writer
+  changed from lower to upper case (`ReSettlement`, `deletedItems`,
+  `createdAt`), a verb is split out only if that change falls at the verb's end
+  (`DeLeTeAlL`).
+* A GET or HEAD identifier that mixes ASCII with look-alike letters of another
+  script is read with the look-alikes folded (`r\u0435fund` with a Cyrillic e is
+  `refund`); a declared read-only POST refuses any such identifier.
 
 ## Writes
 
@@ -122,28 +154,50 @@ the URL urllib sends. An authorization:
 
 * cannot name GET, HEAD or POST, and a read request that carries one is
   refused;
-* is used by the first request it lets through and is not used by a request
-  that is refused for another reason;
+* is used by the first request it lets through, also when that attempt then
+  fails, and is not used by a request that is refused for another reason;
+* cannot be copied, deep-copied or pickled (`TypeError`): create one per
+  request;
 * relaxes no other rule: method-override headers and the request guard still
-  apply.
+  apply, and a query string or body that overrides the write's own method
+  (`?_method=DELETE` on a PATCH) is refused (`safety_signal: method_override`).
 
 `APISentinelAuditor._http_request` creates one for a PATCH or PUT only when
 every gate the CLI uses for writes holds: write tests are enabled, the URL is
 below the target and its path, as sent and once decoded, routes only to
-allowlisted operations of that method, and the auditor has independent state
-authority (only the built-in demo has one). Any other non-read method is
-refused. A POST is sent only to an operation declared `read_only: true` whose
-metadata passes the read-only checks (`safety_signal:
-post_read_only_declaration`); the declaration is read when the request is made.
+allowlisted operations of that method, it asks for no other method, and the
+auditor has independent state authority (only the built-in demo has one). Any
+other non-read method is refused. A POST is sent only when the path as sent
+and the path once decoded are each owned only by documented operations declared
+`read_only: true` whose metadata passes the read-only checks (the owners of a
+path are the matching templates with the fewest parameters; `safety_signal:
+post_read_only_declaration`); the declaration is read when the request is
+made. The transport refuses an encoded slash or backslash in any POST path
+(`path_ambiguity`).
+
+## Target base path
+
+The target's own path is operator configuration and is not read as data on
+every request. Its last segment is what the target URL names: when that segment
+is an action (`http://host/admin/impersonate`, `.../cache/purge`), the auditor
+refuses the target and the transport refuses every request (`safety_signal:
+target_path`) unless the operator opts in with `--allow-action-target-path`
+(Python API: `allow_action_target_path=True`, transport:
+`allow_action_base_path=True`). Earlier segments, and a last segment that ends
+with a service word (`/upload-gateway`, `/payments-api`), are prefixes.
 
 ## Query strings and bodies
 
 A read request's query string and a read-only POST body are checked for write
-switches: a GraphQL mutation, an action, `op` or `mode` naming a write, a
-method override to a state-changing method (every method the IANA HTTP Method
-Registry lists as not safe, plus PURGE; POST and safe methods are not
-overrides), a true write flag, or a dry-run switch turned off. A body is
-checked as the JSON it is sent as.
+switches: a GraphQL mutation, an action, `op` or `mode` naming a write
+(including namespaced runs such as `jobs:run` and two-word actions such as
+`user.log_out`; dry-run spellings are not runs), a method override to a
+state-changing method (every method the IANA HTTP Method Registry lists as not
+safe, plus PURGE; in a query string also POST, as the override header has
+always been read; safe methods are not overrides), a true write flag, or a
+dry-run switch turned off. A GraphQL `operationName` names the operation's
+action unless the request's document has no mutation and has a query operation
+of that name. A body is checked as the JSON it is sent as.
 
 ## Refusals
 
@@ -181,31 +235,49 @@ A refusal is reported, never sent:
 ## Known limits
 
 * The vocabulary is heuristic. A read endpoint whose path or documentation
-  names an action in words the rules do not know, or a write described only in
-  prose such as "Permanently deletes jobs older than 30 days" (an adverb with a
-  bare plural object) or in the passive voice, is not recognised. Review the
-  `--dry-run` plan before scanning a shared or production target.
-* A side-effect word (see Action vocabulary) counts in an identifier only in its
-  base form: an identifier that starts with its inflected form
-  (`refundsPayment`, `purgingCache`) is read as a noun. In prose, an inflected
-  form without an object ("Purges cached entries" for GET) or a one-word
-  imperative title ("Logout") is not recognised.
+  names an action in words the rules do not know (`resume`, `leave`, `close`,
+  `expire`, `like` are not in it, as they are also common read nouns), or a
+  write described only in prose such as "Permanently deletes jobs older than
+  30 days" (an adverb with a bare plural object) or in the passive voice, is
+  not recognised. Review the `--dry-run` plan before scanning a shared or
+  production target.
+* A side-effect word counts in a GET/HEAD identifier only in its base form:
+  an identifier that starts with its inflected form (`refundsPayment`,
+  `purgingCache`) is read as a noun. In prose, an inflected form without an
+  object ("Purges cached entries" for GET), a one-word imperative title
+  ("Logout") and an action after a noun ("Session logout") are not recognised.
+* An action is recognised at the start of a piece, at the end of a two- or
+  three-word piece, after a conjunction, and as the method part of a
+  namespaced operationId; in the middle of a longer piece it is not
+  (`get-user-logout-url` is read).
 * A word written in one case is split only after a verb of five or more
   letters: `payinvoice`, `runjob` or `dropall` is not recognised, because too
   many ordinary nouns begin with a short verb (`payload`, `runtime`,
-  `address`). Conversely a single-case adjective compound that begins with a
-  whole verb, such as `deleteditems`, is refused (SKIPPED with
-  `reason_category: safety_policy`); its camelCase spelling `deletedItems` is
-  read.
+  `address`). A continuation after -d, -ed, -s or -r is not split, because it
+  cannot be told from a verb and its object (`deletedocument` is "delete
+  document"), so a single-case adjective compound such as `deleteditems` or
+  `confirmedorders` is refused (SKIPPED with `reason_category:
+  safety_policy`); its camelCase spelling is read.
+* Conservative readings refuse some read endpoints: a singular resource named
+  after a noun-homograph word (`/refund/{id}`, `/run/{id}`, `/checkout/{id}`),
+  verification and transformation endpoints (`/tokens/verify`,
+  `/images/{id}/rotate`), `refresh-tokens` (also an imperative), and a
+  clearing verb with any following noun (`/purge-schedule`, `/drop-zones`);
+  `/reports/report-withdraw` and a value such as `fun-run` read as an action
+  after a noun. These are SKIPPED, never sent; use `parameter_values` to select
+  another value.
 * Values in data positions are data, as query values are; a handler that
   dispatches on a parameter value is outside what a request check can see.
 * `HttpTransport` cannot see the operator's `read_only` declarations. Used
   directly, it sends a POST whose path names no action and whose body asks for
   no write; the auditor refuses a POST to an operation that is not declared
-  read-only.
-* An identifier that mixes ASCII and other letters in one word is refused only
-  for a read-only POST; GET and HEAD read such identifiers as they are, as a
-  router compares them.
+  read-only. A subclass that overrides the auditor's `_request_risk` replaces
+  that declaration check.
+* Look-alike letters are folded only for the Cyrillic, Greek and Armenian
+  letters listed in `core.scan_safety._CONFUSABLES`; other confusables are read
+  as written.
+* The target's earlier path segments are not read as data
+  (`/admin/impersonate/api` is a prefix); see Target base path.
 * Authentication failures are not policy refusals. When the Visitor's or a
   role's credential has expired or is rejected (401), collection BOLA and the
   RBAC role checks can still conclude SECURE, because they have no proof that

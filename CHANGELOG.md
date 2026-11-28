@@ -54,26 +54,60 @@
   observation keeps its verdict and is marked `shared_observation_refused`.
   A 401 for an expired or rejected credential is a response, not a refusal,
   and is not covered (see `docs/read-only-request-policy.md`, Known limits).
-- GET and HEAD recognise the side effects the POST rules already knew:
-  payment reversals (`refund`, `redeem`, `renew`), clearing data (`purge`,
-  `clear`, `drop`, `destroy`, `truncate`, `flush`, `wipe`), session and
-  subscription ends (`logout`, `log-out`, `signout`, `unsubscribe`),
-  confirmation links (`confirm`, `verify`, `resend`, `retry`) and
-  administrative or lifecycle actions (`kill`, `ban`, `unlock`, `rotate`,
-  `impersonate`, `run`, `reboot`, `restart`, `shutdown`, `abort`, `accept`,
-  `decline` and others). A documented `GET /payments/{id}/refund` or
-  `GET /cache/purge`, or a safe template filled with such a value, is no
-  longer sent. In identifiers and paths only the base form names the action:
-  `/refunds`, `/runs`, `/jobs/running` and, for GET and HEAD, noun compounds
-  with a metadata word (`refund-status`, `runDetails`, "Retry policy") are
-  still read. In prose the word counts as an imperative or third-person
-  clause with an object ("Refund a payment", "Purges the cache"). What GET or
-  HEAD refuses, a declared read-only POST refuses as well.
+- GET and HEAD read the base form of every word of the declared read-only
+  POST vocabulary as an action, so the two methods share one vocabulary and
+  differ only where POST is stricter (it also refuses the plural, third-person
+  and -ing forms in identifiers). This covers payment reversals (`refund`,
+  `redeem`, `renew`), clearing data (`purge`, `clear`, `drop`, `destroy`,
+  `truncate`, `flush`, `wipe`), sessions and subscriptions (`logout`, `log-in`,
+  `sign-up`, `subscribe`, `unsubscribe`, `follow`), confirmation links
+  (`confirm`, `verify`, `resend`, `retry`), the rest of the POST vocabulary
+  (`add`, `register`, `sync`, `refresh`, `toggle`, `increment`, `grant`,
+  `invite`, `checkout`, `merge`, `upsert` and others) and lifecycle actions
+  (`archive`, `block`, `endsession`, `pause`, `suspend`, `deploy`, `rollback`,
+  `roll-back`, `tear-down`, `opt-out`, `capture`, `void`, `dismiss`,
+  `acknowledge`, `vote`, `join`). A documented `GET /payments/{id}/refund`,
+  `GET /cache/purge` or `GET /docs/{id}/archive`, or a safe template filled with
+  such a value, is no longer sent. Plurals and -ing forms are collections and
+  states (`/refunds`, `/runs`, `/jobs/running`, `/archives`). The vocabulary is
+  still heuristic: see the known limits for what it does not recognise.
+- For GET and HEAD a following noun can make a noun compound, depending on the
+  word: a metadata noun (`refund-status`, `sync-status`, `merge_requests`,
+  `logout-url`, `/v1/checkout/sessions`, "Retry policy") after any word but a
+  clearing verb; a record noun (`run-history`, `login-history`, `ban-list`,
+  `change-log`) only after a word that is also a common noun and does not take
+  records as its object. After `clear`, `purge`, `flush`, `wipe`, `truncate`,
+  `destroy`, `drop` and `rotate` no noun does: "Clear state", "Clear history",
+  `purge-logs` and `rotate-logs` are refused.
+- An action after a noun in a two- or three-word piece (`session-logout`,
+  `cache-purge`, `jobs_run`) and the method part of a namespaced operationId
+  (`AuthController_logOut`, `Payments_Refund`, `BillingService.refundPayment`)
+  are refused; `dry-run`, `last-update`, `getLogoutUrl` stay reads. A read
+  action does not make a compound with any vocabulary word read-only
+  (`getOrRedeemVoucher`, `findAndArchive`).
+- In query strings and request bodies, a namespaced run (`jobs:run`,
+  `force_run`) and a two-word action (`user.log_out`, `node.shut_down`) name a
+  write; dry-run spellings (`dry-run`, `test_run`) do not. A query string that
+  overrides the method to POST (`?_method=POST`) is refused like the
+  `X-HTTP-Method-Override` header. A GraphQL `operationName` is read as a label
+  only when the request's document has no mutation and has a query operation
+  of that name (`GetRefund` in `query GetRefund { ... }`); without a document
+  (a persisted query) it is still read as an action.
+- Single-case words: `deleteship` and `updateage` are a verb and its object;
+  `clearinghouse` and `importantnotes` get their camelCase reading. Look-alike
+  letters of other scripts are folded for GET and HEAD (`r\u0435fund` with a
+  Cyrillic e is refused).
 - Third-person forms of verbs that end in a consonant and "y" ("Modifies the
   record", "Verifies the token") are recognised; they were spelt "modifys".
-- A declared read-only POST on a collection whose plural is a verb form
-  (`POST /refunds/search`, `POST /bans/search`) is no longer refused; base
-  and -ing forms (`/refunds/refund`, `/clearing/search`) still are.
+- A declared read-only POST keeps every identifier rule of 2.8.0: every form
+  of the POST vocabulary is refused in an operationId (`refundsAndSearch`) and
+  in a path piece (`/confirms/search`). The one relaxation is a whole path
+  piece that names a collection: `refunds`, `bans`, `unlocks`, `kills`,
+  `declines`, `drops` and `retries` (`POST /refunds/search`).
+- A declared read-only POST is sent only when the path as sent and the path
+  once decoded are each owned only by declared, safe operations (the matching
+  templates with the fewest parameters); an encoded slash or backslash in a
+  POST path is refused by the transport (`path_ambiguity`).
 - A GET or HEAD request never carries a body. `HttpTransport` refuses a GET
   or HEAD body (`{"_method": "DELETE"}`, a GraphQL mutation, any JSON value)
   or a `Transfer-Encoding` or non-zero `Content-Length` header before any
@@ -84,7 +118,9 @@
   extension methods) unless `send()` receives a `WriteAuthorization` for
   exactly that method and URL (`safety_signal: write_authorization`). An
   authorization is used by the first request it lets through, cannot name GET,
-  HEAD or POST, and relaxes no other rule.
+  HEAD or POST, cannot be copied or pickled, and relaxes no other rule; a write
+  whose query or body overrides its method (`?_method=DELETE`) is refused
+  (`safety_signal: method_override`).
 - The Python API keeps the CLI's boundary. `APISentinelAuditor._http_request`
   sends a PATCH or PUT only with write tests enabled, to a URL below the target
   that routes only to allowlisted operations of that method, with independent
@@ -92,6 +128,16 @@
   method is refused. It sends a POST only to an operation declared
   `read_only: true` whose metadata passes the read-only checks
   (`safety_signal: post_read_only_declaration`).
+- `build_plan()` and `--dry-run` refuse what the scan refuses: a declared
+  read-only POST whose body asks for a write is `safety_blocked`, and a HEAD
+  operation (never sent) shows the policy decision. `--validate-config` warns
+  about every configured read operation, and every filled value, that the
+  read-only policy refuses.
+- A target whose last path segment names an action
+  (`http://host/admin/impersonate`) is refused unless the operator passes
+  `--allow-action-target-path` (Python API: `allow_action_target_path=True`);
+  the transport refuses such a `base_url` by default. Earlier segments and a
+  last segment ending in a service word (`/upload-gateway/api`) are prefixes.
 - Known limits of the read-only policy are listed in
   `docs/read-only-request-policy.md`.
 - A read action no longer clears an operation whose name writes when the
