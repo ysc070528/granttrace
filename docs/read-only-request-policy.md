@@ -55,6 +55,15 @@ checked, as sent and once decoded:
 * a `name=value` pair (matrix `;action=delete`, an exploded object) gets the
   query string's write-switch rules.
 
+A path that NFKC normalization or a separator look-alike would route
+differently is refused as ambiguous (`path_ambiguity`) before these rules: one
+whose NFKC form changes the number of `/`, `\`, `?`, `#`, `;` or `%`
+characters or adds a `.` or `..` segment (full-width dots and slashes, the
+two-dot leader, the small full stop), and one that contains a division,
+fraction or big solidus, a box-drawing diagonal or a set minus. A query string
+is also checked in its NFKC form (`upsert＝true` is a write switch). Letters
+that NFKC only reshapes (full width, accents, CJK text) are read as words.
+
 ### Routed positions and data positions
 
 OpenAPI serialises a path parameter in `simple`, `label` or `matrix` style. A
@@ -147,7 +156,63 @@ POST may only be stricter.
   (`DeLeTeAlL`).
 * A GET or HEAD identifier that mixes ASCII with look-alike letters of another
   script is read with the look-alikes folded (`r\u0435fund` with a Cyrillic e is
-  `refund`); a declared read-only POST refuses any such identifier.
+  `refund`); a declared read-only POST refuses any such identifier. Folding is
+  applied after NFKC normalization, so full-width and mathematical letters
+  read as the ASCII words they show.
+* Action homographs: `close`, `resume`, `resolve`, `complete`, `reverse`,
+  `end`, `leave`, `test`, `fire`, `scale`, `star` and `post` are not vocabulary
+  words, as they are also common read nouns; each lists the objects it acts on
+  and the objects it reads (`core.scan_safety._HOMOGRAPH_ACTION_OBJECTS`,
+  `_HOMOGRAPH_READ_OBJECTS`). With an object it acts on, such a word is an
+  action anywhere in a path piece or an identifier (`close-ticket`,
+  `chat.postMessage`, `closeTicket`, `closeaccount`, `Tickets_Close`) and in
+  prose as an imperative or third-person verb with a determiner or such an
+  object ("Resolve an incident", "Permanently closes the account"; "Resolve a
+  hostname" reads). Alone, or at the end of a short piece, it is an action in
+  the last path segment or the one before it (`/accounts/{id}/close`,
+  `/tickets/close/{id}`, `close.json`), unless the operation's operationId or
+  summary leads with a read action and names the word
+  (`readAppsV1NamespacedDeploymentScale`, "Check if a gist is starred",
+  `getCandidateResume`) or pairs it with an object it reads
+  (`resolveHostname`). A plural, a noun compound, or a read action, test,
+  timing word or number before it make it a read (`/posts/{id}`, `closePrice`,
+  `test-results`, `leave-requests`, `get-post-comments`, "100% complete").
+* A singular noun-homograph resource name followed by an identifier
+  (`/refund/{id}`, `/run/{id}`, `/checkout/{id}`) is read when the operationId
+  or summary leads with a read action and names it (`getRefund`, "Retrieve a
+  refund"), and refused otherwise. Metadata never clears a vocabulary action in
+  any other position (`/payments/{id}/refund`), a synthesized operationId
+  (`get_/refund/{id}`) is no evidence, and nothing is cleared for a declared
+  read-only POST.
+* A concrete path keeps such a cleared literal only when it routes to the
+  documented template whose metadata cleared it, with the same literal in the
+  same segment: `core.scan_safety.read_clearance()` names those templates and
+  `concrete_path_risk()`, `concrete_request_risk()` and `HttpTransport` take
+  them as `read_clearances`. Values filled into the template are never
+  cleared (`/gists/close/star` is refused), and without clearances every such
+  path is refused.
+* A short vocabulary verb (four letters or fewer) written in one case together
+  with an object from a closed list is that verb and its object (`payinvoice`,
+  `runjob`, `dropall`, `stopall`, `initdb`; the objects are
+  `_SHORT_OBJECTS`); anything else that begins with a short verb is an
+  ordinary word (`payload`, `runtime`, `address`, `stopwatch`, `runbook`,
+  `dropdown`, `lockfile`).
+* In a path piece of three or more words, a vocabulary word after an action
+  modifier (`bulk`, `mass`, `batch`, `do`, `force`) or before a listed object
+  is the piece's action (`bulk-delete-users`, `do-refund-now`,
+  `user-delete-all`), unless a read action, a test, timing or version word
+  comes first, or a metadata or record noun ends the piece
+  (`get-user-logout-url`, `pre-delete-hooks`, `user-delete-requests`).
+* Further write prose: a manner adverb (`permanently`, `immediately`,
+  `forcibly`...) before a verb with a bare object ("Permanently deletes jobs
+  older than 30 days"), a clearing verb in the third person ("Purges cached
+  entries"), a modifier before an action ("Force logout of all users", not
+  "Bulk delete status"), a destructive noun before "of" ("Deletion of stale
+  sessions", not "Deletion status of a job" or "History of deletions"), and,
+  as a whole summary, a one-word imperative title ("Logout", "Shutdown"; noun
+  titles such as "Run", "Refund" or "Ban" read) or a short noun-then-action
+  title ("Session logout", "Cache purge"; "Job run", "Payment refund" and
+  "Price change" name an event).
 
 ## Writes
 
@@ -190,6 +255,15 @@ target_path`) unless the operator opts in with `--allow-action-target-path`
 (Python API: `allow_action_target_path=True`, transport:
 `allow_action_base_path=True`). Earlier segments, and a last segment that ends
 with a service word (`/upload-gateway`, `/payments-api`), are prefixes.
+
+The opt-in relaxes only this check: every request below the target is checked
+as before. Earlier segments that name an action (`/admin/impersonate/api`),
+and a segment that is a bare action homograph (an API Gateway stage named
+`test`, which stays a prefix), are reported as warnings, not refusals:
+`core.scan_safety.target_path_warnings()`, the dry-run plan's
+`target_warnings` (present only when there is one), `--validate-config
+--target` and the scan's console output give the segment's position, a fixed
+text and the signal `target_path_prefix` or `target_path_homograph`.
 
 ## Query strings and bodies
 
@@ -239,55 +313,68 @@ A refusal is reported, never sent:
 
 ## Known limits
 
-* The vocabulary is heuristic. A read endpoint whose path or documentation
-  names an action in words the rules do not know (`resume`, `leave`, `close`,
-  `end`, `reverse`, `complete`, `resolve`, `scale`, `test`, `fire`, `star` and
-  `post` are not in it, as they are also common read nouns or read checks in
-  APIs: DNS resolution, `GET /gists/{id}/star`), or a
-  write described only in prose such as "Permanently deletes jobs older than
-  30 days" (an adverb with a bare plural object) or in the passive voice, is
-  not recognised. Review the `--dry-run` plan before scanning a shared or
+* The vocabulary is heuristic and cannot recognise every side effect of an
+  unknown API. A read endpoint whose path or documentation names an action in
+  words outside the vocabulary and the action-homograph tables, a homograph
+  with an object outside its list and no determiner, a homograph in an earlier
+  path segment (`/close/{id}/confirmation`), or a write described in the
+  passive voice or with an adverb outside the listed manner adverbs is not
+  recognised. Review the `--dry-run` plan before scanning a shared or
   production target.
 * A side-effect word counts in a GET/HEAD identifier only in its base form:
   an identifier that starts with its inflected form (`refundsPayment`,
-  `purgingCache`) is read as a noun. In prose, an inflected form without an
-  object ("Purges cached entries" for GET), a one-word imperative title
-  ("Logout") and an action after a noun ("Session logout") are not recognised.
-* An action is recognised at the start of a piece, at the end of a two- or
-  three-word piece, after a conjunction, and as the method part of a
-  namespaced operationId; in the middle of a longer piece it is not
-  (`get-user-logout-url` is read).
-* A word written in one case is split only after a verb of five or more
-  letters: `payinvoice`, `runjob` or `dropall` is not recognised, because too
-  many ordinary nouns begin with a short verb (`payload`, `runtime`,
-  `address`). A continuation after -d, -ed, -s or -r is not split, because it
-  cannot be told from a verb and its object (`deletedocument` is "delete
-  document"), so a single-case adjective compound such as `deleteditems` or
-  `confirmedorders` is refused (SKIPPED with `reason_category:
-  safety_policy`); its camelCase spelling is read.
-* Conservative readings refuse some read endpoints: a singular resource named
-  after a noun-homograph word (`/refund/{id}`, `/run/{id}`, `/checkout/{id}`),
-  read checks and downloads named with an action word (GitHub
+  `purgingCache`) is read as a noun. In prose, an inflected side-effect form
+  without a determiner, other than a clearing verb ("Refunds issued last
+  month"), and an action after a noun in a summary of more than four words are
+  not recognised.
+* An action is recognised at the start of a piece, at the end of a two- to
+  four-word piece, after a conjunction, as the method part of a namespaced
+  operationId, and inside a piece of three or more words after an action
+  modifier or before a listed object; elsewhere inside a longer piece it is
+  not (`user-logout-now-please` is, `user-logout-page` is not).
+* A word written in one case is split after a verb of five or more letters,
+  and after a shorter verb only before an object of `_SHORT_OBJECTS`
+  (`payinvoice` is refused, `payrent` and `runbackup` are not recognised). A
+  continuation after -d, -ed, -s or -r is not split, because it cannot be told
+  from a verb and its object (`deletedocument` is "delete document"), so a
+  single-case adjective compound such as `deleteditems` or `confirmedorders`
+  is refused (SKIPPED with `reason_category: safety_policy`); its camelCase
+  spelling is read.
+* Conservative readings refuse some read endpoints. An action homograph in a
+  path's last segment or the one before it, without an operationId or summary
+  that leads with a read and names the word: `GET /gists/{id}/star`,
+  `GET /dns/resolve`, `GET /candidates/{id}/resume`, `GET /geocode/reverse`,
+  `GET /employees/{id}/leave`, `GET /quotes/{id}/close`, Slack `auth.test`,
+  `/api/test`, `/post/{id}`; a transport built without the specification
+  refuses every such concrete path. A singular resource named after a
+  noun-homograph word without such read evidence (`/refund/{id}`,
+  `/run/{id}`, `/checkout/{id}`); read checks and downloads named with a
+  vocabulary word, which metadata never clears (GitHub
   `GET /repos/{owner}/{repo}/pulls/{n}/merge`, GitLab
-  `GET /projects/{id}/repository/archive`),
-  verification and transformation endpoints (`/tokens/verify`,
-  `/images/{id}/rotate`), `refresh-tokens` (also an imperative), and a
-  clearing verb with any following noun (`/purge-schedule`, `/drop-zones`);
-  `/reports/report-withdraw` and a value such as `fun-run` read as an action
-  after a noun. These are SKIPPED, never sent; use `parameter_values` to select
-  another value.
+  `GET /projects/{id}/repository/archive`); verification and transformation
+  endpoints (`/tokens/verify`, `/images/{id}/rotate`); `refresh-tokens` (also
+  an imperative); a clearing verb with any following noun (`/purge-schedule`,
+  `/drop-zones`); `/reports/report-withdraw` and a value such as `fun-run`
+  (an action after a noun); and a path character that NFKC expands into a
+  separator look-alike (`½`). These are SKIPPED, never sent; add an operationId or
+  summary that names the read, or use `parameter_values` to select another
+  value.
 * Values in data positions are data, as query values are; a handler that
   dispatches on a parameter value is outside what a request check can see.
-* `HttpTransport` cannot see the operator's `read_only` declarations. Used
-  directly, it sends a POST whose path names no action and whose body asks for
-  no write; the auditor refuses a POST to an operation that is not declared
-  read-only. A subclass that overrides the auditor's `_request_risk` replaces
-  that declaration check.
-* Look-alike letters are folded only for the Cyrillic, Greek and Armenian
-  letters listed in `core.scan_safety._CONFUSABLES`; other confusables are read
-  as written.
+* `HttpTransport` cannot see the operator's `read_only` declarations itself.
+  The auditor gives its transport a fixed `post_guard` that checks them, and
+  checks them again in its own request path with methods a subclass cannot
+  override, so overriding `_request_risk`, `_transport_request_risk` or
+  `_post_declaration_risk` does not open an undeclared POST. A transport built
+  directly without a `post_guard` sends a POST whose path names no action and
+  whose body asks for no write. None of this defends against arbitrary code
+  running in the same Python process, which can replace these classes.
+* After NFKC normalization, look-alike letters are folded only for the
+  Cyrillic, Greek and Armenian letters listed in
+  `core.scan_safety._CONFUSABLES`; other confusables are read as written.
 * The target's earlier path segments are not read as data
-  (`/admin/impersonate/api` is a prefix); see Target base path.
+  (`/admin/impersonate/api` is a prefix): they are reported as warnings
+  (`target_path_warnings`), not refused; see Target base path.
 * Authentication failures are not policy refusals. When the Visitor's or a
   role's credential has expired or is rejected (401), collection BOLA and the
   RBAC role checks can still conclude SECURE, because they have no proof that

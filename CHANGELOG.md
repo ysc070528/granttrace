@@ -143,6 +143,65 @@
   `--allow-action-target-path` (Python API: `allow_action_target_path=True`);
   the transport refuses such a `base_url` by default. Earlier segments and a
   last segment ending in a service word (`/upload-gateway/api`) are prefixes.
+- Words outside the vocabulary that are also common read nouns (`close`,
+  `resume`, `resolve`, `complete`, `reverse`, `end`, `leave`, `test`, `fire`,
+  `scale`, `star`, `post`) are read by what they act on. With an object they
+  act on they are an action in any path piece, identifier or prose clause
+  (`close-ticket`, `chat.postMessage`, `closeTicket`, `closeaccount`, "Resolve
+  an incident", "Permanently closes the account"). Alone in a path's last
+  segment or the one before it they are an action (`GET /accounts/{id}/close`,
+  `/subscriptions/{id}/resume`, `/tickets/close/{id}`), unless the operation's
+  operationId or summary leads with a read and names the word
+  (`readAppsV1NamespacedDeploymentScale`, "Check if a gist is starred",
+  `getCandidateResume`) or names an object the word reads (`resolveHostname`).
+  Such reads without that metadata are now SKIPPED (`safety_policy`), for
+  example `GET /gists/{id}/star`, `GET /dns/resolve` and Slack `auth.test`;
+  plurals and noun compounds (`/posts/{id}`, `closePrice`, `test-results`,
+  `leave-requests`) stay reads.
+- A singular noun-homograph resource name followed by an identifier
+  (`/refund/{id}`, `/run/{id}`, `/checkout/{id}`) is read when the operationId
+  or summary leads with a read and names it (`getRefund`), and refused
+  otherwise. Metadata never clears a vocabulary action
+  (`/payments/{id}/refund` stays refused whatever its summary says), a
+  synthesized operationId is no evidence, and a declared read-only POST is
+  never cleared.
+- A concrete path gets the documented template's decision and nothing more:
+  it keeps a cleared literal only when it routes to that template with the
+  same literal in the same segment (`concrete_path_risk(...,
+  read_clearances=...)`, `HttpTransport(read_clearances=...)`). A value filled
+  into a template is never cleared, and a transport built without the
+  specification refuses every such path.
+- A single-case word that is a short vocabulary verb followed by an object
+  from a closed list is refused (`payinvoice`, `runjob`, `dropall`,
+  `stopall`, `initdb`); `payload`, `runtime`, `address`, `stopwatch`,
+  `runbook` and `lockfile` stay reads. In a piece of three or more words an
+  action after `bulk`, `mass`, `batch`, `do` or `force`, or before such an
+  object, is refused (`bulk-delete-users`, `do-refund-now`), unless a read,
+  test, timing or version word comes first or a metadata noun ends the piece
+  (`get-user-logout-url`, `user-delete-requests`).
+- Write prose that was not recognised is refused: a manner adverb before a
+  verb with a bare object ("Permanently deletes jobs older than 30 days"), a
+  clearing verb in the third person ("Purges cached entries"), a modifier
+  before an action ("Force logout of all users"), a destructive noun before
+  "of" ("Deletion of stale sessions"), a one-word imperative summary
+  ("Logout", "Shutdown") and a short noun-then-action summary ("Session
+  logout"). "Deletion status of a job", "Bulk delete status", "Job run" and
+  one-word noun titles ("Run", "Refund", "Ban") stay reads.
+- A path that NFKC normalization or a separator look-alike would route
+  differently is refused as `path_ambiguity` (fullwidth dots and slashes, the
+  two-dot leader, the division and fraction slashes), and so is a query string
+  whose NFKC form asks for a write (`upsert＝true`).
+- A target's earlier path segment that names an action, and a segment that is
+  a bare action homograph (a stage named `test`), are reported as warnings by
+  `--validate-config`, `--dry-run` (the plan's `target_warnings`) and the scan;
+  they are not refused.
+- A POST is sent only to an operation declared `read_only: true` even when a
+  subclass overrides `_request_risk`, `_transport_request_risk` or
+  `_post_declaration_risk`: the auditor checks the declaration in its own
+  request path and gives the transport a fixed `post_guard`, which also
+  refuses a subclass that calls `_send_http_request` directly. A custom
+  auditor that relied on such an override to send an undeclared POST is
+  refused now.
 - Known limits of the read-only policy are listed in
   `docs/read-only-request-policy.md`.
 - A read action no longer clears an operation whose name writes when the
