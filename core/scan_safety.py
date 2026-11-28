@@ -505,7 +505,7 @@ class _SingleCaseWords:
     conjunction and a write run together (getorcreate, findandmodify) are a compound write.
     """
 
-    def __init__(self, verbs: Any, writes: Any, followers: bool, reads_as_action: Any = None) -> None:
+    def __init__(self, verbs: Any, writes: Any, followers: bool, reads_as_action: Any) -> None:
         long_verbs = {verb for verb in verbs if len(verb) >= _SINGLE_CASE_MIN_VERB and " " not in verb}
         self._verbs = re.compile(r"(?:" + "|".join(sorted(long_verbs, key=lambda word: (-len(word), word))) + r")")
         # Inflected forms that do not begin with their base verb (deleting, submitting).
@@ -564,10 +564,7 @@ class _SingleCaseWords:
         boundaries = _case_boundaries(raw, first)
         if boundaries and cut not in boundaries:
             return ""
-        reads = self._reads_as_action
-        if reads is None:
-            return "action"
-        return "action" if reads(first[:cut] + " " + first[cut:]) else ""
+        return "action" if self._reads_as_action(first[:cut] + " " + first[cut:]) else ""
 
 
 def _inflected_prefix(verb: str, rest: str) -> int:
@@ -1173,6 +1170,8 @@ def _graphql_operations(text: str) -> Optional[List[Tuple[str, str]]]:
                 index = brace + 1
             else:
                 return None
+        elif depth == 0 and not (char == "," or char == "\ufeff" or char.isspace()):
+            return None  # anything else between definitions is a syntax error the server rejects
         else:
             index += 1
     if depth != 0:
