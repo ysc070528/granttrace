@@ -22,7 +22,7 @@ import urllib.error
 import urllib.request
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
-from typing import Any, Callable, Dict, Mapping, Optional, Tuple
+from typing import Any, Callable, Dict, Iterable, Mapping, Optional, Tuple
 
 from core import __version__
 from core.models import HTTPResult
@@ -317,9 +317,14 @@ class HttpTransport:
         request_guard: Optional[RequestGuard] = None,
         base_url: str = "",
         allow_action_base_path: bool = False,
+        read_clearances: Iterable[str] = (),
     ) -> None:
         self.request_guard = request_guard
         self._base_url = str(base_url or "")
+        # Documented GET/HEAD templates whose metadata cleared an action homograph or a singular
+        # resource name (core.scan_safety.read_clearance). Fixed here like base_url; without them
+        # every such concrete path is refused.
+        self._read_clearances = tuple(str(template) for template in read_clearances)
         # The base path is not read as data on every request, so a base path that itself names an
         # action (/admin/impersonate) refuses every request unless the operator opted in.
         self._base_path_risk = None if allow_action_base_path or not self._base_url else target_path_risk(
@@ -395,7 +400,7 @@ class HttpTransport:
         if self._base_path_risk is not None:
             return refusal_decision(self._base_path_risk, LAYER_BASE)
         try:
-            base = concrete_request_risk(method, url, self._base_url)
+            base = concrete_request_risk(method, url, self._base_url, read_clearances=self._read_clearances)
         except Exception:
             return refusal_decision(None, LAYER_BASE)
         if base is not None:

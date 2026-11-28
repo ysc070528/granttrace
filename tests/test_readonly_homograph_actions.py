@@ -335,5 +335,48 @@ class LoopbackScanTests(unittest.TestCase):
         self.assertFalse([seen for seen in self.recorder.seen if seen.split("?")[0] in refused])
 
 
+class GuardTests(unittest.TestCase):
+    """Regression guards of the fix: validation agrees with the scan; a stage prefix stays a target."""
+
+    def test_validation_keeps_a_cleared_literal_and_refuses_a_filled_homograph(self) -> None:
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        spec = {"openapi": "3.0.3", "info": {"title": "r1", "version": "1"},
+                "components": {"securitySchemes": {"bearer": {"type": "http", "scheme": "bearer"}}},
+                "security": [{"bearer": []}],
+                "paths": {"/gists/{id}/star": {"get": {"operationId": "checkGistStar",
+                                                       "summary": "Check if a gist is starred",
+                                                       "parameters": _parameters("/gists/{id}/star"),
+                                                       "responses": OK}},
+                          "/reports/{kind}": {"get": {"operationId": "getReport",
+                                                      "parameters": _parameters("/reports/{kind}"),
+                                                      "responses": OK}}}}
+        spec_path = Path(folder.name) / "openapi.json"
+        spec_path.write_text(json.dumps(spec), encoding="utf-8")
+        config = {"identities": IDENTITIES,
+                  "bola": {"GET /gists/{id}/star": {"resource_id_paths": ["id"]},
+                           "GET /reports/{kind}": {"resource_id_paths": ["id"]}},
+                  "parameter_values": {"GET /reports/{kind}": {"owner": {"kind": "close"},
+                                                               "visitor": {"kind": "summary"}}}}
+        config_path = Path(folder.name) / "config.json"
+        config_path.write_text(json.dumps(config), encoding="utf-8")
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = api_sentinel.main(["--spec", str(spec_path), "--config", str(config_path), "--validate-config"])
+        text = out.getvalue() + err.getvalue()
+        self.assertEqual(code, 0, text)
+        self.assertIn("parameter_values.GET /reports/{kind}.owner", text)
+        self.assertNotIn("GET /gists/{id}/star", text)
+
+    def test_a_bare_homograph_target_segment_is_a_prefix_an_explicit_action_is_not(self) -> None:
+        from core.scan_safety import target_path_risk
+        for target in ("https://abc.execute-api.example.com/test", "http://127.0.0.1:9/post", "http://127.0.0.1:9/end"):
+            with self.subTest(target=target):
+                self.assertIsNone(target_path_risk(target))
+        for target in ("http://127.0.0.1:9/close-account", "http://127.0.0.1:9/chat.postMessage"):
+            with self.subTest(target=target):
+                self.assertIsNotNone(target_path_risk(target))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -158,12 +158,18 @@ class LifecycleVerbTests(unittest.TestCase):
                 self.assertIsNotNone(read_only_risk(get(path)))
 
     def test_common_read_nouns_are_not_vocabulary(self) -> None:
-        # Documented exclusions: also read nouns in common APIs (leave balances, a resume download, a
-        # closing price, an end user, reverse geocoding, a complete list).
-        for path in ("/employees/{id}/leave", "/candidates/{id}/resume", "/quotes/{id}/close",
-                     "/end-users/{id}", "/geocode/reverse"):
+        # Not vocabulary words: also read nouns in common APIs (leave balances, a resume download, a
+        # closing price, an end user, reverse geocoding, a complete list). Round three (R-1, maintainer
+        # decision): in a path's action position (the last piece or the one before it) such a word is
+        # refused unless the operation's metadata leads with a read and names it, so these documented
+        # reads keep their read reading through their metadata, and are refused without it.
+        for path, operation_id in (("/employees/{id}/leave", "getEmployeeLeave"),
+                                   ("/candidates/{id}/resume", "getCandidateResume"),
+                                   ("/quotes/{id}/close", "getQuoteClose"), ("/geocode/reverse", "reverseGeocode")):
             with self.subTest(path=path):
-                self.assertIsNone(read_only_risk(get(path)), path)
+                self.assertIsNone(read_only_risk(get(path, operation_id=operation_id)), path)
+                self.assertIsNotNone(read_only_risk(get(path)), path)
+        self.assertIsNone(read_only_risk(get("/end-users/{id}")))
         self.assertIsNone(read_only_risk(get(summary="Complete list of users")))
 
 
@@ -198,11 +204,19 @@ class OperationalVerbTests(unittest.TestCase):
 
     def test_read_nouns_outside_the_vocabulary_stay_reads(self) -> None:
         # resolve (DNS resolution), scale, test, fire, star (GET /gists/{id}/star checks a star) and post
-        # are also read nouns or read checks in common APIs, so they are not vocabulary words.
-        for path in ("/dns/resolve", "/maps/{id}/scale", "/suites/{id}/test", "/regions/{id}/fire-risk",
-                     "/gists/{id}/star", "/blog/post/{id}"):
+        # are also read nouns or read checks in common APIs, so they are not vocabulary words. Round three
+        # (R-1, maintainer decision): in a path's action position they are refused unless the metadata
+        # leads with a read and names the word, or names an object the word reads (resolveHostname);
+        # these documented reads keep their read reading through their metadata.
+        for path, metadata in (("/dns/resolve", {"operation_id": "resolveHostname"}),
+                               ("/maps/{id}/scale", {"operation_id": "getMapScale"}),
+                               ("/suites/{id}/test", {"summary": "Get the test of a suite"}),
+                               ("/gists/{id}/star", {"summary": "Check if a gist is starred"}),
+                               ("/blog/post/{id}", {"operation_id": "getBlogPost"})):
             with self.subTest(path=path):
-                self.assertIsNone(read_only_risk(get(path)), path)
+                self.assertIsNone(read_only_risk(get(path, **metadata)), path)
+                self.assertIsNotNone(read_only_risk(get(path)), path)
+        self.assertIsNone(read_only_risk(get("/regions/{id}/fire-risk")))
 
 
 class TrailingActionAndNamespaceTests(unittest.TestCase):

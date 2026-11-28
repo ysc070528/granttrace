@@ -29,7 +29,8 @@ import ipaddress
 import json
 import re
 import unicodedata
-from typing import Any, Dict, List, Optional, Tuple
+from functools import lru_cache
+from typing import Any, Dict, FrozenSet, Iterable, List, Optional, Pattern, Tuple
 from urllib.parse import parse_qsl, unquote, urlsplit
 
 
@@ -408,6 +409,229 @@ def _trailing_action(words: str) -> bool:
                                            for word in head)
 
 
+# Action homographs (R-1): words that name a write when they are the action on a resource, and are
+# common read nouns otherwise: /accounts/{id}/close, closeTicket and "Resolve an incident" write;
+# closePrice, /tests/{id}/results, end-date, leave-requests and "Complete list of users" read.
+# Each word lists the objects it acts on and the objects it reads (resolveHostname). They are not in
+# the vocabulary: a plural (/posts) or a noun compound is a read. Where nothing but the word's
+# position tells (the last piece of a path, or the piece before it), the operation is refused unless
+# its metadata leads with a read action and names the word (_read_evidence).
+def _plurals(*words: str) -> FrozenSet[str]:
+    forms = set()
+    for word in words:
+        forms.add(word)
+        if word.endswith("y") and word[-2:-1] not in ("a", "e", "i", "o", "u"):
+            forms.add(word[:-1] + "ies")
+        elif word.endswith(("s", "x", "z", "ch", "sh")):
+            forms.add(word + "es")
+        else:
+            forms.add(word + "s")
+    return frozenset(forms)
+
+
+_EVERY_OBJECT = frozenset({"all", "everything", "every"})
+_HOMOGRAPH_ACTION_OBJECTS: Dict[str, FrozenSet[str]] = {
+    "close": _plurals("account", "ticket", "issue", "incident", "case", "position", "order", "session",
+                      "connection", "thread", "conversation", "deal", "period", "loan", "alert", "poll", "survey",
+                      "sprint", "milestone", "channel", "room", "chat", "pr", "dispute", "subscription", "tab",
+                      "trade", "batch"),
+    "resume": _plurals("subscription", "job", "task", "workflow", "pipeline", "upload", "service", "deployment",
+                       "campaign", "process", "payout", "membership", "sync", "replication", "queue", "stream",
+                       "billing", "account", "plan", "transfer", "consumer", "worker", "build", "run"),
+    "resolve": _plurals("incident", "issue", "alert", "ticket", "conflict", "dispute", "case", "thread",
+                        "comment", "problem", "error", "finding", "vulnerability", "discussion", "review"),
+    "complete": _plurals("task", "order", "checkout", "payment", "job", "step", "todo", "assignment",
+                         "onboarding", "registration", "transfer", "challenge", "upload", "milestone", "purchase",
+                         "transaction", "setup", "signup", "enrollment", "enrolment", "action", "verification"),
+    "reverse": _plurals("transaction", "payment", "charge", "transfer", "refund", "entry", "journal", "posting",
+                        "authorization", "authorisation", "payout", "deposit", "withdrawal", "invoice", "adjustment"),
+    "end": _plurals("session", "call", "meeting", "conversation", "trial", "subscription", "stream", "broadcast",
+                    "poll", "auction", "sale", "game", "chat", "survey", "contract", "shift", "sprint", "event"),
+    "leave": _plurals("group", "team", "channel", "room", "organization", "organisation", "org", "workspace",
+                      "conversation", "chat", "meeting", "call", "queue", "server", "community", "project",
+                      "guild", "lobby", "party", "space"),
+    "test": _plurals("webhook", "hook", "connection", "notification", "email", "alert", "integration",
+                     "delivery", "endpoint", "channel", "sms", "push", "trigger", "smtp", "connector", "destination"),
+    "fire": _plurals("event", "webhook", "hook", "trigger", "alarm", "alert", "employee", "rule", "job", "action",
+                     "notification", "callback"),
+    "scale": _plurals("deployment", "app", "application", "service", "cluster", "group", "pool", "replica",
+                      "replicaset", "statefulset", "instance", "worker", "node", "nodepool", "database", "dyno",
+                      "formation") | frozenset({"up", "down", "out", "in", "to"}),
+    "star": _plurals("repo", "repository", "gist", "project", "message", "item", "thread", "file", "conversation",
+                     "email", "channel"),
+    "post": _plurals("message", "comment", "tweet", "update", "reply", "note", "entry", "review", "story", "photo",
+                     "job", "event", "announcement", "article", "status", "listing", "transaction", "invoice"),
+}
+_HOMOGRAPH_READ_OBJECTS: Dict[str, FrozenSet[str]] = {
+    "close": _plurals("price", "time", "date", "value", "quote", "rate", "level", "auction"),
+    "resume": _plurals("pdf", "file", "document", "text", "url", "link", "download", "profile", "template"),
+    "resolve": _plurals("hostname", "host", "name", "domain", "address", "dns", "reference", "symbol", "url", "uri",
+                        "identifier", "id", "alias", "did", "path", "dependency", "version", "location", "ip",
+                        "handle", "record", "type", "schema", "entity", "variable", "token") | frozenset({"dns"}),
+    "complete": _plurals("list", "name", "word", "query", "text", "suggestion", "path", "set", "profile", "view"),
+    "reverse": _plurals("geocode", "geocoding", "lookup", "dns", "proxy", "image", "search", "chronological"),
+    "end": _plurals("date", "time", "point", "user", "timestamp", "page", "cursor", "offset", "index"),
+    "leave": _plurals("balance", "request", "policy", "type", "entitlement", "calendar", "accrual", "record"),
+    "test": _plurals("result", "case", "run", "suite", "report", "user", "mode", "plan", "coverage", "account",
+                     "environment", "data", "card", "number", "key", "fixture", "summary", "file"),
+    "fire": _plurals("wall", "station", "department", "risk", "incident", "zone", "district"),
+    "scale": _plurals("factor", "info", "unit", "value", "setting", "spec", "subresource"),
+    "star": _plurals("count", "rating", "gazer", "chart", "history"),
+    "post": _plurals("count", "title", "id", "body", "type", "date", "author", "view", "stat", "tag", "content",
+                     "slug", "office", "code", "category", "metadata", "image", "thumbnail", "excerpt"),
+}
+_HOMOGRAPHS = frozenset(_HOMOGRAPH_ACTION_OBJECTS)
+# Forms that name the word in read metadata: "Check if a gist is starred", "the closing price".
+_HOMOGRAPH_MENTIONS: Dict[str, FrozenSet[str]] = {
+    word: frozenset(_word_forms((word,)) | {word + "d" if word.endswith("e") else word + "ed",
+                                             word + word[-1] + "ed", "left" if word == "leave" else word})
+    for word in _HOMOGRAPHS
+}
+_HOMOGRAPH_THIRD = {_third_person_form(word): word for word in _HOMOGRAPHS}
+# File-type words at the end of a piece are not the piece's object: close.json, resume.pdf.
+_FORMAT_WORDS = frozenset({"json", "xml", "yaml", "yml", "csv", "html", "htm", "txt", "pdf", "md", "jsonl"})
+# Words before a homograph that make the piece a noun phrase or a read (pre-close, get-post-comments).
+_HOMOGRAPH_BLOCKERS = (_TRAILING_BLOCKERS - _HOMOGRAPHS) | frozenset({"is", "if", "has", "was", "can"})
+
+
+def _homograph_reading(words: List[str]) -> Tuple[str, str]:
+    """``("action" | "read" | "bare" | "", word)`` for an identifier or a path piece read as words.
+
+    "action": a homograph with an object it acts on (close ticket, chat post message, closeaccount);
+    "read": with an object it reads (resolve hostname, close price, test results); "bare": the
+    homograph alone or at the end of a short piece (close, ticket close), which only its position in a
+    path, or its metadata, can decide. A read action, a timing or test modifier, or a final metadata
+    noun before or after it makes the piece a read (get post comments, pre-close, post comment count).
+    """
+    while len(words) > 1 and words[-1] in _FORMAT_WORDS:
+        words = words[:-1]
+    if len(words) == 1 and words[0] not in _HOMOGRAPHS:
+        word = words[0]
+        for homograph, objects in _HOMOGRAPH_ACTION_OBJECTS.items():
+            if word.startswith(homograph) and word[len(homograph):] in objects | _EVERY_OBJECT:
+                return "action", homograph  # closeaccount, resolveincident, postmessage
+        return "", ""
+    for index, word in enumerate(words):
+        if word not in _HOMOGRAPHS:
+            continue
+        if any(before in _HOMOGRAPH_BLOCKERS or before in _READ_EVIDENCE_VERBS or _VERSION_WORD.fullmatch(before)
+               for before in words[:index]):
+            return "", word  # get post comments, pre-close, "100% complete"
+        following = words[index + 1:]
+        if not following:
+            return ("bare", word) if len(words) <= 3 else ("", word)
+        reads = _HOMOGRAPH_READ_OBJECTS[word] | _NOUN_FOLLOWER_SET | _RECORD_FOLLOWER_SET
+        if len(following) > 1 and following[-1] in reads:
+            return "", word  # post comment count, close price history: a noun compound
+        if any(next_word in _HOMOGRAPH_ACTION_OBJECTS[word] or next_word in _EVERY_OBJECT
+               for next_word in following[:3]):
+            return "action", word
+        if following[0] in _HOMOGRAPH_READ_OBJECTS[word]:
+            return "read", word
+        return "", word
+    return "", ""
+
+
+def _homograph_clause(words: List[str]) -> Tuple[str, str]:
+    """The homograph reading of one prose clause: "Resolve an incident", "Permanently closes the account".
+
+    An imperative or third-person homograph at the start (after at most two -ly adverbs) with a
+    determiner names the operation's own action unless the noun is one it reads ("Resolve a hostname");
+    without a determiner, only an object it acts on does ("Close ticket"; "Post comments" is a noun
+    phrase). Anything else is not read as a homograph action.
+    """
+    index = 0
+    while index < len(words) - 1 and index < 2 and len(words[index]) > 4 and words[index].endswith("ly"):
+        index += 1
+    if index >= len(words):
+        return "", ""
+    word = words[index]
+    homograph = word if word in _HOMOGRAPHS else _HOMOGRAPH_THIRD.get(word, "")
+    rest = words[index + 1:]
+    if not homograph or not rest:
+        return "", homograph
+    if rest[0] in _CLAUSE_DETERMINERS or rest[0] in _EVERY_OBJECT:
+        nouns = rest[1:4] if rest[0] in _CLAUSE_DETERMINERS else rest[:3]
+        if any(noun in _HOMOGRAPH_ACTION_OBJECTS[homograph] for noun in nouns):
+            return "action", homograph
+        if nouns and nouns[0] in _HOMOGRAPH_READ_OBJECTS[homograph]:
+            return "read", homograph
+        return "action", homograph
+    if rest[0] in _HOMOGRAPH_ACTION_OBJECTS[homograph] and homograph != "post":
+        return "action", homograph
+    if rest[0] in _HOMOGRAPH_READ_OBJECTS[homograph]:
+        return "read", homograph
+    return "", homograph
+
+
+def _homograph_piece_words(raw: str) -> List[str]:
+    """A path piece or identifier as words for the homograph reading, with look-alike letters folded."""
+    return _words(_visible(raw).translate(_CONFUSABLES)).split()
+
+
+def _homograph_positions(segments: List[str]) -> FrozenSet[int]:
+    """Indices of the last non-empty path segment and of the one before it: where a bare homograph acts."""
+    filled = [index for index, segment in enumerate(segments) if segment]
+    return frozenset(filled[-2:])
+
+
+# A read action at the start of metadata, in any form: getRefund, "Check if a gist is starred",
+# "Download a candidate's resume", "read scale of the specified Deployment".
+_READ_EVIDENCE_VERBS = frozenset(_word_forms((
+    "search", "query", "lookup", "find", "get", "list", "fetch", "retrieve", "read", "view", "show", "describe",
+    "count", "browse", "inspect", "check", "download", "return", "watch")))
+# The operationId the parser synthesizes for an operation without one (get_/refund/{id}) is no evidence.
+_SYNTHESIZED_OPERATION_ID = re.compile(r"^[A-Za-z]+_/")
+_PURE_PARAMETER = re.compile(r"\{[^{}/]+\}")
+
+
+def _read_evidence(endpoint: Dict[str, Any], word: str, homograph: bool) -> bool:
+    """True when the operationId or the summary's first clause leads with a read action and names ``word``.
+
+    For a homograph, an operationId or summary that pairs the word with an object it reads
+    (resolveHostname, "Resolve a hostname") is evidence as well. A synthesized operationId is not.
+    """
+    mentions = _HOMOGRAPH_MENTIONS[word] if homograph else frozenset(_word_forms((word,)) | {word})
+    fields = []
+    identifier = endpoint.get("operation_id", "")
+    if isinstance(identifier, str) and identifier and not _SYNTHESIZED_OPERATION_ID.match(identifier):
+        fields.append((_words(identifier).split(), False))
+    summary = endpoint.get("summary", "")
+    if isinstance(summary, str) and summary.strip():
+        fields.append((_words(re.split(r"[.!?;\n]+", summary.strip(), maxsplit=1)[0]).split(), True))
+    for words, prose in fields:
+        if words and words[0] in _READ_EVIDENCE_VERBS and any(item in mentions for item in words[1:]):
+            return True
+        if homograph:
+            reading = _homograph_clause(words) if prose else _homograph_reading(words)
+            if reading == ("read", word) and words and words[0] == word:
+                return True
+    return False
+
+
+@lru_cache(maxsize=64)
+def _compiled_clearances(templates: Tuple[str, ...]) -> Tuple[Tuple[Pattern[str], Tuple[Optional[str], ...]], ...]:
+    """Each documented template as a whole-path pattern and its segments (None where a parameter is)."""
+    compiled = []
+    for template in templates:
+        segments = str(template).split("/")
+        literal = tuple(None if "{" in segment else segment for segment in segments)
+        pattern = re.compile(re.sub(r"\\\{[^}]*\\\}", r"[^/]+", re.escape(str(template))))
+        compiled.append((pattern, literal))
+    return tuple(compiled)
+
+
+def _cleared(path: str, segments: Iterable[int], templates: Tuple[str, ...]) -> bool:
+    """True when ``path`` routes to a cleared template that has the same literal at every segment index."""
+    wanted = list(segments)
+    parts = path.split("/")
+    for pattern, literal in _compiled_clearances(templates):
+        if len(literal) == len(parts) and pattern.fullmatch(path) and all(
+                literal[index] is not None and literal[index] == parts[index] for index in wanted):
+            return True
+    return False
+
+
 # Look-alike letters of other scripts that a reader takes for ASCII (Unicode confusables, the
 # Cyrillic and Greek letters that are visually identical to Latin ones).
 _CONFUSABLES = str.maketrans({
@@ -782,11 +1006,13 @@ def _mixes_scripts(value: Any) -> bool:
     return False
 
 
-def _piece_kinds(patterns: _ActionPatterns, raw_pieces: List[str], word_pieces: List[str]) -> List[str]:
+def _piece_kinds(patterns: _ActionPatterns, raw_pieces: List[str], word_pieces: List[str],
+                 noun_bases: Optional[List[int]] = None) -> List[str]:
     """The kind of every path piece; a lone noun-homograph piece is named by the next piece.
 
     /v1/checkout/sessions is a noun compound split over two pieces; /checkout, /checkout/{id} and
-    /payments/{id}/refund are actions. Only the next non-empty piece's first word is read.
+    /payments/{id}/refund are actions. Only the next non-empty piece's first word is read. The
+    indices of noun-homograph pieces read as actions this way are appended to ``noun_bases``.
     """
     kinds = []
     for raw, words in zip(raw_pieces, word_pieces):
@@ -802,6 +1028,8 @@ def _piece_kinds(patterns: _ActionPatterns, raw_pieces: List[str], word_pieces: 
             following = next((words for words in word_pieces[index + 1:] if words), "")
             first = following.split(" ", 1)[0]
             kinds[index] = "" if first and first in _followers_of(word_pieces[index]) else "action"
+            if kinds[index] and noun_bases is not None:
+                noun_bases.append(index)
     return kinds
 
 
@@ -842,16 +1070,50 @@ def _mutation_signal(endpoint: Dict[str, Any], patterns: _ActionPatterns, post: 
             return "operation_id", "action"
         if kind == "compound" or _COMPOUND_WRITE.search(_words(part)):
             return "operation_id", "compound"
-    path = str(endpoint.get("path", ""))
+    # Findings that only read evidence in the metadata can clear (_read_evidence): a bare homograph
+    # in a path's action position or as the whole operationId, and, for GET and HEAD, a singular
+    # noun-homograph resource name followed by an identifier (/refund/{id}). (field, word, homograph)
+    clearable: List[Tuple[str, str, bool]] = []
+    if isinstance(raw_identifier, str) and raw_identifier and not _SYNTHESIZED_OPERATION_ID.match(raw_identifier):
+        readings = [_homograph_reading(_homograph_piece_words(raw_identifier))] + [
+            _homograph_reading(_homograph_piece_words(part)) for part in _namespace_parts(raw_identifier)]
+        if any(reading == "action" for reading, _ in readings):
+            return "operation_id", "action"
+        clearable += [("operation_id", word, True) for reading, word in readings[:1] if reading == "bare"]
+    raw_path = str(endpoint.get("path", ""))
     # Object placeholders are data, not action names.
-    path = re.sub(r"\{[^}]*\}", "", path)
+    path = re.sub(r"\{[^}]*\}", "", raw_path)
     parts = path.split("/")
     segments = [_words(part) for part in parts]
-    kinds = _piece_kinds(patterns, parts, segments)
-    if "action" in kinds or any(post and _POST_IDENTIFIER_LEADING.search(words) for words in segments):
+    noun_bases: List[int] = []
+    kinds = _piece_kinds(patterns, parts, segments, noun_bases)
+    raw_segments = raw_path.split("/")
+    aligned = len(raw_segments) == len(parts)
+    for index, kind in enumerate(kinds):
+        if kind != "action":
+            continue
+        if (not post and aligned and index in noun_bases and raw_segments[index] == parts[index]
+                and index + 1 < len(raw_segments) and _PURE_PARAMETER.fullmatch(raw_segments[index + 1])):
+            clearable.append(("path", segments[index], False))
+        else:
+            return "path", "action"
+    if any(post and _POST_IDENTIFIER_LEADING.search(words) for words in segments):
         return "path", "action"
     if "compound" in kinds or any(_COMPOUND_WRITE.search(words) for words in segments):
         return "path", "compound"
+    homograph_segments = raw_segments if aligned else parts
+    positions = _homograph_positions(homograph_segments)
+    for index, segment in enumerate(homograph_segments):
+        if "{" in segment:
+            continue
+        reading, word = _homograph_reading(_homograph_piece_words(segment.split(";", 1)[0]))
+        if reading == "action":
+            return "path", "action"
+        if reading == "bare" and index in positions:
+            clearable.append(("path", word, True))
+    for field, word, homograph in clearable:
+        if post or not _read_evidence(endpoint, word, homograph):
+            return field, "action"
     for field in ("summary", "description"):
         value = endpoint.get(field, "")
         if not isinstance(value, str):
@@ -861,6 +1123,8 @@ def _mutation_signal(endpoint: Dict[str, Any], patterns: _ActionPatterns, post: 
         clauses = re.split(r"[.!?;\n]+", value)
         words = [_words(clause) for clause in clauses]
         if any(patterns.names_action(clause) for clause in words):
+            return field, "action"
+        if any(_homograph_clause(clause.split())[0] == "action" for clause in words):
             return field, "action"
         if any(patterns.alternative.search(clause) or patterns.alternative_clause.search(clause)
                or (_MISSING_RESOURCE.search(clause) and _CREATED_ON_DEMAND.search(clause))
@@ -925,6 +1189,26 @@ def read_only_risk(endpoint: Dict[str, Any]) -> Optional[Dict[str, str]]:
         "safety_reason": "Read-only safety policy blocked an operation with explicit state-changing semantics; no request was sent",
         "safety_signal": signal,
     }
+
+
+def read_clearance(endpoint: Dict[str, Any]) -> Optional[str]:
+    """The template of a documented GET or HEAD operation that clears its literals for concrete paths, or None.
+
+    An operation whose metadata passes read_only_risk and whose literal path segments contain an
+    action homograph or a noun-homograph resource name (/gists/{gist_id}/star, /refund/{id}) lets
+    a concrete path that routes to it keep that literal in the same segment (concrete_path_risk
+    ``read_clearances``). Values in its parameters are never cleared.
+    """
+    try:
+        method = canonical_http_method(endpoint.get("method", ""))
+    except InvalidHttpMethod:
+        return None
+    if method not in READ_METHODS or read_only_risk(endpoint) is not None:
+        return None
+    path = str(endpoint.get("path", ""))
+    words = {word for segment in path.split("/") if "{" not in segment
+             for word in _homograph_piece_words(segment.split(";", 1)[0])}
+    return path if words & (_HOMOGRAPHS | _NOUN_HOMOGRAPHS) else None
 
 
 # Body keys whose string value selects the action a POST endpoint performs:
@@ -1375,7 +1659,12 @@ def _path_pairs(path: str) -> List[Tuple[str, str]]:
     return pairs
 
 
-def concrete_path_risk(method: str, path: str) -> Optional[Dict[str, str]]:
+def concrete_path_risk(method: str, path: str, *, read_clearances: Iterable[str] = ()) -> Optional[Dict[str, str]]:
+    return _concrete_path_risk(method, path, read_clearances, bare_homographs=True)
+
+
+def _concrete_path_risk(method: str, path: str, read_clearances: Iterable[str], *,
+                        bare_homographs: bool) -> Optional[Dict[str, str]]:
     """Refuse a concrete read path whose segments, including filled values, name a mutation.
 
     ``path`` is what the server routes: parameter values have already replaced
@@ -1399,11 +1688,18 @@ def concrete_path_risk(method: str, path: str) -> Optional[Dict[str, str]]:
     rules (?action=delete and ;action=delete alike). A method that is not a
     single valid method token is refused rather than treated as a method this
     check does not cover.
+
+    An action homograph (close, resume, resolve, scale...) in the last piece or the piece before
+    it, and a singular noun-homograph resource name (/refund/re_1), are refused unless, for GET and
+    HEAD, ``read_clearances`` holds a documented template that the path routes to with the same
+    literal in the same segment: the template's metadata cleared it (read_only_risk). A value in a
+    template's parameter is never cleared. Without clearances every such path is refused.
     """
     try:
         verb = canonical_http_method(method)
     except InvalidHttpMethod:
         return invalid_method_risk()
+    clearances = tuple(str(template) for template in read_clearances) if verb in READ_METHODS else ()
     if verb in READ_METHODS:
         patterns, reason, compound = _READ_PATTERNS, _STATE_CHANGING_REASON, _COMPOUND_REASON
     elif verb == "POST":
@@ -1415,15 +1711,39 @@ def concrete_path_risk(method: str, path: str) -> Optional[Dict[str, str]]:
     except UnicodeDecodeError:
         decoded = path
     for candidate in {path, decoded, re.sub(r"\{[^}]*\}", "", decoded)}:
-        raw_pieces = [piece for part in candidate.split("/") for piece in part.split(";")]
+        candidate_segments = candidate.split("/")
+        raw_pieces: List[str] = []
+        piece_segments: List[int] = []
+        for segment_index, part in enumerate(candidate_segments):
+            for piece in part.split(";"):
+                raw_pieces.append(piece)
+                piece_segments.append(segment_index)
         # Each piece is read as words, in the router's single case and, when written in one
         # case, as its camelCase spelling (_ActionPatterns.classify).
         pieces = [_words(piece) for piece in raw_pieces]
-        kinds = _piece_kinds(patterns, raw_pieces, pieces)
-        if "action" in kinds:
-            return {"safety_reason": reason, "safety_signal": "path"}
+        noun_bases: List[int] = []
+        kinds = _piece_kinds(patterns, raw_pieces, pieces, noun_bases)
+        to_clear = set()
+        for index, piece_kind in enumerate(kinds):
+            if piece_kind != "action":
+                continue
+            segment_index = piece_segments[index]
+            if clearances and index in noun_bases and candidate_segments[segment_index] == raw_pieces[index]:
+                to_clear.add(segment_index)
+            else:
+                return {"safety_reason": reason, "safety_signal": "path"}
         if "compound" in kinds or any(_COMPOUND_WRITE.search(words) for words in pieces):
             return {"safety_reason": compound, "safety_signal": "path"}
+        positions = _homograph_positions(candidate_segments)
+        for segment_index, segment in enumerate(candidate_segments):
+            reading, _ = _homograph_reading(_homograph_piece_words(segment.split(";", 1)[0]))
+            if reading == "action" or (bare_homographs and reading == "bare" and segment_index in positions
+                                       and not clearances):
+                return {"safety_reason": reason, "safety_signal": "path"}
+            if bare_homographs and reading == "bare" and segment_index in positions:
+                to_clear.add(segment_index)
+        if to_clear and not _cleared(candidate, to_clear, clearances):
+            return {"safety_reason": reason, "safety_signal": "path"}
     pairs = _path_pairs(decoded) if "=" in decoded else []
     kind = _body_write_kind([{name: value} for name, value in pairs]) if pairs else None
     if kind is not None:
@@ -1438,7 +1758,8 @@ def post_path_risk(path: str) -> Optional[Dict[str, str]]:
     return concrete_path_risk("POST", path)
 
 
-def concrete_request_risk(method: str, url: str, base_url: str = "") -> Optional[Dict[str, str]]:
+def concrete_request_risk(method: str, url: str, base_url: str = "", *,
+                          read_clearances: Iterable[str] = ()) -> Optional[Dict[str, str]]:
     """The specification-free read-only check of one concrete request URL.
 
     This is the base read-only policy: it depends on nothing but its arguments,
@@ -1449,7 +1770,10 @@ def concrete_request_risk(method: str, url: str, base_url: str = "") -> Optional
     then the path below ``base_url`` for state-changing segments. A URL that
     cannot be parsed is refused rather than passed: a check that cannot run
     must not let the request leave. Other valid methods (the separately gated
-    PATCH/PUT writes, for example) are left to their callers.
+    PATCH/PUT writes, for example) are left to their callers. ``read_clearances``
+    are documented GET/HEAD templates whose metadata cleared an action homograph
+    or a singular resource name (see concrete_path_risk); they are fixed by the
+    caller and clear nothing else.
     """
     try:
         verb = canonical_http_method(method)
@@ -1460,7 +1784,8 @@ def concrete_request_risk(method: str, url: str, base_url: str = "") -> Optional
     try:
         if verb == "POST" and _ENCODED_SEPARATOR.search(urlsplit(url).path):
             return unparseable_request_risk()
-        return read_path_risk(url) or concrete_path_risk(verb, relative_request_path(url, base_url))
+        return read_path_risk(url) or concrete_path_risk(verb, relative_request_path(url, base_url),
+                                                         read_clearances=read_clearances)
     except (AttributeError, TypeError, ValueError):
         return unparseable_request_risk()
 
@@ -1496,7 +1821,9 @@ def target_path_risk(base_url: str) -> Optional[Dict[str, str]]:
     words = _words(unquote(last)).split()
     if words and words[-1] in _SERVICE_WORDS:
         return None
-    if concrete_path_risk("GET", "/" + last):
+    # A bare homograph (/test, /close) is often a stage or service prefix (an API Gateway stage named
+    # test): it is reported by target_path_warnings, not refused; an explicit action (/close-account) is.
+    if _concrete_path_risk("GET", "/" + last, (), bare_homographs=False):
         return {"safety_reason": _TARGET_PATH_REASON, "safety_signal": "target_path"}
     return None
 

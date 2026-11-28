@@ -52,6 +52,7 @@ from core.scan_safety import (
     invalid_method_risk,
     read_only_body_risk,
     read_only_risk,
+    read_clearance,
     read_path_risk,
     relative_request_path,
     target_path_risk,
@@ -76,6 +77,9 @@ class _ReadSafetyCache:
     # when a POST or a write is first checked (APISentinelAuditor._method_routes), so a GET-only
     # scan does no extra work.
     others: Tuple[Mapping[str, Any], ...] = ()
+    # Documented GET/HEAD templates whose metadata cleared an action homograph or a singular resource
+    # name (core.scan_safety.read_clearance); concrete paths keep those literals only.
+    clearances: Tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -132,6 +136,8 @@ class APISentinelAuditor(RequestBuilderMixin, ResultRecorderMixin):
         self.parser.get_security_schemes()  # Validate authentication before identity checks or transport.
         self.target_base_url = target_base_url.rstrip("/")
         self.max_workers = max(1, int(max_workers))
+        self._read_safety_cache_lock = threading.Lock()
+        self._read_safety_cache = self._build_read_safety_cache(self.parser)
         self._transport = HttpTransport(
             request_delay=max(0.0, float(request_delay)),
             request_timeout=max(0.1, float(request_timeout)),
@@ -143,6 +149,9 @@ class APISentinelAuditor(RequestBuilderMixin, ResultRecorderMixin):
             base_url=self.target_base_url,
             request_guard=self._transport_request_risk,
             allow_action_base_path=bool(allow_action_target_path),
+            # Fixed with the specification the auditor starts with; a replaced parser can only refuse
+            # more at the auditor's own layer.
+            read_clearances=self._read_safety_cache.clearances,
         )
         self.insecure_ssl = bool(insecure_ssl)
         self.allow_write_tests = bool(allow_write_tests)
@@ -239,8 +248,6 @@ class APISentinelAuditor(RequestBuilderMixin, ResultRecorderMixin):
             "coverage_pct": 0.0,
             "conclusive_coverage_pct": 0.0,
         }
-        self._read_safety_cache_lock = threading.Lock()
-        self._read_safety_cache = self._build_read_safety_cache(self.parser)
         self._method_route_cache: Optional[_MethodRoutes] = None
 
     @staticmethod
@@ -403,6 +410,7 @@ class APISentinelAuditor(RequestBuilderMixin, ResultRecorderMixin):
         routes = []
         others: List[Mapping[str, Any]] = []
         readbacks: Dict[Tuple[str, str], Mapping[str, Any]] = {}
+        clearances: List[str] = []
         for endpoint in parser.get_endpoints():
             method, path = endpoint["method"], endpoint["path"]
             shape = re.sub(r"\{[^}]+\}", "{}", path)
@@ -415,9 +423,13 @@ class APISentinelAuditor(RequestBuilderMixin, ResultRecorderMixin):
                 pattern = re.sub(r"\\\{[^}]+\\\}", r"[^/]+", pattern)
                 risk = read_only_risk(endpoint)
                 routes.append((re.compile(pattern), tuple(risk.items()) if risk else None))
+                cleared = None if risk else read_clearance(endpoint)
+                if cleared is not None:
+                    clearances.append(cleared)
             elif method == "POST" or method in APISentinelAuditor.WRITE_METHODS:
                 others.append(MappingProxyType(metadata))
-        return _ReadSafetyCache(parser, tuple(routes), MappingProxyType(readbacks), tuple(others))
+        return _ReadSafetyCache(parser, tuple(routes), MappingProxyType(readbacks), tuple(others),
+                                tuple(dict.fromkeys(clearances)))
 
     def _method_routes(self) -> _MethodRoutes:
         """The POST and write routes of the current parser snapshot, compiled once on first use."""
@@ -605,10 +617,11 @@ class APISentinelAuditor(RequestBuilderMixin, ResultRecorderMixin):
             if ";" in path:
                 parts = [part.split(";", 1)[0] for part in path.split("/")]
                 risk_paths.add("/" + "/".join(part for part in parts if part))
-        for pattern, risk in self._read_safety_snapshot().routes:
+        snapshot = self._read_safety_snapshot()
+        for pattern, risk in snapshot.routes:
             if risk and any(pattern.fullmatch(path) for path in risk_paths):
                 return dict(risk)
-        return concrete_path_risk(method, request_path)
+        return concrete_path_risk(method, request_path, read_clearances=snapshot.clearances)
 
     def _http_request(
         self,

@@ -16,7 +16,7 @@ from core.models import parse_operation_key
 from core.parameters import ParameterSerializationError, normalize_parameter_value
 from core.parser import OpenAPIParser
 from core.remote_refs import RemoteRefConfig, RemoteRefOfflineBlockedError, sanitize_error_message
-from core.scan_safety import concrete_path_risk, read_only_risk
+from core.scan_safety import concrete_path_risk, read_clearance, read_only_risk
 
 
 class SpecChecks(ValidatorBase):
@@ -158,6 +158,10 @@ class SpecChecks(ValidatorBase):
                 if risk is not None:
                     reported.add(operation)
                     issues.append(cls._read_only_policy_issue(f"{section}.{operation}", risk))
+        # The documented reads whose metadata cleared a homograph or a singular resource literal: a filled
+        # path that routes to one keeps that literal, as in the scan (core.scan_safety.read_clearance).
+        clearances = tuple(cleared for cleared in (read_clearance(endpoint) for endpoint in operations.values())
+                           if cleared is not None)
         for operation, endpoint in operations.items():
             if operation in reported or endpoint.get("method") not in ("GET", "HEAD"):
                 continue
@@ -175,7 +179,7 @@ class SpecChecks(ValidatorBase):
                 path = re.sub(r"\{([^}]+)\}", fill, str(endpoint.get("path", "")))
                 if not used:
                     continue
-                risk = concrete_path_risk(str(endpoint["method"]), path)
+                risk = concrete_path_risk(str(endpoint["method"]), path, read_clearances=clearances)
                 if risk is not None:
                     reported.add(operation)
                     origin = origins.get(used[0], f"parameter_values.{operation}.{role}")
