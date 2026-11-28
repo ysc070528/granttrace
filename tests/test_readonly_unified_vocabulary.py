@@ -127,6 +127,46 @@ class VocabularyUnificationTests(unittest.TestCase):
                 self.assertIsNotNone(read_only_risk(get(path)))
 
 
+class LifecycleVerbTests(unittest.TestCase):
+    """T-1 follow-up: unambiguous state-changing verbs outside the POST vocabulary."""
+
+    VERBS = ("like", "ack", "expire", "lock", "claim", "consume", "dequeue", "regenerate", "reindex", "rebuild",
+             "recalculate", "reprocess", "replay", "resubmit", "redeliver", "release", "promote", "demote", "kick",
+             "evict", "quarantine", "erase", "nuke", "obliterate", "chargeback", "settle", "fulfill", "ship",
+             "reopen", "finish", "halt", "freeze", "unfreeze")
+
+    def test_each_is_refused_for_get_head_and_post(self) -> None:
+        for verb in self.VERBS:
+            with self.subTest(verb=verb):
+                for method in ("GET", "HEAD", "POST"):
+                    self.assertIsNotNone(concrete_path_risk(method, f"/items/1001/{verb}"), method)
+                self.assertIsNotNone(read_only_risk(get("/items/{id}/" + verb)))
+                self.assertIsNotNone(read_only_risk(get(operation_id=verb + "Item")))
+
+    def test_their_collections_and_noun_compounds_stay_reads(self) -> None:
+        for path in ("/posts/{id}/likes", "/locks", "/claims/{id}", "/releases/latest", "/repos/{id}/releases/{id}",
+                     "/release-notes", "/apps/{id}/release-history", "/orders/{id}/shipping", "/shipments/{id}",
+                     "/orders/{id}/ship-date", "/settlements/{id}", "/settle-date", "/replays/{id}",
+                     "/accounts/{id}/freeze-status", "/lock-status", "/claim-history", "/fulfillment/{id}",
+                     "/quarantine-list", "/expiration", "/chargebacks"):
+            with self.subTest(path=path):
+                self.assertIsNone(read_only_risk(get(path)), path)
+
+    def test_erasing_verbs_never_form_a_noun_compound(self) -> None:
+        for path in ("/data/erase-history", "/cache/nuke-state", "/records/obliterate-logs"):
+            with self.subTest(path=path):
+                self.assertIsNotNone(read_only_risk(get(path)))
+
+    def test_common_read_nouns_are_not_vocabulary(self) -> None:
+        # Documented exclusions: also read nouns in common APIs (leave balances, a resume download, a
+        # closing price, an end user, reverse geocoding, a complete list).
+        for path in ("/employees/{id}/leave", "/candidates/{id}/resume", "/quotes/{id}/close",
+                     "/end-users/{id}", "/geocode/reverse"):
+            with self.subTest(path=path):
+                self.assertIsNone(read_only_risk(get(path)), path)
+        self.assertIsNone(read_only_risk(get(summary="Complete list of users")))
+
+
 class TrailingActionAndNamespaceTests(unittest.TestCase):
     """T-2 (P1-01): an action after a noun, and the method part of a namespaced operationId."""
 
