@@ -720,13 +720,15 @@ def _print_target_warnings(target: str, allow_action_target_path: Union[bool, st
 
 
 def _print_read_authorizations(auditor: APISentinelAuditor) -> None:
-    """Itemize every read operation allowed without the policy's own read evidence (RC-3); never silent."""
+    """Itemize every read operation allowed without the policy's own read evidence (RC-3); never silent.
+
+    An entry that names no documented operation never gets here: the configuration preflight refuses
+    it before the scan (the Python API records it as unmatched_operator_authorizations).
+    """
     record = auditor.read_authorization_record()
     for item in record["unverified_authorized"]:
         print(f"[WARN] Read authorized without read evidence: {item['endpoint']} "
               f"(authorization_source={item['authorization_source']})", file=sys.stderr)
-    for key in record["unmatched_operator_authorizations"]:
-        print(f"[WARN] read_authorizations entry matches no documented read operation: {key}", file=sys.stderr)
     refused = sum(1 for item in record["operations"] if item["risk_class"] == "UNKNOWN" and not item["allowed"])
     if refused:
         print(f"[INFO] {refused} read operation(s) have no consistent read evidence (UNKNOWN) and are refused; "

@@ -667,10 +667,9 @@ class APISentinelAuditor(RequestBuilderMixin, ResultRecorderMixin):
         Called by _http_request and given to the transport as its read_guard: overriding
         _request_risk, _transport_request_risk or _read_request_risk cannot open an UNKNOWN or
         refused documented read. Like the POST gate, this covers the supported extension points and
-        is no defence against arbitrary code running in the same process.
+        is no defence against arbitrary code running in the same process. A method other than GET or
+        HEAD gets no read decision (_read_request_risk returns None for it).
         """
-        if canonical_http_method(method) not in READ_METHODS:
-            return None
         return APISentinelAuditor._read_request_risk(self, method, url)
 
     def _operation_key_for(self, method: str, url: str) -> Optional[str]:
