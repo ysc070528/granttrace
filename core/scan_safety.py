@@ -1936,73 +1936,110 @@ _SERVICE_WORDS = frozenset({"api", "apis", "gateway", "gateways", "gw", "service
                             "servers", "proxy", "backend", "app", "apps", "edge", "portal", "rest", "rpc"})
 
 
-def target_path_risk(base_url: str) -> Optional[Dict[str, str]]:
-    """Refuse a target base URL that points at an action endpoint (http://host/admin/impersonate).
-
-    The base path is the operator's configuration and is not read as data on every request; its
-    earlier segments are service prefixes (/upload-gateway/api). Its last segment is what the target
-    URL itself names: when that segment, read with the GET/HEAD path rules, is an action, every
-    request of a scan would be sent below an action endpoint. A last segment that ends with a
-    service word (gateway, api, service...) is a prefix. An unparseable URL is refused; ambiguity
-    of the base path is refused on every request by read_path_risk.
-    """
+def _target_segments(base_url: str) -> Optional[List[Tuple[int, str, str]]]:
+    """(1-based position, segment as sent, segment once decoded) of the target path; None if unparseable."""
     try:
         path = urlsplit(str(base_url)).path
     except ValueError:
-        return unparseable_request_risk()
-    segments = [segment for segment in path.split("/") if segment]
+        return None
+    result = []
+    for position, segment in enumerate((segment for segment in path.split("/") if segment), start=1):
+        try:
+            decoded = unquote(segment, errors="strict")
+        except UnicodeDecodeError:
+            decoded = segment
+        result.append((position, segment, decoded))
+    return result
+
+
+def _is_service_segment(text: str) -> bool:
+    words = _words(text).split()
+    return bool(words) and words[-1] in _SERVICE_WORDS
+
+
+def target_path_action_segments(base_url: str) -> List[int]:
+    """The 1-based positions of the target path segments that name a state-changing action (RC-2).
+
+    Every segment is read with the GET/HEAD path rules, as sent and once decoded. A segment that ends
+    with a service word (gateway, api, service...) is a service name; a bare action homograph (an
+    API Gateway stage named test) is reported by target_path_warnings, not here.
+    """
+    segments = _target_segments(base_url)
     if not segments:
-        return None
-    last = segments[-1]
-    words = _words(unquote(last)).split()
-    if words and words[-1] in _SERVICE_WORDS:
-        return None
-    # A bare homograph (/test, /close) is often a stage or service prefix (an API Gateway stage named
-    # test): it is reported by target_path_warnings, not refused; an explicit action (/close-account) is.
-    if _concrete_path_risk("GET", "/" + last, (), bare_homographs=False):
+        return []
+    positions = []
+    for position, raw, decoded in segments:
+        if _is_service_segment(decoded):
+            continue
+        if any(_concrete_path_risk("GET", "/" + text, (), bare_homographs=False) for text in dict.fromkeys((raw, decoded))):
+            positions.append(position)
+    return positions
+
+
+def target_path_risk(base_url: str) -> Optional[Dict[str, str]]:
+    """Refuse a target base URL whose own path names an action in any segment (RC-2).
+
+    The base path is the operator's configuration and is not read as data on every request: every
+    request of a scan is sent below it. A segment that names an action, the last one
+    (http://host/admin/impersonate) or an earlier one (http://host/admin/impersonate/api/v1),
+    would put every request below an action endpoint, so the target is refused unless the
+    operator explicitly authorizes that exact path. A segment that ends with a service word is a
+    prefix; a bare homograph is a warning (target_path_warnings). An unparseable URL is refused;
+    ambiguity of the base path is refused on every request by read_path_risk.
+    """
+    if _target_segments(base_url) is None:
+        return unparseable_request_risk()
+    if target_path_action_segments(base_url):
         return {"safety_reason": _TARGET_PATH_REASON, "safety_signal": "target_path"}
     return None
 
 
-_TARGET_PREFIX_WARNING = ("An earlier segment of the target path names a state-changing action; it is treated as a "
-                          "prefix and every request is sent below it; confirm that the target is a read-only prefix")
 _TARGET_HOMOGRAPH_WARNING = ("A segment of the target path is a word that can name an action (close, test, post...); "
                              "it is treated as a prefix; confirm that the target is a read-only prefix")
 
 
 def target_path_warnings(base_url: str) -> List[Dict[str, Any]]:
-    """Warnings, not refusals, about the target's own path (R-4).
+    """Warnings, not refusals, about the target's own path.
 
-    target_path_risk refuses a last segment that names an action. The earlier segments stay a
-    prefix the requests are routed below (/upload-gateway/api), so one that names an action
-    (/admin/impersonate/api) is reported here with signal ``target_path_prefix``; a segment that
-    is a bare action homograph (an API Gateway stage named test) with ``target_path_homograph``.
-    A segment that ends with a service word is a service name. Each warning gives the segment's
-    1-based position and a fixed text; no segment is echoed. An unparseable URL gives no warnings:
-    target_path_risk refuses it.
+    A segment that names an action is refused by target_path_risk (RC-2), in any position. A segment
+    that is a bare action homograph (an API Gateway stage named test) is reported here with signal
+    ``target_path_homograph``. A segment that ends with a service word is a service name. Each
+    warning gives the segment's 1-based position and a fixed text; no segment is echoed. An
+    unparseable URL gives no warnings: target_path_risk refuses it.
     """
-    try:
-        path = urlsplit(str(base_url)).path
-    except ValueError:
+    segments = _target_segments(base_url)
+    if not segments:
         return []
-    segments = [segment for segment in path.split("/") if segment]
+    actions = set(target_path_action_segments(base_url))
     warnings: List[Dict[str, Any]] = []
-    for position, segment in enumerate(segments, start=1):
-        try:
-            text = unquote(segment, errors="strict")
-        except UnicodeDecodeError:
-            text = segment
-        words = _words(text).split()
-        if words and words[-1] in _SERVICE_WORDS:
+    for position, _, text in segments:
+        if position in actions or _is_service_segment(text):
             continue
-        last = position == len(segments)
-        if not last and _concrete_path_risk("GET", "/" + text, (), bare_homographs=False):
-            warnings.append({"segment": position, "safety_signal": "target_path_prefix",
-                             "safety_reason": _TARGET_PREFIX_WARNING})
-        elif _homograph_reading(_homograph_piece_words(text))[0] == "bare":
+        if _homograph_reading(_homograph_piece_words(text))[0] == "bare":
             warnings.append({"segment": position, "safety_signal": "target_path_homograph",
                              "safety_reason": _TARGET_HOMOGRAPH_WARNING})
     return warnings
+
+
+def target_path_authorization_matches(base_url: str, authorization: Any) -> bool:
+    """Whether an operator's target path authorization covers ``base_url`` (RC-2).
+
+    ``True`` authorizes the configured target's own path. A string authorizes exactly that path:
+    it must equal the target's path (a trailing slash is ignored); any other value authorizes
+    nothing. The authorization covers the base path only, never an operation path or any other
+    signal of a request.
+    """
+    if authorization is True:
+        return True
+    if not isinstance(authorization, str) or not authorization.strip():
+        return False
+    try:
+        target_path = urlsplit(str(base_url)).path
+    except ValueError:
+        return False
+    wanted = authorization.strip()
+    return ("/" + wanted.strip("/")).rstrip("/") == ("/" + target_path.strip("/")).rstrip("/") and bool(
+        target_path.strip("/"))
 
 
 _KNOWN_METHODS = _WRITE_METHODS | _OTHER_OVERRIDE_WRITE_METHODS | {"GET", "HEAD", "POST", "OPTIONS", "TRACE"}

@@ -81,13 +81,18 @@ class TargetWarningEdgeTests(unittest.TestCase):
         spec_path.write_text(json.dumps(spec), encoding="utf-8")
         config_path = Path(folder.name) / "config.json"
         config_path.write_text(json.dumps({}), encoding="utf-8")
-        for flags, warned in (([], True), (["--allow-action-target-path"], False)):
+        # Round four (RC-2, RC-3): an authorized action target is never silent; the console names the
+        # operator authorization instead of the refusal.
+        for flags, refused in (([], True), (["--allow-action-target-path"], False),
+                               (["--allow-action-target-path", "/admin/impersonate"], False)):
             with self.subTest(flags=flags):
                 out, err = io.StringIO(), io.StringIO()
                 with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
                     api_sentinel.main(["--spec", str(spec_path), "--config", str(config_path), "--validate-config",
                                        "--target", "http://127.0.0.1:9/admin/impersonate", *flags])
-                self.assertEqual("safety_signal=target_path)" in err.getvalue(), warned, err.getvalue())
+                self.assertIn("safety_signal=target_path)", err.getvalue())
+                self.assertEqual("the scan refuses this target" in err.getvalue(), refused, err.getvalue())
+                self.assertEqual("authorized by the operator" in err.getvalue(), not refused, err.getvalue())
 
 
 if __name__ == "__main__":

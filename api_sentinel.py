@@ -9,7 +9,7 @@ import math
 import sys
 import time
 from pathlib import Path
-from typing import Any, Dict, FrozenSet, Optional, Sequence, Tuple
+from typing import Any, Dict, FrozenSet, Optional, Sequence, Tuple, Union
 
 from core import __version__
 from core.auditor import APISentinelAuditor
@@ -32,7 +32,12 @@ from core.report_diff import (
 from core.reporter import SecurityReportGenerator
 from core.reproduction import build_reproduction_templates
 from core.sarif import SarifReportGenerator
-from core.scan_safety import is_loopback_target, target_path_risk, target_path_warnings
+from core.scan_safety import (
+    is_loopback_target,
+    target_path_action_segments,
+    target_path_authorization_matches,
+    target_path_warnings,
+)
 
 
 BANNER = rf"""
@@ -116,10 +121,14 @@ def build_argument_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--allow-action-target-path",
-        action="store_true",
-        help=("Allow a --target whose own path names a state-changing action (for example /admin/impersonate). "
-              "Every request is sent below that path, so it is refused by default; confirm first that the "
-              "path is a read-only prefix"),
+        nargs="?",
+        const=True,
+        default=False,
+        metavar="TARGET_PATH",
+        help=("Authorize a --target whose own path names a state-changing action in any segment (for example "
+              "/admin/impersonate or /admin/reset/api/v1). Every request is sent below that path, so it is refused "
+              "by default. Give the exact target path (recommended); without a value the configured target's path "
+              "is authorized. Operation paths and every other request check still apply"),
     )
     parser.add_argument(
         "--write-endpoint",
@@ -681,14 +690,23 @@ def _load_scan_configuration(
     return None, config
 
 
-def _print_target_warnings(target: str, allow_action_target_path: bool) -> None:
-    """Warn about the target's own path (R-4): fixed texts and positions only, never the segment."""
+def _print_target_warnings(target: str, allow_action_target_path: Union[bool, str]) -> None:
+    """Warn about the target's own path (R-4, RC-2): fixed texts and positions only, never the segment."""
     for warning in target_path_warnings(target):
         print(f"[WARN] Target path segment {warning['segment']}: {warning['safety_reason']} "
               f"(safety_signal={warning['safety_signal']})", file=sys.stderr)
-    if not allow_action_target_path and target_path_risk(target) is not None:
-        print("[WARN] The target's last path segment names a state-changing action; the scan refuses this target "
-              "unless --allow-action-target-path is passed (safety_signal=target_path)", file=sys.stderr)
+    positions = target_path_action_segments(target)
+    if not positions:
+        return
+    listed = ", ".join(str(position) for position in positions)
+    if target_path_authorization_matches(target, allow_action_target_path):
+        scope = "exact path" if isinstance(allow_action_target_path, str) else "configured target"
+        print(f"[WARN] Target path segment(s) {listed} name a state-changing action; authorized by the operator "
+              f"({scope}); every request is sent below it (safety_signal=target_path)", file=sys.stderr)
+    else:
+        print(f"[WARN] Target path segment(s) {listed} name a state-changing action; the scan refuses this target "
+              "unless --allow-action-target-path <exact target path> authorizes it (safety_signal=target_path)",
+              file=sys.stderr)
 
 
 def _print_dry_run(args: argparse.Namespace, auditor: APISentinelAuditor, spec_path: str,
@@ -771,6 +789,8 @@ def _export_reports(args: argparse.Namespace, auditor: APISentinelAuditor, spec_
             }
             if report_rbac:
                 json_payload["rbac_matrix"] = report_rbac
+            if auditor.target_path_authorization:
+                json_payload["target_path_authorization"] = dict(auditor.target_path_authorization)
             if comparison_key is not None:
                 # Keyed, credential-free fingerprints that let `granttrace diff` verify that two scans
                 # used the same target, identities, specification, policy and resources. Only written

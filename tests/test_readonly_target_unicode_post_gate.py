@@ -93,35 +93,51 @@ def _spec_file(folder: Path) -> Path:
 
 
 class TargetWarningTests(unittest.TestCase):
-    def test_earlier_action_segments_and_bare_homograph_stages_are_warned_about(self) -> None:
-        warnings = scan_safety.target_path_warnings("http://127.0.0.1:9/admin/impersonate/api")
-        self.assertEqual([warning["safety_signal"] for warning in warnings], ["target_path_prefix"])
-        self.assertEqual(warnings[0]["segment"], 2)
+    # Round four (RC-2) reverses R-4 b: an earlier action segment is refused like the last one, not
+    # warned about. A bare action homograph (an API Gateway stage named test) is still only a warning.
+    def test_earlier_action_segments_are_refused_and_bare_homograph_stages_are_warned_about(self) -> None:
+        target = "http://127.0.0.1:9/admin/impersonate/api"
+        self.assertEqual(scan_safety.target_path_warnings(target), [])
+        self.assertEqual(scan_safety.target_path_action_segments(target), [2])
         self.assertEqual(scan_safety.target_path_warnings("https://abc.example.com/test")[0]["safety_signal"],
                          "target_path_homograph")
-        for target in ("http://127.0.0.1:9", "http://127.0.0.1:9/api/v1", "http://127.0.0.1:9/upload-gateway/api"):
-            with self.subTest(target=target):
-                self.assertEqual(scan_safety.target_path_warnings(target), [])
+        for clean in ("http://127.0.0.1:9", "http://127.0.0.1:9/api/v1", "http://127.0.0.1:9/upload-gateway/api"):
+            with self.subTest(target=clean):
+                self.assertEqual(scan_safety.target_path_warnings(clean), [])
+                self.assertEqual(scan_safety.target_path_action_segments(clean), [])
         # The texts are fixed; no segment is echoed.
-        for warning in warnings:
-            self.assertNotIn("impersonate", json.dumps(warning))
+        for record in [*scan_safety.target_path_warnings("https://abc.example.com/test"),
+                       scan_safety.target_path_risk(target)]:
+            self.assertNotIn("impersonate", json.dumps(record))
 
-    def test_warnings_are_not_refusals_and_the_last_segment_check_is_unchanged(self) -> None:
-        self.assertIsNone(scan_safety.target_path_risk("http://127.0.0.1:9/admin/impersonate/api"))
+    def test_earlier_segments_are_refusals_and_the_last_segment_check_is_unchanged(self) -> None:
+        self.assertEqual("target_path",
+                         (scan_safety.target_path_risk("http://127.0.0.1:9/admin/impersonate/api") or {})
+                         .get("safety_signal"))
         self.assertIsNone(scan_safety.target_path_risk("https://abc.example.com/test"))
         self.assertIsNotNone(scan_safety.target_path_risk("http://127.0.0.1:9/admin/impersonate"))
 
-    def test_the_plan_and_validation_report_the_warnings(self) -> None:
+    def test_the_plan_and_validation_report_the_refusal_and_the_warnings(self) -> None:
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         spec_path = _spec_file(Path(folder.name))
-        auditor = APISentinelAuditor(str(spec_path), "http://127.0.0.1:9/admin/purge/api", request_delay=0,
-                                     identities_config=IDENTITIES, offline=True)
-        plan = auditor.build_plan()
-        self.assertEqual([warning["safety_signal"] for warning in plan["target_warnings"]], ["target_path_prefix"])
+        with self.assertRaises(ValueError):
+            APISentinelAuditor(str(spec_path), "http://127.0.0.1:9/admin/purge/api", request_delay=0,
+                               identities_config=IDENTITIES, offline=True)
+        authorized = APISentinelAuditor(str(spec_path), "http://127.0.0.1:9/admin/purge/api", request_delay=0,
+                                        identities_config=IDENTITIES, offline=True,
+                                        allow_action_target_path="/admin/purge/api").build_plan()
+        self.assertEqual(([2], "exact_path"), (authorized["target_path_authorization"]["action_segments"],
+                                               authorized["target_path_authorization"]["scope"]))
+        self.assertNotIn("target_warnings", authorized)
+        stage = APISentinelAuditor(str(spec_path), "http://127.0.0.1:9/test/api", request_delay=0,
+                                   identities_config=IDENTITIES, offline=True).build_plan()
+        self.assertEqual([warning["safety_signal"] for warning in stage["target_warnings"]], ["target_path_homograph"])
         clean = APISentinelAuditor(str(spec_path), "http://127.0.0.1:9/api", request_delay=0,
                                    identities_config=IDENTITIES, offline=True)
-        self.assertNotIn("target_warnings", clean.build_plan())  # an ordinary target keeps the plan's shape
+        plan = clean.build_plan()
+        self.assertNotIn("target_warnings", plan)  # an ordinary target keeps the plan's shape
+        self.assertNotIn("target_path_authorization", plan)
         config_path = Path(folder.name) / "config.json"
         config_path.write_text(json.dumps({"identities": IDENTITIES}), encoding="utf-8")
         out, err = io.StringIO(), io.StringIO()
@@ -130,7 +146,10 @@ class TargetWarningTests(unittest.TestCase):
                                       "--target", "http://127.0.0.1:9/admin/purge/api"])
         text = out.getvalue() + err.getvalue()
         self.assertEqual(code, 0, text)
-        self.assertIn("target_path_prefix", text)
+        self.assertIn("the scan refuses this target", text)
+        self.assertIn("safety_signal=target_path", text)
+        self.assertNotIn("target_path_prefix", text)
+        self.assertNotIn("purge", text.replace("/admin/purge/api", ""))
 
     def test_the_opt_in_relaxes_the_target_check_only(self) -> None:
         folder = tempfile.TemporaryDirectory()

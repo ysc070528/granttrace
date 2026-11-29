@@ -20,7 +20,7 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 from types import MappingProxyType
-from typing import Any, Dict, FrozenSet, Iterable, Iterator, List, Mapping, Optional, Pattern, Set, Tuple
+from typing import Any, Dict, FrozenSet, Iterable, Iterator, List, Mapping, Optional, Pattern, Set, Tuple, Union
 
 from core import __version__
 from core.authorization import AuthorizationEvidence
@@ -55,6 +55,8 @@ from core.scan_safety import (
     read_clearance,
     read_path_risk,
     relative_request_path,
+    target_path_action_segments,
+    target_path_authorization_matches,
     target_path_risk,
     target_path_warnings,
     write_method_override_risk,
@@ -120,17 +122,29 @@ class APISentinelAuditor(RequestBuilderMixin, ResultRecorderMixin):
         bopla_config: Optional[Dict[str, Any]] = None,
         remote_ref_config: Optional[RemoteRefConfig] = None,
         offline: bool = False,
-        allow_action_target_path: bool = False,
+        allow_action_target_path: Union[bool, str] = False,
     ) -> None:
         self._validate_target(target_base_url, allow_http)
-        if not allow_action_target_path and target_path_risk(str(target_base_url)) is not None:
-            # Every request of a scan is sent below the target, and its own path is not read as
-            # data on each request, so a target such as http://host/admin/impersonate is refused.
+        # RC-2: every request of a scan is sent below the target, and its own path is not read as data
+        # on each request, so a target whose path names an action in any segment
+        # (http://host/admin/impersonate, http://host/admin/reset/api/v1) is refused unless the
+        # operator authorizes exactly that path.
+        target_authorized = target_path_authorization_matches(str(target_base_url), allow_action_target_path)
+        if target_path_risk(str(target_base_url)) is not None and not target_authorized:
             raise ValueError(
-                "The target URL's own path names a state-changing action; every request would be sent "
-                "below it. Use a target without that path, or pass allow_action_target_path=True "
-                "(CLI: --allow-action-target-path) only after confirming that the path is a read-only prefix")
-        self.allow_action_target_path = bool(allow_action_target_path)
+                "The target URL's own path names a state-changing action in at least one segment; every request "
+                "would be sent below it. Use a target without that path, or authorize exactly that path with "
+                "allow_action_target_path='<target path>' (CLI: --allow-action-target-path <target path>) only "
+                "after confirming that it is a read-only prefix")
+        self.allow_action_target_path = bool(target_authorized)
+        # The operator's exception for the target path, recorded in the plan and the report (RC-2, RC-3).
+        segments = target_path_action_segments(str(target_base_url)) if target_authorized else []
+        self.target_path_authorization: Optional[Dict[str, Any]] = {
+            "authorization_source": "operator_authorization",
+            "scope": "exact_path" if isinstance(allow_action_target_path, str) else "configured_target",
+            "action_segments": segments,
+            "covers": "target base path only; operation paths and every other request signal are still checked",
+        } if segments else None
         self.remote_ref_config = remote_ref_config
         self.offline = bool(offline)
         self.parser = OpenAPIParser(spec_path, remote_ref_config=remote_ref_config, offline=self.offline)
@@ -149,7 +163,7 @@ class APISentinelAuditor(RequestBuilderMixin, ResultRecorderMixin):
             # the auditor's specification-aware decision is added on top.
             base_url=self.target_base_url,
             request_guard=self._transport_request_risk,
-            allow_action_base_path=bool(allow_action_target_path),
+            allow_action_base_path=bool(target_authorized),
             # Fixed with the specification the auditor starts with; a replaced parser can only refuse
             # more at the auditor's own layer.
             read_clearances=self._read_safety_cache.clearances,
@@ -2314,8 +2328,12 @@ class APISentinelAuditor(RequestBuilderMixin, ResultRecorderMixin):
         if warnings:
             # Only when there is one, so that the plan of an ordinary target keeps its exact shape.
             plan["target_warnings"] = warnings
-        return sanitize_evidence(plan,
-                                 self.include_sensitive_evidence, self._secret_values)
+        sanitized = sanitize_evidence(plan, self.include_sensitive_evidence, self._secret_values)
+        # The target path authorization holds fixed codes and positions only; it is added after the plan
+        # is sanitized, whose key-name rule reads "authorization" as a credential (RC-2).
+        if self.target_path_authorization:
+            sanitized["target_path_authorization"] = dict(self.target_path_authorization)
+        return sanitized
 
     def run(self) -> None:
         self._ensure_parser_auth()

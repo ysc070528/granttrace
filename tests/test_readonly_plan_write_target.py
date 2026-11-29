@@ -298,14 +298,16 @@ class TargetPathAndConfusableTests(_Folder):
                 self.assertIsNotNone(risk)
                 assert risk is not None
                 self.assertEqual(risk["safety_signal"], "target_path")
-        # Earlier segments are service prefixes, as before (/upload-gateway/api); a last segment that
-        # ends with a service word is one as well.
+        # Service prefixes are not actions in any segment (/upload-gateway/api); a last segment that ends
+        # with a service word is one as well.
         for url in ("http://127.0.0.1:9", "http://127.0.0.1:9/", "http://127.0.0.1:9/api/v1",
                     "http://127.0.0.1:9/refunds-service/api", "http://127.0.0.1:9/upload-gateway/api",
-                    "http://127.0.0.1:9/deposit-gw/api", "http://127.0.0.1:9/upload-gateway",
-                    "http://127.0.0.1:9/admin/impersonate/api"):
+                    "http://127.0.0.1:9/deposit-gw/api", "http://127.0.0.1:9/upload-gateway"):
             with self.subTest(url=url):
                 self.assertIsNone(scan_safety.target_path_risk(url))
+        # Round four (RC-2): an earlier segment that names an action is refused like the last one.
+        self.assertEqual("target_path", (scan_safety.target_path_risk("http://127.0.0.1:9/admin/impersonate/api")
+                                         or {}).get("safety_signal"))
 
     def test_the_auditor_and_the_cli_refuse_an_action_target_unless_the_operator_opts_in(self) -> None:
         recorder = _Recorder()

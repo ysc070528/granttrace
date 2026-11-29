@@ -22,7 +22,7 @@ import urllib.error
 import urllib.request
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
-from typing import Any, Callable, Dict, Iterable, Mapping, Optional, Tuple
+from typing import Any, Callable, Dict, Iterable, Mapping, Optional, Tuple, Union
 
 from core import __version__
 from core.models import HTTPResult
@@ -34,6 +34,7 @@ from core.scan_safety import (
     method_override_risk,
     query_write_risk,
     read_only_body_risk,
+    target_path_authorization_matches,
     target_path_risk,
     write_method_override_risk,
 )
@@ -316,7 +317,7 @@ class HttpTransport:
         insecure_ssl: bool,
         request_guard: Optional[RequestGuard] = None,
         base_url: str = "",
-        allow_action_base_path: bool = False,
+        allow_action_base_path: Union[bool, str] = False,
         read_clearances: Iterable[str] = (),
         post_guard: Optional[RequestGuard] = None,
     ) -> None:
@@ -332,8 +333,8 @@ class HttpTransport:
         self._read_clearances = tuple(str(template) for template in read_clearances)
         # The base path is not read as data on every request, so a base path that itself names an
         # action (/admin/impersonate) refuses every request unless the operator opted in.
-        self._base_path_risk = None if allow_action_base_path or not self._base_url else target_path_risk(
-            self._base_url)
+        self._base_path_risk = None if (not self._base_url or target_path_authorization_matches(
+            self._base_url, allow_action_base_path)) else target_path_risk(self._base_url)
         self.request_delay = request_delay
         self.request_timeout = request_timeout
         self.max_response_bytes = max_response_bytes
