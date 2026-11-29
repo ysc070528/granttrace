@@ -8,11 +8,15 @@
   `read_only: true`, is classified WRITE, READ or UNKNOWN. READ needs
   consistent read evidence: the operationId's method part (read after its
   namespace: `repos/get`, `Svc.getX`, `Ctrl_GetX`) leads with a read verb and a
-  summary, if present, agrees; a summary alone is not evidence. An UNKNOWN
+  summary, if present, agrees (or pairs an action homograph with an object it
+  reads, such as `resolveHostname`); a summary alone is never evidence,
+  including for homograph metadata clearances. An UNKNOWN
   operation (no operationId, or one such as `completeCart` or `payrent`) is
   refused by default (`safety_signal: unverified_read`). A GET or HEAD is sent
   only when it routes to a documented operation the policy allows (a HEAD may
-  route to a documented GET); a read that routes to no documented operation is
+  route to a documented GET, and when both GET and HEAD are documented on the
+  same path either refusal blocks both methods); a read that routes to no
+  documented operation is
   refused (`undocumented_read`), except a configured write readback, which gets
   its own decision. The read decision is also a gate a subclass cannot
   override, given to the transport as `read_guard`.
@@ -22,14 +26,16 @@
   An authorization releases an UNKNOWN operation or one refused only by its
   specification metadata; it never releases a path vocabulary action, a filled
   value, a query or body write switch, a method override or a write method.
-  `--init-config` lists the operations to review in
-  `read_authorization_review`.
+  `--validate-config` honours `read_authorizations` before warning about
+  metadata-only or homograph refusals, and `--init-config` lists the operations
+  to review in `read_authorization_review`.
 - The plan and the JSON report give every read operation its `risk_class` and
   `authorization_source` (`policy:read_evidence`,
   `specification_metadata_clearance`, `operator_authorization`,
   `operator_blanket`) in a new top-level `read_authorization` record, which
   itemizes every operation sent without the policy's own read evidence with the
-  requests attempted for it; the console and the HTML report list them too.
+  requests attempted for it (including HEAD requests sent through a GET-only
+  route); the console and the HTML report list them too.
   Specification metadata is described as untrusted evidence.
 - A documented path template no longer certifies the values filled into it.
   `GET /reports/{kind}` with `kind` filled from an enum, example, default,

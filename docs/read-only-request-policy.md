@@ -79,8 +79,12 @@ to a documented GET or HEAD (HTTP defines HEAD as GET without the body). A read
 that routes to no documented operation is refused (`undocumented_read`), except
 a readback the operator configured for a gated write (`readbacks.<op>.path`),
 which still gets its own read decision: having no specification metadata, an
-undocumented readback is UNKNOWN and needs an authorization. A refused documented operation refuses
-every concrete request that may route to it.
+undocumented readback is UNKNOWN and needs an authorization. A refused
+documented operation refuses every concrete request that may route to it: when
+a specification documents both GET and HEAD on the same path with different
+decisions, either refusal blocks both methods on that concrete path (even
+though `read_authorization.operations` lists each documented operation's own
+classification).
 
 ### Operator authorization
 
@@ -123,7 +127,8 @@ text, the metadata trust statement, whether the blanket authorization was
 given, the configured entries and those that matched nothing, every read
 operation's decision, and `unverified_authorized`, which lists each operation
 allowed without the policy's own read evidence (the last three sources) with
-the number of requests the transport attempted for it. The console prints
+the number of requests the transport attempted for it (a HEAD request sent
+through a GET-only route is counted against that GET operation). The console prints
 one line per such operation (`Read authorized without read evidence: ...`)
 and the HTML report lists them when there are any, so no unverified read is
 sent silently. `--init-config` lists the operations that need a decision in
@@ -257,17 +262,24 @@ POST may only be stricter.
   object ("Resolve an incident", "Permanently closes the account"; "Resolve a
   hostname" reads). Alone, or at the end of a short piece, it is an action in
   the last path segment or the one before it (`/accounts/{id}/close`,
-  `/tickets/close/{id}`, `close.json`), unless the operation's operationId or
-  summary leads with a read action and names the word
-  (`readAppsV1NamespacedDeploymentScale`, "Check if a gist is starred",
+  `/tickets/close/{id}`, `close.json`), unless in `read_only_risk()` the
+  operation's operationId or summary leads with a read action and names the
+  word (`readAppsV1NamespacedDeploymentScale`, "Check if a gist is starred",
   `getCandidateResume`) or pairs it with an object it reads
-  (`resolveHostname`). A plural, a noun compound, or a read action, test,
-  timing word or number before it make it a read (`/posts/{id}`, `closePrice`,
-  `test-results`, `leave-requests`, `get-post-comments`, "100% complete").
+  (`resolveHostname`). Under `classify_read_operation()`, such a metadata
+  clearance (`specification_metadata_clearance`) still requires consistent read
+  evidence in the operationId itself (and an agreeing summary, when present, or
+  an operationId that pairs the word with an object it reads); a summary alone
+  leaves the operation UNKNOWN. A plural, a noun compound, or a read action,
+  test, timing word or number before it make it a read (`/posts/{id}`,
+  `closePrice`, `test-results`, `leave-requests`, `get-post-comments`,
+  "100% complete").
 * A singular noun-homograph resource name followed by an identifier
-  (`/refund/{id}`, `/run/{id}`, `/checkout/{id}`) is read when the operationId
-  or summary leads with a read action and names it (`getRefund`, "Retrieve a
-  refund"), and refused otherwise. Metadata never clears a vocabulary action in
+  (`/refund/{id}`, `/run/{id}`, `/checkout/{id}`) clears `read_only_risk()`
+  when the operationId or summary leads with a read action and names it
+  (`getRefund`, "Retrieve a refund"), and is READ under
+  `classify_read_operation()` when the operationId carries consistent read
+  evidence (refused otherwise). Metadata never clears a vocabulary action in
   any other position (`/payments/{id}/refund`), a synthesized operationId
   (`get_/refund/{id}`) is no evidence, and nothing is cleared for a declared
   read-only POST.
@@ -454,8 +466,9 @@ A refusal is reported, never sent:
   is refused (SKIPPED with `reason_category: safety_policy`); its camelCase
   spelling is read.
 * Conservative readings refuse some read endpoints. An action homograph in a
-  path's last segment or the one before it, without an operationId or summary
-  that leads with a read and names the word: `GET /gists/{id}/star`,
+  path's last segment or the one before it, without consistent read evidence in
+  the operationId (and an agreeing summary, when present) that names the word
+  or pairs it with an object it reads: `GET /gists/{id}/star`,
   `GET /dns/resolve`, `GET /candidates/{id}/resume`, `GET /geocode/reverse`,
   `GET /employees/{id}/leave`, `GET /quotes/{id}/close`, Slack `auth.test`,
   `/api/test`, `/post/{id}`; a transport built without the specification
@@ -469,9 +482,10 @@ A refusal is reported, never sent:
   an imperative); a clearing verb with any following noun (`/purge-schedule`,
   `/drop-zones`); `/reports/report-withdraw` and a value such as `fun-run`
   (an action after a noun); and a path character that NFKC expands into a
-  separator look-alike (`½`). These are SKIPPED, never sent; add an operationId or
-  summary that names the read, or use `parameter_values` to select another
-  value.
+  separator look-alike (`½`). These are SKIPPED, never sent; authorize a
+  confirmed read in `read_authorizations`, add consistent read evidence to the
+  operationId (with an agreeing summary), or use `parameter_values` to select
+  another value.
 * Values in data positions are data, as query values are; a handler that
   dispatches on a parameter value is outside what a request check can see.
 * `HttpTransport` cannot see the operator's `read_only` declarations itself.
