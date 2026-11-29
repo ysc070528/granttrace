@@ -495,7 +495,7 @@ class APISentinelAuditor(RequestBuilderMixin, ResultRecorderMixin):
                 # refuses every concrete request that may route to it.
                 risk = None if decision["allowed"] else decision["risk"]
                 routes.append((re.compile(pattern), tuple(risk.items()) if risk else None, method, key))
-                cleared = None if read_only_risk(endpoint) else read_clearance(endpoint)
+                cleared = read_clearance(endpoint) if decision["risk_class"] == "READ" else None
                 if cleared is not None:
                     clearances.append(cleared)
                 if decision["operator_clearance"]:

@@ -264,7 +264,7 @@ class LoopbackScanTests(unittest.TestCase):
     READ = {"/api/deployments/{id}/scale": ("readDeploymentScale", "read scale of the specified Deployment"),
             "/api/gists/{id}/star": ("gists/check-is-starred", "Check if a gist is starred"),
             "/api/refund/{id}": ("getRefund", "Retrieve a refund"),
-            "/api/candidates/{id}/resume": ("getCandidateResume", "Download a candidate's resume")}
+            "/api/candidates/{id}/resume": ("getCandidateResume", "Retrieve a candidate's resume")}
 
     def setUp(self) -> None:
         self.recorder = _Recorder()

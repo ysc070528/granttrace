@@ -1445,6 +1445,25 @@ def _signal_of(endpoint: Dict[str, Any], post: bool, evidence: Any) -> str:
     return _mutation_signal(endpoint, patterns, post=post, evidence=evidence)[0]
 
 
+def _homograph_read_evidence(endpoint: Dict[str, Any]) -> bool:
+    """Whether operationId pairs an action homograph with an object it reads (resolveHostname), consistently."""
+    method_part = operation_method_part(endpoint.get("operation_id"))
+    id_words = _words(method_part).split()
+    reading, word = _homograph_reading(id_words)
+    if reading != "read" or id_words[0] != word:
+        return False
+    if _signal_of(endpoint, False, lambda _ep, candidate, homograph: homograph and candidate == word):
+        return False
+    summary = endpoint.get("summary")
+    if isinstance(summary, str) and summary.strip():
+        visible = _visible(summary).strip()
+        if visible[:1].isascii() and visible[:1].isalpha():
+            first_clause = _words(re.split(r"[.!?;\n]+", visible, maxsplit=1)[0]).split()
+            return bool(_LEADING_CONSISTENT_READ.search(_words(visible))
+                        or (_homograph_clause(first_clause) == ("read", word) and first_clause[0] == word))
+    return True
+
+
 def classify_read_operation(endpoint: Dict[str, Any]) -> Dict[str, Any]:
     """WRITE, READ or UNKNOWN for a documented GET, HEAD or POST operation.
 
@@ -1493,9 +1512,13 @@ def classify_read_operation(endpoint: Dict[str, Any]) -> Dict[str, Any]:
         return {"risk_class": "WRITE", "risk": dict(risk), "hard": not clearable, "operator_clearable": clearable,
                 "clearance": clearance, "authorization_source": None, "evidence": "write_signal"}
     if not post and _signal_of(endpoint, False, _NEVER):
-        # Only specification metadata cleared an action homograph here: a read on untrusted evidence.
-        return {"risk_class": "READ", "risk": None, "hard": False, "operator_clearable": False, "clearance": None,
-                "authorization_source": SOURCE_METADATA_CLEARANCE, "evidence": "metadata_clearance"}
+        if has_evidence or _homograph_read_evidence(endpoint):
+            # Specification metadata cleared an action homograph with consistent read evidence:
+            # still untrusted semantic evidence, recorded as specification_metadata_clearance.
+            return {"risk_class": "READ", "risk": None, "hard": False, "operator_clearable": False, "clearance": None,
+                    "authorization_source": SOURCE_METADATA_CLEARANCE, "evidence": "metadata_clearance"}
+        unknown["clearance"] = str(endpoint.get("path", ""))
+        return unknown
     if has_evidence:
         return {"risk_class": "READ", "risk": None, "hard": False, "operator_clearable": False, "clearance": None,
                 "authorization_source": SOURCE_READ_EVIDENCE, "evidence": reason}
@@ -1522,9 +1545,11 @@ def read_decision(endpoint: Dict[str, Any], *, authorized: bool = False, blanket
     post = str(endpoint.get("method", "")).upper() == "POST"
     if decision["risk_class"] == "UNKNOWN":
         if authorized:
-            decision.update({"allowed": True, "authorization_source": SOURCE_OPERATOR, "risk": None})
+            decision.update({"allowed": True, "authorization_source": SOURCE_OPERATOR, "risk": None,
+                             "operator_clearance": decision["clearance"]})
         elif blanket and not post:
-            decision.update({"allowed": True, "authorization_source": SOURCE_BLANKET, "risk": None})
+            decision.update({"allowed": True, "authorization_source": SOURCE_BLANKET, "risk": None,
+                             "operator_clearance": decision["clearance"]})
         return decision
     if authorized and decision["operator_clearable"]:
         decision.update({"allowed": True, "authorization_source": SOURCE_OPERATOR, "risk": None,
