@@ -18,7 +18,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import Any, Dict, FrozenSet, Iterable, Iterator, List, Mapping, Optional, Pattern, Set, Tuple, Union
 
@@ -103,8 +103,8 @@ class _ReadSafetyCache:
     # name (core.scan_safety.read_clearance); concrete paths keep those literals only.
     clearances: Tuple[str, ...] = ()
     # The read policy decision of every documented GET, HEAD and POST operation, by operation key.
-    decisions: Mapping[str, Mapping[str, Any]] = MappingProxyType({})
-    policy: _ReadPolicy = _ReadPolicy()
+    decisions: Mapping[str, Mapping[str, Any]] = field(default_factory=lambda: MappingProxyType({}))
+    policy: _ReadPolicy = field(default_factory=_ReadPolicy)
 
 
 @dataclass(frozen=True)
