@@ -50,6 +50,9 @@ from core.scan_safety import (
     concrete_path_risk,
     concrete_request_risk,
     invalid_method_risk,
+    SOURCE_BLANKET,
+    SOURCE_METADATA_CLEARANCE,
+    SOURCE_OPERATOR,
     read_authorization_key,
     read_decision,
     read_only_body_risk,
@@ -232,6 +235,8 @@ class APISentinelAuditor(RequestBuilderMixin, ResultRecorderMixin):
         self._writes_halted_reason: Optional[str] = None
 
         self._result_lock = threading.Lock()
+        # Requests the transport sent, by documented read operation (RC-3: unverified sends are itemized).
+        self._operation_sends: Dict[str, int] = {}
         self._write_lock = threading.RLock()
         self._request_accounting = threading.local()
         self._resource_locks: Dict[str, threading.Lock] = {}
@@ -548,6 +553,59 @@ class APISentinelAuditor(RequestBuilderMixin, ResultRecorderMixin):
             return documented
         return read_decision(dict(ep), authorized=key in snapshot.policy.keys, blanket=snapshot.policy.blanket)
 
+    _UNVERIFIED_SOURCES = (SOURCE_OPERATOR, SOURCE_BLANKET, SOURCE_METADATA_CLEARANCE)
+
+    def read_authorization_record(self) -> Dict[str, Any]:
+        """The read policy decision of every documented read operation, for the plan and the report (RC-3).
+
+        Each GET/HEAD operation, and each POST declared read_only: true, is listed with its
+        ``risk_class`` (WRITE, READ, UNKNOWN), whether the policy allows it and, when it does, its
+        ``authorization_source``: policy:read_evidence, specification_metadata_clearance,
+        operator_authorization or operator_blanket. ``unverified_authorized`` itemizes every
+        operation allowed without the policy's own read evidence (an operator authorization, the
+        blanket authorization or a specification metadata clearance) with the number of requests the
+        transport attempted for it. Operation keys and fixed codes only; no metadata text is echoed.
+        """
+        snapshot = self._read_safety_snapshot()
+        with self._result_lock:
+            sends = dict(self._operation_sends)
+        operations: List[Dict[str, Any]] = []
+        raw_keys: List[str] = []
+        for key in sorted(snapshot.decisions):
+            decision = snapshot.decisions[key]
+            method, _, path = key.partition(" ")
+            if method == "POST" and not self._is_read_only_post({"method": "POST", "path": path}):
+                continue
+            item: Dict[str, Any] = {"endpoint": sanitize_operation_key(key, self._configured_secrets),
+                                    "risk_class": decision["risk_class"],
+                                    "allowed": bool(decision["allowed"]), "evidence": decision["evidence"]}
+            if decision["allowed"]:
+                item["authorization_source"] = decision["authorization_source"]
+            else:
+                item["safety_signal"] = (decision.get("risk") or {}).get("safety_signal", "unspecified")
+            if decision["authorization_ineffective"]:
+                item["authorization_ineffective"] = True
+            operations.append(item)
+            raw_keys.append(key)
+        unverified = [{"endpoint": item["endpoint"], "authorization_source": item["authorization_source"],
+                       "requests_attempted": sends.get(raw, 0)}
+                      for item, raw in zip(operations, raw_keys)
+                      if item.get("authorization_source") in self._UNVERIFIED_SOURCES]
+        return {
+            "policy": ("READ needs consistent read evidence; UNKNOWN is refused unless the operator authorizes it; "
+                       "no authorization releases a path, query, body or method signal"),
+            "specification_metadata_trust": ("untrusted semantic evidence, not a verified proof that an operation "
+                                             "has no side effects"),
+            "blanket_authorization": bool(snapshot.policy.blanket),
+            "operator_authorizations": sorted(sanitize_operation_key(key, self._configured_secrets)
+                                              for key in snapshot.policy.keys),
+            "unmatched_operator_authorizations": sorted(sanitize_operation_key(key, self._configured_secrets)
+                                                        for key in snapshot.policy.keys
+                                                        if key not in snapshot.decisions),
+            "operations": operations,
+            "unverified_authorized": unverified,
+        }
+
     def _operation_read_risk(self, ep: Mapping[str, Any]) -> Optional[Dict[str, str]]:
         """The refusal of one read operation under the read policy, or None when it may be read."""
         decision = self._read_decision(ep)
@@ -614,6 +672,33 @@ class APISentinelAuditor(RequestBuilderMixin, ResultRecorderMixin):
         if canonical_http_method(method) not in READ_METHODS:
             return None
         return APISentinelAuditor._read_request_risk(self, method, url)
+
+    def _operation_key_for(self, method: str, url: str) -> Optional[str]:
+        """The documented operation a sent request routes to (for the per-operation send record), or None."""
+        path = APISentinelAuditor._target_path(self, url)
+        if path is None:
+            return None
+        if method in READ_METHODS:
+            for pattern, _, route_method, key in self._read_safety_snapshot().routes:
+                if route_method == method and pattern.fullmatch(path):
+                    return key
+            return None
+        if method == "POST":
+            for pattern, endpoint, _, _ in self._method_routes().posts:
+                if pattern.fullmatch(path):
+                    return f"POST {endpoint['path']}"
+        return None
+
+    def _note_operation_send(self, method: str, url: str) -> None:
+        """Count one request the transport sent for its documented read operation (RC-3 report)."""
+        try:
+            key = self._operation_key_for(method, url)
+        except Exception:
+            key = None
+        if key is None:
+            return
+        with self._result_lock:
+            self._operation_sends[key] = self._operation_sends.get(key, 0) + 1
 
     def __post_declaration_gate(self, url: str) -> Optional[Dict[str, str]]:
         """Refuse a POST unless every reading of its path is owned by declared, safe operations only.
@@ -836,6 +921,8 @@ class APISentinelAuditor(RequestBuilderMixin, ResultRecorderMixin):
                     # The transport refused what this check allowed: the same policy, a later layer.
                     self._note_policy_refusal(result.refusal)
                     return result
+                if method in READ_METHODS or method == "POST":
+                    self._note_operation_send(method, url)
                 wait = (self._transport.rate_limit_wait(method, result, attempt)
                         if attempt < self._transport.RATE_LIMIT_RETRIES else None)
                 if wait is None:
@@ -2330,14 +2417,31 @@ class APISentinelAuditor(RequestBuilderMixin, ResultRecorderMixin):
             except Exception as exc:
                 self._record_task_error(ep, "BOLA", exc)
 
+    def _plan_read_decision(self, entry: Dict[str, Any], ep: Mapping[str, Any], fields: List[Dict[str, Any]]) -> None:
+        """Add the read policy classification of ``ep`` to its plan entry (RC-3).
+
+        ``risk_class`` goes into the entry; ``authorization_source`` and ``authorization_ineffective``
+        go into ``fields`` (one dict per plan entry, by position) and are attached after the plan is
+        sanitized: they hold fixed codes only, and the sanitizer redacts every key named like
+        "authorization" as a credential.
+        """
+        decision = self._read_decision(ep)
+        entry["risk_class"] = decision["risk_class"]
+        if decision["allowed"]:
+            fields[-1]["authorization_source"] = decision["authorization_source"]
+        if decision["authorization_ineffective"]:
+            fields[-1]["authorization_ineffective"] = True
+
     def build_plan(self) -> Dict[str, Any]:
         """Inspect local specification/configuration only; this never makes requests."""
         self._ensure_parser_auth()
         entries = []
+        authorization_fields: List[Dict[str, Any]] = []
         for ep in self.parser.get_endpoints():
             key = self._operation_key(ep)
             readback = self.readback_config.get(key, {})
             entry = {"endpoint": key, "check": "UNSUPPORTED", "writes_enabled": False}
+            authorization_fields.append({})
             if ep.get("unresolved_schema_error"):
                 sanitized_err = sanitize_error_message(ep["unresolved_schema_error"])
                 entry["check"] = "INCONCLUSIVE"
@@ -2366,6 +2470,7 @@ class APISentinelAuditor(RequestBuilderMixin, ResultRecorderMixin):
                     risk = read_only_body_risk(post_bodies[0]) or read_only_body_risk(post_bodies[1])
                 selector = self._has_object_selector(ep) or (
                     post_bodies is not None and self._body_selects_object(post_bodies[0]))
+                self._plan_read_decision(entry, ep, authorization_fields)
                 if risk:
                     entry.update({"safety_blocked": True, "reason_category": "safety_policy",
                                   "reason": risk["safety_reason"], "safety_signal": risk["safety_signal"]})
@@ -2420,6 +2525,7 @@ class APISentinelAuditor(RequestBuilderMixin, ResultRecorderMixin):
                               "reason": f"No detector is implemented for {ep['method']}"})
                 if ep["method"] == "HEAD":
                     # No HEAD request is sent; the plan still shows what the read-only policy decides.
+                    self._plan_read_decision(entry, ep, authorization_fields)
                     risk = self._operation_read_risk(ep)
                     if not risk:
                         try:
@@ -2448,10 +2554,14 @@ class APISentinelAuditor(RequestBuilderMixin, ResultRecorderMixin):
             # Only when there is one, so that the plan of an ordinary target keeps its exact shape.
             plan["target_warnings"] = warnings
         sanitized = sanitize_evidence(plan, self.include_sensitive_evidence, self._secret_values)
-        # The target path authorization holds fixed codes and positions only; it is added after the plan
-        # is sanitized, whose key-name rule reads "authorization" as a credential (RC-2).
+        # The authorization records hold sanitized operation keys and fixed codes only; they are added
+        # after the plan is sanitized, whose key-name rule reads "authorization" as a credential (RC-2, RC-3).
+        for entry, fields in zip(sanitized.get("operations", []), authorization_fields):
+            if isinstance(entry, dict) and fields:
+                entry.update(fields)
         if self.target_path_authorization:
             sanitized["target_path_authorization"] = dict(self.target_path_authorization)
+        sanitized["read_authorization"] = self.read_authorization_record()
         return sanitized
 
     def run(self) -> None:

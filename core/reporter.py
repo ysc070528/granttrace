@@ -318,6 +318,7 @@ class SecurityReportGenerator:
         reproduction_templates: Optional[Mapping[int, CurlTemplate]] = None,
         secret_values: Iterable[str] = (),
         rbac_matrix: Optional[Dict[str, Any]] = None,
+        read_authorization: Optional[Mapping[str, Any]] = None,
     ) -> None:
         with PROPERTY_EVIDENCE_LOCK:
             stats = dict(stats)
@@ -346,7 +347,7 @@ class SecurityReportGenerator:
         warning_html = cls._scope_warnings_html(stats)
         results_html = cls._results_html(results)
         findings_html = cls._findings_html(findings, reproduction_templates)
-        rbac_html = cls._rbac_matrix_html(rbac_matrix)
+        rbac_html = cls._rbac_matrix_html(rbac_matrix) + cls._read_authorization_html(read_authorization)
         document = cls._render_document(
             target_url=target_url, generated_at=generated_at, results=results, findings=findings,
             cards_html=cards_html, accounting_html=accounting_html, warning_html=warning_html,
@@ -541,6 +542,25 @@ class SecurityReportGenerator:
         "VIOLATION": "#dc2626", "ALLOWED": "#16a34a", "DENIED": "#475569", "UNPROVEN": "#d97706",
         "EMPTY": "#64748b", "UNREADABLE": "#64748b", "ERROR": "#991b1b",
     }
+
+    @classmethod
+    def _read_authorization_html(cls, record: Optional[Mapping[str, Any]]) -> str:
+        """The read operations sent without the policy's own read evidence (RC-3); empty when there are none."""
+        items = list((record or {}).get("unverified_authorized") or [])
+        if not items:
+            return ""
+        rows = "".join(
+            f"<tr><td><code>{cls._escape(item.get('endpoint', ''))}</code></td>"
+            f"<td>{cls._escape(item.get('authorization_source', ''))}</td>"
+            f"<td>{cls._escape(item.get('requests_attempted', 0))}</td></tr>" for item in items)
+        return f"""
+  <h2 id="read-authorization">未经读证据确认而获授权的读操作</h2>
+  <p class="meta">下列读操作没有策略自身的一致读证据，经操作者授权（operator_authorization / operator_blanket）或规范元数据
+  （specification_metadata_clearance，不可信的语义证据，不是无副作用的证明）放行。请确认它们确实只读。</p>
+  <div style="overflow:auto" role="region" aria-label="获授权的读操作" tabindex="0"><table>
+    <thead><tr><th>操作</th><th>authorization_source</th><th>已尝试请求</th></tr></thead>
+    <tbody>{rows}</tbody>
+  </table></div>"""
 
     @classmethod
     def _rbac_matrix_html(cls, rbac_matrix: Optional[Dict[str, Any]]) -> str:

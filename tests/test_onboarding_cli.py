@@ -510,7 +510,8 @@ class OnboardingCLITests(unittest.TestCase):
         self.assertEqual(code, 0, stderr)
         actual = self.parse_plan(stdout)
         self.assertEqual(actual, expected)
-        self.assertEqual(set(actual), {"mode", "requests_sent", "note", "target", "operations"})
+        # Round four (RC-3) adds the read_authorization record to every plan.
+        self.assertEqual(set(actual), {"mode", "requests_sent", "note", "target", "operations", "read_authorization"})
         self.assertEqual(actual["requests_sent"], 0)
         self.assertEqual(actual["mode"], "DRY_RUN")
 

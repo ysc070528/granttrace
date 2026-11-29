@@ -546,6 +546,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         auditor.parser.get_endpoints()
         _validate_report_paths(args, auditor.parser.source_files)
         _print_target_warnings(args.target, args.allow_action_target_path)
+        _print_read_authorizations(auditor)
         if args.dry_run:
             return _print_dry_run(args, auditor, spec_path, config)
         print("Scan target: " + sanitize_log_text(_display_target(args, auditor)))
@@ -718,6 +719,20 @@ def _print_target_warnings(target: str, allow_action_target_path: Union[bool, st
               file=sys.stderr)
 
 
+def _print_read_authorizations(auditor: APISentinelAuditor) -> None:
+    """Itemize every read operation allowed without the policy's own read evidence (RC-3); never silent."""
+    record = auditor.read_authorization_record()
+    for item in record["unverified_authorized"]:
+        print(f"[WARN] Read authorized without read evidence: {item['endpoint']} "
+              f"(authorization_source={item['authorization_source']})", file=sys.stderr)
+    for key in record["unmatched_operator_authorizations"]:
+        print(f"[WARN] read_authorizations entry matches no documented read operation: {key}", file=sys.stderr)
+    refused = sum(1 for item in record["operations"] if item["risk_class"] == "UNKNOWN" and not item["allowed"])
+    if refused:
+        print(f"[INFO] {refused} read operation(s) have no consistent read evidence (UNKNOWN) and are refused; "
+              "see read_authorization in --dry-run", file=sys.stderr)
+
+
 def _print_dry_run(args: argparse.Namespace, auditor: APISentinelAuditor, spec_path: str,
                    config: Dict[str, Any]) -> int:
     """Print and optionally export the offline plan; no target request is sent."""
@@ -771,6 +786,7 @@ def _export_reports(args: argparse.Namespace, auditor: APISentinelAuditor, spec_
     )
     report_target = _display_target(args, auditor)
     report_rbac = auditor.rbac_matrix_record()
+    report_read_authorization = auditor.read_authorization_record()
     SecurityReportGenerator.generate(
         stats=report_stats,
         findings=report_findings,
@@ -780,6 +796,7 @@ def _export_reports(args: argparse.Namespace, auditor: APISentinelAuditor, spec_
         reproduction_templates=reproduction_templates,
         secret_values=auditor.secret_values(),
         rbac_matrix=report_rbac,
+        read_authorization=report_read_authorization,
     )
     print(f"[OK] HTML report: {args.output}")
 
@@ -798,6 +815,8 @@ def _export_reports(args: argparse.Namespace, auditor: APISentinelAuditor, spec_
             }
             if report_rbac:
                 json_payload["rbac_matrix"] = report_rbac
+            # RC-3: how every read operation was authorized, and every unverified one that was sent.
+            json_payload["read_authorization"] = report_read_authorization
             if auditor.target_path_authorization:
                 json_payload["target_path_authorization"] = dict(auditor.target_path_authorization)
             if comparison_key is not None:
