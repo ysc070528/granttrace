@@ -144,6 +144,7 @@ class AdversarialAPI:
                 allow_write_tests=writes, write_allowlist=list(mappings) if listed else [],
                 readback_config=mappings,
                 bola_config={"GET /items/{id}": {"expected_visitor_access": "allow"}} if mode == "shared" else {},
+                authorize_unverified_reads=True,  # the fixture's GETs carry no read evidence (round four)
             )
         if authority:
             # Observe the fixture's actual backing state, never its GET claims.

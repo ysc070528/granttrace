@@ -14,6 +14,7 @@ from typing import AbstractSet, Any, Dict, List, Optional, Tuple
 
 from core.config_validator import ConfigValidator
 from core.parser import OpenAPIParser
+from core.scan_safety import read_decision
 
 
 DRAFT_KEY = "_granttrace_draft"
@@ -257,6 +258,37 @@ def _security_notes(raw_spec: Dict[str, Any]) -> List[Dict[str, Any]]:
     return notes
 
 
+def _read_authorization_review(endpoints: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """The GET/HEAD operations the read policy refuses by default, with the reason (RC-1, --init-config).
+
+    ``pending`` lists each UNKNOWN operation and each one refused only by its specification metadata:
+    an operator may authorize them in read_authorizations after confirming they only read.
+    ``not_releasable`` lists the operations a hard write signal refuses; no authorization releases
+    them. Operation keys and fixed reason codes only; no metadata text is copied.
+    """
+    pending: List[Dict[str, Any]] = []
+    hard: List[Dict[str, Any]] = []
+    for endpoint in endpoints:
+        if endpoint.get("method") not in ("GET", "HEAD") or endpoint.get("unresolved_schema_error"):
+            continue
+        decision = read_decision(endpoint)
+        if decision["allowed"]:
+            continue
+        operation = endpoint["method"] + " " + endpoint["path"]
+        signal = (decision.get("risk") or {}).get("safety_signal", "unspecified")
+        item = {"operation": operation, "risk_class": decision["risk_class"],
+                "reason": decision["evidence"] if decision["risk_class"] == "UNKNOWN" else "safety_signal=" + signal}
+        (pending if decision["operator_clearable"] else hard).append(item)
+    return {
+        "status": "needs_user_input" if pending else "none",
+        "instruction": ("These operations are refused by default. Add an operation key to read_authorizations only "
+                        "after confirming that it has no side effects; each authorization is listed in the plan "
+                        "and the report. Specification metadata is not proof of a read."),
+        "pending": pending,
+        "not_releasable": hard,
+    }
+
+
 def build_config_scaffold(spec_path: str) -> Tuple[Dict[str, Any], Dict[str, Any]]:
     """Return a blocked config and a separate human review checklist.
 
@@ -277,6 +309,7 @@ def build_config_scaffold(spec_path: str) -> Tuple[Dict[str, Any], Dict[str, Any
         },
         "parameter_values": {},
         "write_allowlist": [],
+        "read_authorizations": [],
         "readbacks": {},
         "bola": {},
     }
@@ -317,6 +350,10 @@ def build_config_scaffold(spec_path: str) -> Tuple[Dict[str, Any], Dict[str, Any
             "reviewed PATCH/PUT allowlist and the separate --allow-write-tests flag; even then the CLI stops "
             "PATCH and PUT checks against an external target before any write, because it cannot verify "
             "the target's authoritative state.",
+            "Review read_authorization_review: a GET/HEAD operation without consistent read evidence (UNKNOWN), "
+            "or refused only because of its specification metadata, is not scanned. After confirming that it "
+            "only reads, list its operation key in read_authorizations; a path, query, body or method write "
+            "signal is never released.",
             "After completing this review, replace all __GRANTTRACE_INPUT__: placeholders and remove "
             "_granttrace_draft. Run --validate-config --config <config> --spec <spec>, then --dry-run with "
             "the same files and review the plan before any scan. Validation does not prove business policy.",
@@ -357,6 +394,7 @@ def build_config_scaffold(spec_path: str) -> Tuple[Dict[str, Any], Dict[str, Any
         )
     get_paths = sorted({endpoint["path"] for endpoint in endpoints if endpoint["method"] == "GET"})
     checklist["available_get_paths"] = get_paths
+    checklist["read_authorization_review"] = _read_authorization_review(endpoints)
     for endpoint in endpoints:
         operation = endpoint["method"] + " " + endpoint["path"]
         supported = endpoint["method"] in {"GET", *WRITE_METHODS}

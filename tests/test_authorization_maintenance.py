@@ -148,10 +148,12 @@ class ExistingCoverageSelectionTests(unittest.TestCase):
 
 class OfflinePlanExplanationTests(unittest.TestCase):
     def test_existing_preflight_reasons_match_execution_without_network(self):
+        # The two reads carry operationIds, the read evidence the round-four read policy requires; without
+        # it both would stop at safety_policy before their own not_applicable / invalid_input reasons.
         spec = {"openapi": "3.0.3", "paths": {
-            "/records": {"get": {"responses": {}}},
+            "/records": {"get": {"operationId": "listRecords", "responses": {}}},
             "/records/{id}/delete": {"get": {"responses": {}}},
-            "/records/{id}": {"get": {"responses": {}, "parameters": [
+            "/records/{id}": {"get": {"operationId": "getRecord", "responses": {}, "parameters": [
                 {"name": "X-Business-Context", "in": "header", "required": True, "schema": {"type": "string"}}
             ]}},
             "/unsupported": {"post": {"responses": {}}},

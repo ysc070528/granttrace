@@ -131,6 +131,13 @@ def build_argument_parser() -> argparse.ArgumentParser:
               "is authorized. Operation paths and every other request check still apply"),
     )
     parser.add_argument(
+        "--authorize-unverified-reads",
+        action="store_true",
+        help=("Explicitly authorize every documented GET/HEAD operation without consistent read evidence (UNKNOWN). "
+              "Each one is listed in the plan and the report as operator_blanket. Prefer read_authorizations in "
+              "the configuration for named operations; declared read-only POSTs need read_authorizations"),
+    )
+    parser.add_argument(
         "--write-endpoint",
         action="append",
         default=[],
@@ -531,6 +538,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             remote_ref_config=remote_ref_config,
             offline=bool(args.dry_run),
             allow_action_target_path=args.allow_action_target_path,
+            read_authorizations=config.get("read_authorizations"),
+            authorize_unverified_reads=bool(args.authorize_unverified_reads),
         )
         # Local $ref documents become inputs when endpoint schemas resolve.
         # Protect them before running the audit or writing an offline plan.

@@ -50,6 +50,8 @@ from core.scan_safety import (
     concrete_path_risk,
     concrete_request_risk,
     invalid_method_risk,
+    read_authorization_key,
+    read_decision,
     read_only_body_risk,
     read_only_risk,
     read_clearance,
@@ -66,15 +68,29 @@ from core.transport import HttpTransport, WriteAuthorization, read_body_risk, re
 
 _UNDECLARED_POST_REASON = ("Read-only POST policy blocked a POST that does not route to an operation declared "
                            "read_only: true whose metadata passes the read-only checks; no request was sent")
+_UNDOCUMENTED_READ_REASON = ("Read-only safety policy blocked a GET or HEAD request that does not route to a documented "
+                             "operation of that method; no request was sent")
 _UNAUTHORIZED_WRITE_REASON = ("Write policy blocked a state-changing request: it is sent only with write tests "
                               "enabled, to an allowlisted PATCH or PUT operation below the target, with "
                               "independent state authority; no request was sent")
 
 
 @dataclass(frozen=True)
+class _ReadPolicy:
+    """The operator's read authorizations, fixed when the auditor is built (RC-1).
+
+    ``keys`` are canonical ``METHOD /template`` operation keys from read_authorizations; ``blanket``
+    is --authorize-unverified-reads (UNKNOWN GET and HEAD operations only).
+    """
+    keys: FrozenSet[str] = frozenset()
+    blanket: bool = False
+
+
+@dataclass(frozen=True)
 class _ReadSafetyCache:
     parser: OpenAPIParser
-    routes: Tuple[Tuple[Pattern[str], Optional[Tuple[Tuple[str, str], ...]]], ...]
+    # (route, refusal of the documented GET/HEAD operation or None, method, operation key)
+    routes: Tuple[Tuple[Pattern[str], Optional[Tuple[Tuple[str, str], ...]], str, str], ...]
     readbacks: Mapping[Tuple[str, str], Mapping[str, Any]]
     # Metadata of the documented POST, PATCH and PUT operations. Their routes are compiled only
     # when a POST or a write is first checked (APISentinelAuditor._method_routes), so a GET-only
@@ -83,6 +99,9 @@ class _ReadSafetyCache:
     # Documented GET/HEAD templates whose metadata cleared an action homograph or a singular resource
     # name (core.scan_safety.read_clearance); concrete paths keep those literals only.
     clearances: Tuple[str, ...] = ()
+    # The read policy decision of every documented GET, HEAD and POST operation, by operation key.
+    decisions: Mapping[str, Mapping[str, Any]] = MappingProxyType({})
+    policy: _ReadPolicy = _ReadPolicy()
 
 
 @dataclass(frozen=True)
@@ -123,6 +142,8 @@ class APISentinelAuditor(RequestBuilderMixin, ResultRecorderMixin):
         remote_ref_config: Optional[RemoteRefConfig] = None,
         offline: bool = False,
         allow_action_target_path: Union[bool, str] = False,
+        read_authorizations: Optional[Iterable[str]] = None,
+        authorize_unverified_reads: bool = False,
     ) -> None:
         self._validate_target(target_base_url, allow_http)
         # RC-2: every request of a scan is sent below the target, and its own path is not read as data
@@ -152,7 +173,8 @@ class APISentinelAuditor(RequestBuilderMixin, ResultRecorderMixin):
         self.target_base_url = target_base_url.rstrip("/")
         self.max_workers = max(1, int(max_workers))
         self._read_safety_cache_lock = threading.Lock()
-        self._read_safety_cache = self._build_read_safety_cache(self.parser)
+        self._read_policy = self._read_policy_from(read_authorizations, authorize_unverified_reads)
+        self._read_safety_cache = self._build_read_safety_cache(self.parser, self._read_policy)
         self._transport = HttpTransport(
             request_delay=max(0.0, float(request_delay)),
             request_timeout=max(0.1, float(request_timeout)),
@@ -169,6 +191,8 @@ class APISentinelAuditor(RequestBuilderMixin, ResultRecorderMixin):
             read_clearances=self._read_safety_cache.clearances,
             # The POST declaration, checked by a method a subclass cannot override (R-5).
             post_guard=self.__post_transport_gate,
+            # The read policy decision (RC-1), checked by a method a subclass cannot override.
+            read_guard=self.__read_transport_gate,
         )
         self.insecure_ssl = bool(insecure_ssl)
         self.allow_write_tests = bool(allow_write_tests)
@@ -423,11 +447,31 @@ class APISentinelAuditor(RequestBuilderMixin, ResultRecorderMixin):
             self._auth_parser = parser
 
     @staticmethod
-    def _build_read_safety_cache(parser: OpenAPIParser) -> _ReadSafetyCache:
+    def _read_policy_from(read_authorizations: Optional[Iterable[str]], blanket: bool) -> _ReadPolicy:
+        """The operator's read authorizations as canonical operation keys; a malformed entry is an error."""
+        if read_authorizations is None:
+            entries: List[Any] = []
+        elif not isinstance(read_authorizations, (list, tuple, set, frozenset)):
+            raise ValueError("read_authorizations must be a list of 'GET /path', 'HEAD /path' or 'POST /path' strings")
+        else:
+            entries = list(read_authorizations)
+        keys = []
+        for entry in entries:
+            key = read_authorization_key(entry)
+            if key is None:
+                raise ValueError("read_authorizations must be a list of 'GET /path', 'HEAD /path' or "
+                                 "'POST /path' strings")
+            keys.append(key)
+        return _ReadPolicy(frozenset(keys), bool(blanket))
+
+    @staticmethod
+    def _build_read_safety_cache(parser: OpenAPIParser, policy: Optional[_ReadPolicy] = None) -> _ReadSafetyCache:
+        policy = policy or _ReadPolicy()
         routes = []
         others: List[Mapping[str, Any]] = []
         readbacks: Dict[Tuple[str, str], Mapping[str, Any]] = {}
         clearances: List[str] = []
+        decisions: Dict[str, Mapping[str, Any]] = {}
         for endpoint in parser.get_endpoints():
             method, path = endpoint["method"], endpoint["path"]
             shape = re.sub(r"\{[^}]+\}", "{}", path)
@@ -435,18 +479,26 @@ class APISentinelAuditor(RequestBuilderMixin, ResultRecorderMixin):
                 "method", "path", "operation_id", "summary", "description", "spec_version", "parameters"
             )}
             readbacks.setdefault((method, shape), MappingProxyType(metadata))
+            key = f"{method} {path}"
+            if method in {"GET", "HEAD", "POST"}:
+                decision = read_decision(endpoint, authorized=key in policy.keys, blanket=policy.blanket)
+                decisions.setdefault(key, MappingProxyType(decision))
             if method in {"GET", "HEAD"}:
                 pattern = re.escape(path)
                 pattern = re.sub(r"\\\{[^}]+\\\}", r"[^/]+", pattern)
-                risk = read_only_risk(endpoint)
-                routes.append((re.compile(pattern), tuple(risk.items()) if risk else None))
-                cleared = None if risk else read_clearance(endpoint)
+                # A documented read whose decision refuses (WRITE not released, UNKNOWN not authorized)
+                # refuses every concrete request that may route to it.
+                risk = None if decision["allowed"] else decision["risk"]
+                routes.append((re.compile(pattern), tuple(risk.items()) if risk else None, method, key))
+                cleared = None if read_only_risk(endpoint) else read_clearance(endpoint)
                 if cleared is not None:
                     clearances.append(cleared)
-            elif method == "POST" or method in APISentinelAuditor.WRITE_METHODS:
+                if decision["operator_clearance"]:
+                    clearances.append(decision["operator_clearance"])
+            if method == "POST" or method in APISentinelAuditor.WRITE_METHODS:
                 others.append(MappingProxyType(metadata))
         return _ReadSafetyCache(parser, tuple(routes), MappingProxyType(readbacks), tuple(others),
-                                tuple(dict.fromkeys(clearances)))
+                                tuple(dict.fromkeys(clearances)), MappingProxyType(decisions), policy)
 
     def _method_routes(self) -> _MethodRoutes:
         """The POST and write routes of the current parser snapshot, compiled once on first use."""
@@ -462,7 +514,8 @@ class APISentinelAuditor(RequestBuilderMixin, ResultRecorderMixin):
                 for endpoint in snapshot.others:
                     pattern = re.compile(re.sub(r"\\\{[^}]+\\\}", r"[^/]+", re.escape(endpoint["path"])))
                     if endpoint["method"] == "POST":
-                        posts.append((pattern, endpoint, read_only_risk(dict(endpoint)) is None,
+                        decision = snapshot.decisions.get(f"POST {endpoint['path']}")
+                        posts.append((pattern, endpoint, bool(decision and decision["allowed"]),
                                       len(re.findall(r"\{[^}]+\}", endpoint["path"]))))
                     else:
                         writes.append((pattern, f"{endpoint['method']} {endpoint['path']}"))
@@ -479,12 +532,26 @@ class APISentinelAuditor(RequestBuilderMixin, ResultRecorderMixin):
             return cache
         with self._read_safety_cache_lock:
             if self._read_safety_cache.parser is not self.parser:
-                replacement = self._build_read_safety_cache(self.parser)
+                replacement = self._build_read_safety_cache(self.parser, self._read_policy)
                 self._read_safety_cache = replacement
             return self._read_safety_cache
 
     def _relative_request_path(self, url: str) -> str:
         return relative_request_path(url, self.target_base_url)
+
+    def _read_decision(self, ep: Mapping[str, Any]) -> Mapping[str, Any]:
+        """The read policy decision for one operation (RC-1): the documented one, or computed for ``ep``."""
+        snapshot = self._read_safety_snapshot()
+        key = f"{str(ep.get('method', '')).upper()} {ep.get('path', '')}"
+        documented = snapshot.decisions.get(key)
+        if documented is not None:
+            return documented
+        return read_decision(dict(ep), authorized=key in snapshot.policy.keys, blanket=snapshot.policy.blanket)
+
+    def _operation_read_risk(self, ep: Mapping[str, Any]) -> Optional[Dict[str, str]]:
+        """The refusal of one read operation under the read policy, or None when it may be read."""
+        decision = self._read_decision(ep)
+        return None if decision["allowed"] else dict(decision["risk"])
 
     def _request_risk(self, method: str, url: str) -> Optional[Dict[str, str]]:
         """The concrete-request check for every method, the one the CLI's scan relies on.
@@ -532,6 +599,21 @@ class APISentinelAuditor(RequestBuilderMixin, ResultRecorderMixin):
 
     def __post_transport_gate(self, method: str, url: str) -> Optional[Dict[str, str]]:
         return self.__post_declaration_gate(url) if method == "POST" else None
+
+    def __read_transport_gate(self, method: str, url: str) -> Optional[Dict[str, str]]:
+        return self.__read_policy_gate(method, url)
+
+    def __read_policy_gate(self, method: str, url: str) -> Optional[Dict[str, str]]:
+        """The read policy decision of this class (RC-1), whatever a subclass overrides.
+
+        Called by _http_request and given to the transport as its read_guard: overriding
+        _request_risk, _transport_request_risk or _read_request_risk cannot open an UNKNOWN or
+        refused documented read. Like the POST gate, this covers the supported extension points and
+        is no defence against arbitrary code running in the same process.
+        """
+        if canonical_http_method(method) not in READ_METHODS:
+            return None
+        return APISentinelAuditor._read_request_risk(self, method, url)
 
     def __post_declaration_gate(self, url: str) -> Optional[Dict[str, str]]:
         """Refuse a POST unless every reading of its path is owned by declared, safe operations only.
@@ -646,10 +728,42 @@ class APISentinelAuditor(RequestBuilderMixin, ResultRecorderMixin):
                 parts = [part.split(";", 1)[0] for part in path.split("/")]
                 risk_paths.add("/" + "/".join(part for part in parts if part))
         snapshot = self._read_safety_snapshot()
-        for pattern, risk in snapshot.routes:
+        for pattern, risk, _, _ in snapshot.routes:
             if risk and any(pattern.fullmatch(path) for path in risk_paths):
                 return dict(risk)
+        # RC-1: a read is sent only to a documented operation whose decision allows it (READ evidence
+        # or an operator authorization): a GET to a documented GET, a HEAD to a documented GET or HEAD
+        # (HTTP defines HEAD as GET without the body). A URL that routes to no documented operation has
+        # no read evidence at all and is refused like an UNKNOWN operation.
+        owners = {"GET", "HEAD"} if method == "HEAD" else {method}
+        if not any(route_method in owners and pattern.fullmatch(path)
+                   for pattern, _, route_method, _ in snapshot.routes for path in request_paths):
+            readback = APISentinelAuditor._configured_readback_risk(self, method, request_paths)
+            if readback is not None:
+                return readback
         return concrete_path_risk(method, request_path, read_clearances=snapshot.clearances)
+
+    def _configured_readback_risk(self, method: str, request_paths: Set[str]) -> Optional[Dict[str, str]]:
+        """The decision for a GET that routes to no documented operation (RC-1 route ownership).
+
+        It is owned only by a GET readback template the operator configured (readbacks.<op>.path),
+        which the gated write flow reads; that readback still gets its own read policy decision (an
+        undocumented one has no read evidence: UNKNOWN). Any other undocumented read is refused.
+        """
+        refusal = {"safety_reason": _UNDOCUMENTED_READ_REASON, "safety_signal": "undocumented_read"}
+        if method != "GET":
+            return refusal
+        for mapping in self.readback_config.values():
+            if not isinstance(mapping, dict) or str(mapping.get("method", "GET")).upper() != "GET":
+                continue
+            template = mapping.get("path")
+            if not isinstance(template, str) or not template.startswith("/"):
+                continue
+            pattern = re.compile(re.sub(r"\\\{[^}]+\\\}", r"[^/]+", re.escape(template)))
+            if any(pattern.fullmatch(path) for path in request_paths):
+                decision = self._read_decision(self._readback_endpoint({}, mapping))
+                return None if decision["allowed"] else dict(decision["risk"])
+        return refusal
 
     def _http_request(
         self,
@@ -690,6 +804,11 @@ class APISentinelAuditor(RequestBuilderMixin, ResultRecorderMixin):
         risk = self._request_risk(method, url)
         if risk:
             return self._policy_refused(risk)
+        if method in READ_METHODS:
+            # The read policy decision is this class's own, whatever _request_risk returned (RC-1).
+            gated = self.__read_policy_gate(method, url)
+            if gated:
+                return self._policy_refused(gated)
         if method == "POST":
             # The declaration is this class's own decision, whatever _request_risk returned (R-5).
             declared = self.__post_declaration_gate(url)
@@ -859,7 +978,7 @@ class APISentinelAuditor(RequestBuilderMixin, ResultRecorderMixin):
                                 "Invalid property policy; run offline configuration validation; no request sent",
                                 {"requests_attempted": 0, "reason_category": "invalid_input"})
             return
-        risk = read_only_risk(ep)
+        risk = self._operation_read_risk(ep)
         if str(ep.get("method", "")).upper() != "GET" or risk:
             self._record_result(ep, "BOPLA", Verdict.SKIPPED,
                                 "Property checks require a safe GET; no request sent",
@@ -1331,7 +1450,7 @@ class APISentinelAuditor(RequestBuilderMixin, ResultRecorderMixin):
             owner_body, self_body = bodies
         # For POST this also requires a named read action and refuses the wider
         # POST mutation vocabulary; the read_only declaration alone is not enough.
-        risk = read_only_risk(ep)
+        risk = self._operation_read_risk(ep)
         if risk:
             self._record_result(ep, "BOLA", Verdict.SKIPPED, risk["safety_reason"],
                                 evidence={"reason_category": "safety_policy", "requests_attempted": 0,
@@ -1760,7 +1879,7 @@ class APISentinelAuditor(RequestBuilderMixin, ResultRecorderMixin):
         read_ep = self._readback_endpoint(ep, mapping)
         if read_ep["method"] != "GET":
             raise ParameterSerializationError("Readback must use GET; no method substitution or request was made")
-        risk = read_only_risk(read_ep)
+        risk = self._operation_read_risk(read_ep)
         if risk:
             raise ParameterSerializationError(risk["safety_reason"])
         url = self._build_url(read_ep, identity_name, mapping.get("parameter_values"))
@@ -1961,7 +2080,7 @@ class APISentinelAuditor(RequestBuilderMixin, ResultRecorderMixin):
             self._record_result(ep, "MASS_ASSIGNMENT", Verdict.INCONCLUSIVE,
                                 "An independent GET readback mapping is required; no write was sent")
             return None
-        risk = read_only_risk(self._readback_endpoint(ep, readback))
+        risk = self._operation_read_risk(self._readback_endpoint(ep, readback))
         if risk:
             self._record_result(ep, "MASS_ASSIGNMENT", Verdict.SKIPPED,
                                 "Unsafe readback: " + risk["safety_reason"],
@@ -2234,7 +2353,7 @@ class APISentinelAuditor(RequestBuilderMixin, ResultRecorderMixin):
                 if ep["method"] == "POST":
                     entry["method"] = "POST"
                     entry["request_body_configured"] = post_bodies is not None
-                risk = read_only_risk(ep)
+                risk = self._operation_read_risk(ep)
                 parameter_error = None
                 if not risk:
                     try:
@@ -2286,7 +2405,7 @@ class APISentinelAuditor(RequestBuilderMixin, ResultRecorderMixin):
                                   "reason": "Authoritative resource state cannot be verified; no write will be sent"})
                 if isinstance(readback, dict) and readback.get("path"):
                     read_ep = self._readback_endpoint(ep, readback)
-                    risk = read_only_risk(read_ep)
+                    risk = self._operation_read_risk(read_ep)
                     if not risk and read_ep["method"] == "GET":
                         try:
                             risk = self._read_request_risk("GET", self._build_url(read_ep, "visitor", readback.get("parameter_values")))
@@ -2301,7 +2420,7 @@ class APISentinelAuditor(RequestBuilderMixin, ResultRecorderMixin):
                               "reason": f"No detector is implemented for {ep['method']}"})
                 if ep["method"] == "HEAD":
                     # No HEAD request is sent; the plan still shows what the read-only policy decides.
-                    risk = read_only_risk(ep)
+                    risk = self._operation_read_risk(ep)
                     if not risk:
                         try:
                             risk = (self._request_risk("HEAD", self._build_url(ep, "owner"))

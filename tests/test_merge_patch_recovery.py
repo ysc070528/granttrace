@@ -96,7 +96,7 @@ class MergePatchRecoveryTests(unittest.TestCase):
                     auditor = APISentinelAuditor(
                         str(spec_path), f"http://127.0.0.1:{server.server_port}", request_delay=0,
                         identities_config=identities, allow_write_tests=True,
-                        write_allowlist=config["write_allowlist"], readback_config=config["readbacks"],
+                        write_allowlist=config["write_allowlist"], readback_config=config["readbacks"], authorize_unverified_reads=True,
                     )
                 auditor._authoritative_patch_state = lambda *args: copy.deepcopy(state)
                 endpoints = auditor.parser.get_endpoints()

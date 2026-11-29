@@ -25,7 +25,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from core.auditor import APISentinelAuditor  # noqa: E402 - standalone script imports from the repository root
-from core.scan_safety import concrete_path_risk, read_only_risk, relative_request_path  # noqa: E402
+from core.scan_safety import concrete_path_risk, read_decision, relative_request_path  # noqa: E402
 
 
 TARGET = "http://127.0.0.1:8080/api/v1"
@@ -105,7 +105,8 @@ def safety_requests(target=TARGET):
         ("GET", "/collection/1001/private", True),
         ("GET", "/collection/1001/public", False),
         ("GET", "/undocumented/create_report", True),
-        ("GET", "/undocumented/read_record", False),
+        # Round four (RC-1): a read that routes to no documented operation is refused.
+        ("GET", "/undocumented/read_record", True),
         ("POST", "/opaque/create_report", False),
         ("GET", "/resources/group0000/1001?q=existing", False),
     )
@@ -140,8 +141,17 @@ def _legacy_route_scan_risk(auditor, method, url):
             pattern = re.sub(r"\\\{[^}]+\\\}", r"[^/]+", pattern)
             if any(re.fullmatch(pattern, path) for path in request_paths):
                 documented.append(endpoint)
-        candidates = documented or [{"method": method, "path": urllib.parse.unquote(request_path)}]
-        return next((risk for endpoint in candidates if (risk := read_only_risk(endpoint))), None)
+        # The round-four read policy, uncached: each documented read's own decision, then route
+        # ownership (a GET by a documented GET, a HEAD by a documented GET or HEAD).
+        policy = auditor._read_policy
+        for endpoint in documented:
+            key = f"{endpoint['method']} {endpoint['path']}"
+            decision = read_decision(endpoint, authorized=key in policy.keys, blanket=policy.blanket)
+            if not decision["allowed"]:
+                return dict(decision["risk"])
+        owners = {"GET", "HEAD"} if str(method).upper() == "HEAD" else {"GET"}
+        if not any(endpoint["method"] in owners for endpoint in documented):
+            return APISentinelAuditor._configured_readback_risk(auditor, str(method).upper(), request_paths)
     return None
 
 

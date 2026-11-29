@@ -320,12 +320,17 @@ class HttpTransport:
         allow_action_base_path: Union[bool, str] = False,
         read_clearances: Iterable[str] = (),
         post_guard: Optional[RequestGuard] = None,
+        read_guard: Optional[RequestGuard] = None,
     ) -> None:
         self.request_guard = request_guard
         # Asked about every POST before request_guard, fixed when the transport is built: the auditor
         # passes its declaration check here so that a subclass that overrides the auditor's policy
         # methods, or calls the transport directly, still sends only declared read-only POSTs.
         self._post_guard = post_guard
+        # Asked about every GET and HEAD, fixed when the transport is built: the auditor passes its read
+        # policy decision here (RC-1: an UNKNOWN or refused documented read), so that overriding the
+        # auditor's policy methods, or calling the transport directly, does not open it either.
+        self._read_guard = read_guard
         self._base_url = str(base_url or "")
         # Documented GET/HEAD templates whose metadata cleared an action homograph or a singular
         # resource name (core.scan_safety.read_clearance). Fixed here like base_url; without them
@@ -411,6 +416,14 @@ class HttpTransport:
             return refusal_decision(None, LAYER_BASE)
         if base is not None:
             return refusal_decision(base, LAYER_BASE)
+        read_guard = self._read_guard
+        if read_guard is not None:
+            try:
+                read = None if canonical_http_method(method) not in ("GET", "HEAD") else read_guard(method, url)
+            except Exception:
+                return refusal_decision(None, LAYER_GUARD)
+            if read is not None:
+                return refusal_decision(read, LAYER_GUARD)
         post_guard = self._post_guard
         if post_guard is not None:
             try:

@@ -32,7 +32,8 @@ class OnboardingCLITests(unittest.TestCase):
                 "/items/{id}": {
                     "parameters": [{"name": "id", "in": "path", "required": True,
                                     "schema": {"type": "string", "example": "SPEC_PRIVATE_RESOURCE"}}],
-                    "get": {"responses": {}},
+                    # operationIds are the read evidence the round-four read policy requires before a GET.
+                    "get": {"operationId": "getItem", "responses": {}},
                     "patch": {
                         "requestBody": {"content": {"application/json": {"schema": {
                             "type": "object", "properties": {
@@ -43,7 +44,7 @@ class OnboardingCLITests(unittest.TestCase):
                     },
                     "delete": {"responses": {}},
                 },
-                "/status": {"get": {"responses": {}}},
+                "/status": {"get": {"operationId": "getStatus", "responses": {}}},
             },
         }
         self.secret_values = (

@@ -24,7 +24,7 @@ class ScanAccountingTests(unittest.TestCase):
         self.spec.write_text(json.dumps({"openapi": "3.0.3", "paths": {}}), encoding="utf-8")
 
     def auditor(self, **kwargs):
-        return APISentinelAuditor(str(self.spec), "http://127.0.0.1:8080", request_delay=0, **kwargs)
+        return APISentinelAuditor(str(self.spec), "http://127.0.0.1:8080", request_delay=0, **kwargs, authorize_unverified_reads=True)
 
     def render(self, stats, results):
         output = self.folder / "report.html"
@@ -142,6 +142,10 @@ class ScanAccountingTests(unittest.TestCase):
         self.assertEqual(0.0, auditor.stats["conclusive_coverage_pct"])
 
     def test_failed_network_attempt_is_counted_without_calling_real_network(self):
+        # Round four sends a GET only to a documented read operation, so the requested path is documented.
+        self.spec.write_text(json.dumps({"openapi": "3.0.3", "paths": {"/items/{id}": {"get": {
+            "operationId": "getItem", "parameters": [
+                {"name": "id", "in": "path", "required": True, "schema": {"type": "string"}}]}}}}), encoding="utf-8")
         auditor = self.auditor()
         with patch.object(auditor._transport.opener, "open", side_effect=urllib.error.URLError("synthetic failure")) as opener:
             failed = auditor._http_request("GET", "http://127.0.0.1:8080/items/1001")

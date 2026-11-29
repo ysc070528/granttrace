@@ -202,7 +202,7 @@ class HeaderCookieParameterTests(unittest.TestCase):
                 parameter_values=config.get("parameter_values"),
                 bola_config=config.get("bola"),
                 allow_http=True,
-                request_delay=0,
+                request_delay=0, authorize_unverified_reads=True,
             )
             with contextlib.redirect_stdout(io.StringIO()):
                 auditor.run()

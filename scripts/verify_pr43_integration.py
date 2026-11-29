@@ -36,9 +36,13 @@ PR42_METHOD_SHA256 = {
     "_execute_patch_case": "4667426e66c6b2613e0ed5c85f85c4a7e401dcffa1d07b01016932f527ecc24f",
     "audit_endpoint_mass_assignment": "cb1ebfb8244e27155faccb2c0ce0d90783f80c1396878fdbce305c0fa920f5da",
 }
+# Round four (RC-1) re-pinned the two test files: their fixture GETs carry no read evidence, so each
+# fixture auditor now passes the explicit authorize_unverified_reads=True; no assertion changed.
+# Previous pins: 95431f6f4ca7cf0747ffa790c898f8d7433290ebac3b594d2d0d58b2a9e0bf6f (adversarial) and
+# bfb09046d8619755ee3e672d64032c6d23f2ae6b1ade9fa4c94bb2ffade55658 (state authority).
 PR42_FILE_SHA256 = {
-    "tests/test_pr42_adversarial.py": "95431f6f4ca7cf0747ffa790c898f8d7433290ebac3b594d2d0d58b2a9e0bf6f",
-    "tests/test_pr42_state_authority.py": "bfb09046d8619755ee3e672d64032c6d23f2ae6b1ade9fa4c94bb2ffade55658",
+    "tests/test_pr42_adversarial.py": "89028cdd91649b96bade8dc0932381b7370b6a59f906c94370dcccf1c1f06bc1",
+    "tests/test_pr42_state_authority.py": "10abaf541fd08c34690588f4d562e2c74f7b58ac927e7ba7d5b1cc77dd1d9efd",
     "scripts/verify_pr42_adversarial.py": "c17c2893c72471f896f5183c8c80b32ab3aa81fe4331426b0b71a499d8712da8",
 }
 

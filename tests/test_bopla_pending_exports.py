@@ -24,7 +24,7 @@ class PendingPropertyExportTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="independent-pr44-report-snapshot-") as directory:
             folder = Path(directory)
             spec = folder / "spec.json"
-            spec.write_text(json.dumps({"openapi": "3.0.3", "paths": {"/documents": {"get": {"responses": {}}}}}),
+            spec.write_text(json.dumps({"openapi": "3.0.3", "paths": {"/documents": {"get": {"operationId": "listDocuments", "responses": {}}}}}),
                             encoding="utf-8")
             policy = {"policy_id": "independent-snapshot", "context_id": "resource-x-context",
                       "resource_binding": {"id": "resource-x"}, "fields": [{
@@ -93,7 +93,9 @@ class PendingPropertyExportTests(unittest.TestCase):
                 "responses": {"200": {"description": "Selected resource"}}}
             spec = folder / "spec.json"
             spec.write_text(json.dumps({"openapi": "3.0.3", "paths": {
-                "/echo/{id}": {"get": operation}, "/protected/{id}": {"get": operation}}}), encoding="utf-8")
+                # operationIds are the read evidence the round-four read policy requires before a GET.
+                "/echo/{id}": {"get": {**operation, "operationId": "getEcho"}},
+                "/protected/{id}": {"get": {**operation, "operationId": "getProtected"}}}}), encoding="utf-8")
             config = folder / "config.json"
             config.write_text(json.dumps({
                 "identities": {"owner": {"id": "resource-x", "token": "Bearer independent-owner-credential",

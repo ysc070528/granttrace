@@ -256,18 +256,34 @@ class WireParameterTests(unittest.TestCase):
         cls.thread = threading.Thread(target=cls.server.serve_forever, daemon=True)
         cls.thread.start()
         cls.target = f"http://127.0.0.1:{cls.server.server_port}"
+        # Round four: a GET is sent only to a documented read operation, so the wire tests' paths are
+        # documented on top of the mock-server specification.
+        spec = json.loads((ROOT / "openapi.json").read_text(encoding="utf-8"))
+        ok = {"200": {"description": "ok"}}
+        spec["paths"].update({
+            "/items": {"get": {"operationId": "listItems", "responses": ok}},
+            "/items/{key}": {"get": {"operationId": "getItem", "responses": ok, "parameters": [
+                {"name": "key", "in": "path", "required": True, "schema": {"type": "string"}}]}},
+            "/profile/{user_id}": {"get": {"operationId": "getProfile", "responses": ok, "parameters": [
+                {"name": "user_id", "in": "path", "required": True, "schema": {"type": "string"}}]}},
+        })
+        cls.spec_folder = tempfile.TemporaryDirectory()
+        cls.spec_path = Path(cls.spec_folder.name) / "openapi.json"
+        cls.spec_path.write_text(json.dumps(spec), encoding="utf-8")
 
     @classmethod
     def tearDownClass(cls):
         cls.server.shutdown()
         cls.server.server_close()
         cls.thread.join(timeout=2)
+        cls.spec_folder.cleanup()
 
     def setUp(self):
         self.requests.clear()
 
     def make_auditor(self, **kwargs):
-        return APISentinelAuditor(str(ROOT / "openapi.json"), self.target, request_delay=0, **kwargs)
+        return APISentinelAuditor(str(self.spec_path), self.target, request_delay=0, **kwargs,
+                                  authorize_unverified_reads=True)
 
     def test_actual_url_keeps_native_arrays_booleans_and_reserved_values(self):
         auditor = self.make_auditor(parameter_values={"GET /items/{key}": {"common": {"key": "a/b", "ids": [10, 20], "active": True, "search": "A+B&x=汉 字"}}})
@@ -295,7 +311,7 @@ class WireParameterTests(unittest.TestCase):
             spec_path = Path(directory) / "swagger.json"
             spec_path.write_text(json.dumps(spec), encoding="utf-8")
             auditor = APISentinelAuditor(str(spec_path), self.target, request_delay=0,
-                parameter_values={"GET /items": {"common": {"ids": [1, 1]}}})
+                parameter_values={"GET /items": {"common": {"ids": [1, 1]}}}, authorize_unverified_reads=True)
             endpoint = auditor.parser.get_endpoints()[0]
             with patch.object(auditor, "_http_request", wraps=auditor._http_request) as transport:
                 auditor.audit_endpoint_bola(endpoint)
@@ -334,7 +350,7 @@ class WireParameterTests(unittest.TestCase):
             spec = {"openapi": "3.0.3", "paths": {"/items": {"get": {"parameters": read_parameters}}}}
             spec_path = Path(directory) / "openapi.json"
             spec_path.write_text(json.dumps(spec), encoding="utf-8")
-            auditor = APISentinelAuditor(str(spec_path), self.target, request_delay=0)
+            auditor = APISentinelAuditor(str(spec_path), self.target, request_delay=0, authorize_unverified_reads=True)
             mutation = {"method": "PATCH", "path": "/settings", "parameters": [], "operation_id": "patch_settings"}
             url, result = auditor._readback_result(mutation, {"path": "/items", "parameter_values": {"ids": [10, 20]}}, "visitor")
             self.assertEqual(result.status, 200)

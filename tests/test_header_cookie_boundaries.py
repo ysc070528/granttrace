@@ -160,7 +160,7 @@ class HeaderCookieBoundaryTests(unittest.TestCase):
                         parameter_values=config["parameter_values"],
                         bola_config=config["bola"],
                         bopla_config={"GET /api/documents/{doc_id}": policy},
-                        allow_http=True, request_delay=0,
+                        allow_http=True, request_delay=0, authorize_unverified_reads=True,
                     )
                     with contextlib.redirect_stdout(io.StringIO()):
                         auditor.run()

@@ -267,7 +267,7 @@ class HeaderCookieArrayObjectTests(unittest.TestCase):
                 parameter_values=config.get("parameter_values"),
                 bola_config=config.get("bola"),
                 allow_http=True,
-                request_delay=0,
+                request_delay=0, authorize_unverified_reads=True,
             )
             auditor.run()
             return auditor
@@ -569,7 +569,7 @@ class HeaderCookieArrayObjectTests(unittest.TestCase):
             auditor = APISentinelAuditor(
                 spec_path=str(spec_file), target_base_url=self.target_url,
                 identities_config=self._make_config()["identities"],
-                allow_http=True, request_delay=0,
+                allow_http=True, request_delay=0, authorize_unverified_reads=True,
             )
             for kind in ("string", "array"):
                 for item in self._unsafe_header_array_items():
@@ -640,7 +640,7 @@ class HeaderCookieArrayObjectTests(unittest.TestCase):
                             "parameter_values": {"X-Probe": value},
                             "field_map": {"title": "title"},
                         }},
-                        allow_http=True, request_delay=0,
+                        allow_http=True, request_delay=0, authorize_unverified_reads=True,
                     )
                     auditor.run()
                     self.assertEqual(auditor.stats["transport_attempts"], 0)
@@ -1200,7 +1200,7 @@ class HeaderCookieArrayObjectTests(unittest.TestCase):
                             }
                         },
                         allow_http=True,
-                        request_delay=0,
+                        request_delay=0, authorize_unverified_reads=True,
                     )
                     auditor.audit_endpoint_mass_assignment(endpoint, [endpoint])
                     self.assertEqual(len(ArrayObjectRecordingHandler.requests), 0, f"Expected 0 requests for {method} {desc}")
@@ -1242,7 +1242,7 @@ class HeaderCookieArrayObjectTests(unittest.TestCase):
                 target_base_url=self.target_url,
                 identities_config=config.get("identities"),
                 allow_http=True,
-                request_delay=0,
+                request_delay=0, authorize_unverified_reads=True,
             )
 
             readback_mapping = {
@@ -1302,7 +1302,7 @@ class HeaderCookieArrayObjectTests(unittest.TestCase):
                 target_base_url=self.target_url,
                 identities_config=config.get("identities"),
                 allow_http=True,
-                request_delay=0,
+                request_delay=0, authorize_unverified_reads=True,
             )
 
             # Readback has a delimiter comma in array item
@@ -1395,7 +1395,7 @@ class HeaderCookieArrayObjectTests(unittest.TestCase):
                 write_allowlist=["PATCH /api/documents/{doc_id}"],
                 readback_config=readback_config,
                 allow_http=True,
-                request_delay=0,
+                request_delay=0, authorize_unverified_reads=True,
             )
 
             # Execute full audit chain via auditor.run()

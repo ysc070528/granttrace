@@ -64,7 +64,9 @@ SPEC = {
     "info": {"title": "2.7 hardening", "version": "1"},
     "components": {"securitySchemes": {"BearerAuth": {"type": "http", "scheme": "bearer"}}},
     "paths": {
-        "/documents/search": {"post": _operation("Search documents")},
+        # Round four: a declared read-only POST is sent only with read evidence (an operationId whose
+        # verb reads, agreeing with the summary); the operations the tests send carry one.
+        "/documents/search": {"post": _operation("Search documents", operation_id="searchDocuments")},
         "/documents/{id}/lookup": {"post": _operation("Look up a document", operation_id="lookupDocument",
                                                       parameters=ID_PARAMETER)},
         "/documents": {"post": _operation("Create a document", operation_id="createDocument")},
@@ -76,7 +78,7 @@ SPEC = {
         "/admin/post-action": {"post": _operation("Admin post action")},
         "/orders/search": {"post": _operation("Search orders")},
         "/admin/settings": {"get": _operation("Admin settings")},
-        "/admin/audit/search": {"post": _operation("Search the admin audit log")},
+        "/admin/audit/search": {"post": _operation("Search the admin audit log", operation_id="searchAuditLog")},
         "/users/{id}": {"get": _operation("Get a user", parameters=ID_PARAMETER)},
         "/profile": {"get": _operation("Get the caller profile")},
     },
@@ -94,7 +96,7 @@ class _Base(unittest.TestCase):
     def auditor(self, bola: Dict[str, Any], identities: Optional[Dict[str, Any]] = None,
                 target: str = TARGET, **kwargs: Any) -> APISentinelAuditor:
         return APISentinelAuditor(str(self.spec_path), target, request_delay=0,
-                                  identities_config=identities or IDENTITIES, bola_config=bola, **kwargs)
+                                  identities_config=identities or IDENTITIES, bola_config=bola, **kwargs, authorize_unverified_reads=True)
 
     @staticmethod
     def endpoint(auditor: APISentinelAuditor, method: str, path: str) -> Dict[str, Any]:
@@ -367,9 +369,10 @@ class LoopbackTransportTests(_Base):
             ("/admin/settings", "visitor"): (403, {"error": "Forbidden"}),
         }
         config = self.folder / "config.json"
+        # "Admin settings" carries no read evidence (UNKNOWN): the operator authorizes the read (round four).
         config.write_text(json.dumps({"identities": self.identities, "bola": {
-            "GET /admin/settings": {"required_role": "administrator", "private_data_paths": ["setting"]}}}),
-            encoding="utf-8")
+            "GET /admin/settings": {"required_role": "administrator", "private_data_paths": ["setting"]}},
+            "read_authorizations": ["GET /admin/settings"]}), encoding="utf-8")
         html, exported, sarif = self.folder / "r.html", self.folder / "r.json", self.folder / "r.sarif"
         with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
             code = api_sentinel.main(["--spec", str(self.spec_path), "--config", str(config), "--target", self.base,

@@ -19,12 +19,14 @@ from core.reporter import SecurityReportGenerator
 class TestV27ExtendedFeatures(unittest.TestCase):
 
     def setUp(self):
+        # Round four: the read operations carry operationIds, the read evidence the read policy requires.
         self.spec = {
             "openapi": "3.0.3",
             "info": {"title": "Test v2.7 API", "version": "1.0"},
             "paths": {
                 "/api/documents/query": {
                     "post": {
+                        "operationId": "queryDocument",
                         "summary": "Query document by ID",
                         "security": [{"BearerAuth": []}],
                         "requestBody": {
@@ -48,6 +50,7 @@ class TestV27ExtendedFeatures(unittest.TestCase):
                 },
                 "/api/user/profile": {
                     "get": {
+                        "operationId": "getUserProfile",
                         "summary": "Get user profile",
                         "security": [{"BearerAuth": []}],
                         "responses": {
@@ -82,6 +85,7 @@ class TestV27ExtendedFeatures(unittest.TestCase):
                 },
                 "/api/admin/audit-log/search": {
                     "post": {
+                        "operationId": "searchAuditLog",
                         "summary": "Search the admin audit log",
                         "security": [{"BearerAuth": []}],
                         "responses": {"200": {"description": "Matching audit entries"}},
@@ -89,6 +93,7 @@ class TestV27ExtendedFeatures(unittest.TestCase):
                 },
                 "/api/users/{id}": {
                     "get": {
+                        "operationId": "getUser",
                         "summary": "Get a user",
                         "security": [{"BearerAuth": []}],
                         "parameters": [{"name": "id", "in": "path", "required": True, "schema": {"type": "string"}}],
@@ -128,7 +133,7 @@ class TestV27ExtendedFeatures(unittest.TestCase):
         }
         auditor = APISentinelAuditor(
             str(self.spec_file), target_base_url="http://127.0.0.1:8080",
-            identities_config=identities, bola_config=bola, request_delay=0
+            identities_config=identities, bola_config=bola, request_delay=0, authorize_unverified_reads=True
         )
         ep = [e for e in auditor.parser.get_endpoints() if e["path"] == "/api/user/profile"][0]
 
@@ -167,7 +172,7 @@ class TestV27ExtendedFeatures(unittest.TestCase):
         }
         auditor = APISentinelAuditor(
             str(self.spec_file), target_base_url="http://127.0.0.1:8080",
-            identities_config=identities, bola_config=bola, request_delay=0
+            identities_config=identities, bola_config=bola, request_delay=0, authorize_unverified_reads=True
         )
         ep = [e for e in auditor.parser.get_endpoints() if e["path"] == "/api/user/profile"][0]
 
@@ -203,7 +208,7 @@ class TestV27ExtendedFeatures(unittest.TestCase):
         }
         auditor = APISentinelAuditor(
             str(self.spec_file), target_base_url="http://127.0.0.1:8080",
-            identities_config=identities, bola_config=bola, request_delay=0
+            identities_config=identities, bola_config=bola, request_delay=0, authorize_unverified_reads=True
         )
         ep = [e for e in auditor.parser.get_endpoints() if e["path"] == "/api/user/profile"][0]
 
@@ -238,7 +243,7 @@ class TestV27ExtendedFeatures(unittest.TestCase):
         }
         auditor = APISentinelAuditor(
             str(self.spec_file), target_base_url="http://127.0.0.1:8080",
-            identities_config=identities, bola_config=bola, request_delay=0
+            identities_config=identities, bola_config=bola, request_delay=0, authorize_unverified_reads=True
         )
         ep = [e for e in auditor.parser.get_endpoints() if e["path"] == "/api/user/profile"][0]
 
@@ -270,7 +275,7 @@ class TestV27ExtendedFeatures(unittest.TestCase):
         }
         auditor = APISentinelAuditor(
             str(self.spec_file), target_base_url="http://127.0.0.1:8080",
-            identities_config=identities, bola_config=bola, request_delay=0
+            identities_config=identities, bola_config=bola, request_delay=0, authorize_unverified_reads=True
         )
         ep = [e for e in auditor.parser.get_endpoints() if e["path"] == "/api/user/profile"][0]
 
@@ -312,7 +317,7 @@ class TestV27ExtendedFeatures(unittest.TestCase):
         }
         auditor = APISentinelAuditor(
             str(self.spec_file), target_base_url="http://127.0.0.1:8080",
-            identities_config=identities, bola_config=bola, request_delay=0
+            identities_config=identities, bola_config=bola, request_delay=0, authorize_unverified_reads=True
         )
         ep = [e for e in auditor.parser.get_endpoints() if e["path"] == "/api/user/profile"][0]
 
@@ -359,7 +364,7 @@ class TestV27ExtendedFeatures(unittest.TestCase):
         }
         auditor = APISentinelAuditor(
             str(self.spec_file), target_base_url="http://127.0.0.1:8080",
-            identities_config=identities, bola_config=bola, request_delay=0
+            identities_config=identities, bola_config=bola, request_delay=0, authorize_unverified_reads=True
         )
         ep = [e for e in auditor.parser.get_endpoints() if e["path"] == "/api/admin/settings"][0]
 
@@ -402,7 +407,7 @@ class TestV27ExtendedFeatures(unittest.TestCase):
         }
         auditor = APISentinelAuditor(
             str(self.spec_file), target_base_url="http://127.0.0.1:8080",
-            identities_config=identities, bola_config=bola, request_delay=0
+            identities_config=identities, bola_config=bola, request_delay=0, authorize_unverified_reads=True
         )
         ep = [e for e in auditor.parser.get_endpoints() if e["path"] == "/api/admin/settings"][0]
 
@@ -442,7 +447,7 @@ class TestV27ExtendedFeatures(unittest.TestCase):
         }
         auditor = APISentinelAuditor(
             str(self.spec_file), target_base_url="http://127.0.0.1:8080",
-            identities_config=identities, bola_config=bola, request_delay=0
+            identities_config=identities, bola_config=bola, request_delay=0, authorize_unverified_reads=True
         )
         ep = [e for e in auditor.parser.get_endpoints() if e["path"] == "/api/admin/settings"][0]
 
@@ -480,7 +485,7 @@ class TestV27ExtendedFeatures(unittest.TestCase):
         }
         auditor = APISentinelAuditor(
             str(self.spec_file), target_base_url="http://127.0.0.1:8080",
-            identities_config=identities, bola_config=bola, request_delay=0
+            identities_config=identities, bola_config=bola, request_delay=0, authorize_unverified_reads=True
         )
         ep = [e for e in auditor.parser.get_endpoints() if e["path"] == "/api/admin/settings"][0]
 
@@ -551,7 +556,7 @@ class TestV27ExtendedFeatures(unittest.TestCase):
         }
         auditor = APISentinelAuditor(
             str(self.spec_file), target_base_url="http://127.0.0.1:8080",
-            identities_config=identities, request_delay=0
+            identities_config=identities, request_delay=0, authorize_unverified_reads=True
         )
         self.assertIn(secret_tok, auditor.secret_values())
 
@@ -605,7 +610,7 @@ class TestV27ExtendedFeatures(unittest.TestCase):
         }
         auditor = APISentinelAuditor(
             str(self.spec_file), target_base_url="http://127.0.0.1:8080",
-            identities_config=identities, bola_config=bola, request_delay=0
+            identities_config=identities, bola_config=bola, request_delay=0, authorize_unverified_reads=True
         )
         ep = [e for e in auditor.parser.get_endpoints() if e["path"] == "/api/documents/query"][0]
 
@@ -641,7 +646,7 @@ class TestV27ExtendedFeatures(unittest.TestCase):
         }
         auditor = APISentinelAuditor(
             str(self.spec_file), target_base_url="http://127.0.0.1:8080",
-            identities_config=identities, bola_config=bola, request_delay=0
+            identities_config=identities, bola_config=bola, request_delay=0, authorize_unverified_reads=True
         )
         ep = [e for e in auditor.parser.get_endpoints() if e["path"] == "/api/documents/query"][0]
 
@@ -674,7 +679,7 @@ class TestV27ExtendedFeatures(unittest.TestCase):
         }
         auditor = APISentinelAuditor(
             str(self.spec_file), target_base_url="http://127.0.0.1:8080",
-            identities_config=identities, bola_config=bola, request_delay=0
+            identities_config=identities, bola_config=bola, request_delay=0, authorize_unverified_reads=True
         )
         ep = [e for e in auditor.parser.get_endpoints() if e["path"] == "/api/documents/query"][0]
 
@@ -708,7 +713,7 @@ class TestV27ExtendedFeatures(unittest.TestCase):
         }
         auditor = APISentinelAuditor(
             str(self.spec_file), target_base_url="http://127.0.0.1:8080",
-            identities_config=identities, bola_config=bola, request_delay=0
+            identities_config=identities, bola_config=bola, request_delay=0, authorize_unverified_reads=True
         )
         ep = [e for e in auditor.parser.get_endpoints() if e["path"] == "/api/documents/query"][0]
 
@@ -747,7 +752,7 @@ class TestV27ExtendedFeatures(unittest.TestCase):
         }
         auditor = APISentinelAuditor(
             str(self.spec_file), target_base_url="http://127.0.0.1:8080",
-            identities_config=identities, bola_config=bola, request_delay=0
+            identities_config=identities, bola_config=bola, request_delay=0, authorize_unverified_reads=True
         )
         ep = [e for e in auditor.parser.get_endpoints() if e["path"] == "/api/documents/query"][0]
 
@@ -778,7 +783,7 @@ class TestV27ExtendedFeatures(unittest.TestCase):
         }
         auditor = APISentinelAuditor(
             str(self.spec_file), target_base_url="http://127.0.0.1:8080",
-            identities_config=identities, bola_config=bola, request_delay=0
+            identities_config=identities, bola_config=bola, request_delay=0, authorize_unverified_reads=True
         )
         ep = [e for e in auditor.parser.get_endpoints() if e["path"] == "/api/documents/query"][0]
 
@@ -817,7 +822,7 @@ class TestV27ExtendedFeatures(unittest.TestCase):
         }
         auditor = APISentinelAuditor(
             str(self.spec_file), target_base_url="http://127.0.0.1:8080",
-            identities_config=identities, bola_config=bola, request_delay=0
+            identities_config=identities, bola_config=bola, request_delay=0, authorize_unverified_reads=True
         )
         ep = [e for e in auditor.parser.get_endpoints() if e["path"] == "/api/admin/audit-log/search"][0]
 
@@ -857,7 +862,7 @@ class TestV27ExtendedFeatures(unittest.TestCase):
         }
         auditor = APISentinelAuditor(
             str(self.spec_file), target_base_url="http://127.0.0.1:8080",
-            identities_config=identities, bola_config=bola, request_delay=0
+            identities_config=identities, bola_config=bola, request_delay=0, authorize_unverified_reads=True
         )
         ep = [e for e in auditor.parser.get_endpoints() if e["path"] == "/api/user/profile"][0]
 
@@ -901,7 +906,7 @@ class TestV27ExtendedFeatures(unittest.TestCase):
         }
         auditor = APISentinelAuditor(
             str(self.spec_file), target_base_url="http://127.0.0.1:8080",
-            identities_config=identities, bola_config=bola, request_delay=0
+            identities_config=identities, bola_config=bola, request_delay=0, authorize_unverified_reads=True
         )
         ep = [e for e in auditor.parser.get_endpoints() if e["path"] == "/api/user/profile"][0]
 
@@ -930,7 +935,7 @@ class TestV27ExtendedFeatures(unittest.TestCase):
         }
         auditor = APISentinelAuditor(
             str(self.spec_file), target_base_url="http://127.0.0.1:8080",
-            identities_config=identities, bola_config={}, request_delay=0
+            identities_config=identities, bola_config={}, request_delay=0, authorize_unverified_reads=True
         )
         # Manually seed an earlier result with an unredacted secret
         discovered_secret = "SECRET_LEAK_TOKEN_999888"
@@ -975,7 +980,7 @@ class TestV27ExtendedFeatures(unittest.TestCase):
         }
         auditor = APISentinelAuditor(
             str(self.spec_file), target_base_url="http://127.0.0.1:8080",
-            identities_config=identities, bola_config=bola, request_delay=0
+            identities_config=identities, bola_config=bola, request_delay=0, authorize_unverified_reads=True
         )
         ep = [e for e in auditor.parser.get_endpoints() if e["path"] == "/api/admin/settings"][0]
 
@@ -1010,7 +1015,7 @@ class TestV27ExtendedFeatures(unittest.TestCase):
         }
         auditor = APISentinelAuditor(
             str(self.spec_file), target_base_url="http://127.0.0.1:8080",
-            identities_config=identities, bola_config=bola, request_delay=0
+            identities_config=identities, bola_config=bola, request_delay=0, authorize_unverified_reads=True
         )
         ep = [e for e in auditor.parser.get_endpoints() if e["path"] == "/api/admin/settings"][0]
 
@@ -1048,7 +1053,7 @@ class TestV27ExtendedFeatures(unittest.TestCase):
         }
         auditor = APISentinelAuditor(
             str(self.spec_file), target_base_url="http://127.0.0.1:8080",
-            identities_config=identities, bola_config=bola, request_delay=0
+            identities_config=identities, bola_config=bola, request_delay=0, authorize_unverified_reads=True
         )
         ep = [e for e in auditor.parser.get_endpoints() if e["path"] == "/api/admin/settings"][0]
 
@@ -1090,7 +1095,7 @@ class TestV27ExtendedFeatures(unittest.TestCase):
         }
         auditor = APISentinelAuditor(
             str(self.spec_file), target_base_url="http://127.0.0.1:8080",
-            identities_config=identities, bola_config=bola, request_delay=0
+            identities_config=identities, bola_config=bola, request_delay=0, authorize_unverified_reads=True
         )
         ep = [e for e in auditor.parser.get_endpoints() if e["path"] == "/api/admin/settings"][0]
 
@@ -1129,7 +1134,7 @@ class TestV27ExtendedFeatures(unittest.TestCase):
                 }
                 auditor = APISentinelAuditor(
                     str(self.spec_file), target_base_url="http://127.0.0.1:8080",
-                    identities_config=identities, bola_config=bola, request_delay=0
+                    identities_config=identities, bola_config=bola, request_delay=0, authorize_unverified_reads=True
                 )
                 ep = [e for e in auditor.parser.get_endpoints() if e["path"] == "/api/documents/query"][0]
 

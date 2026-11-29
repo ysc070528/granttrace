@@ -565,7 +565,9 @@ class StructuredRefusalTests(_LoopbackCase):
                 self.assertEqual(evidence["requests_attempted"], 0)
                 self.assertGreaterEqual(evidence["safety_refusals"], 1)
                 self.assertEqual(evidence["safety_signal"], "path")
-                self.assertEqual(evidence["policy_layer"], "transport_base")
+                # Round four: the read policy gate (RC-1), which a subclass cannot override, refuses the
+                # GET in the auditor before the transport base policy is reached.
+                self.assertEqual(evidence["policy_layer"], "auditor")
                 self.assertIn("Read-only safety policy", result["reason"])
         self.assertEqual(auditor.stats["http_requests_sent"], 0)
         self.assertGreater(auditor.stats["error_count"], 0)

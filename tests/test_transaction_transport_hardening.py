@@ -51,7 +51,7 @@ class TransactionHardeningTests(unittest.TestCase):
         auditor = APISentinelAuditor(
             str(ROOT / "openapi.json"), "http://127.0.0.1:8080", request_delay=0,
             allow_write_tests=True, write_allowlist=["PATCH /users/{user_id}", "PATCH /later"],
-            readback_config={"PATCH /users/{user_id}": mapping, "PATCH /later": mapping},
+            readback_config={"PATCH /users/{user_id}": mapping, "PATCH /later": mapping}, authorize_unverified_reads=True,
         )
         auditor._authoritative_patch_state = lambda *args: copy.deepcopy(state)
         writes = []
@@ -327,20 +327,20 @@ class IdentityTransportHardeningTests(unittest.TestCase):
             "anonymous": {},
         }
         with self.assertRaises(ValueError):
-            APISentinelAuditor(str(ROOT / "openapi.json"), "http://127.0.0.1", identities_config=identities)
+            APISentinelAuditor(str(ROOT / "openapi.json"), "http://127.0.0.1", identities_config=identities, authorize_unverified_reads=True)
 
     def test_only_non_auth_headers_are_not_valid_credentials(self):
         with self.assertRaises(ValueError):
             APISentinelAuditor(str(ROOT / "openapi.json"), "http://127.0.0.1", identities_config={
                 "owner": {"headers": {"X-Trace": "a"}},
                 "visitor": {"headers": {"X-Trace": "b"}}, "anonymous": {},
-            })
+            }, authorize_unverified_reads=True)
 
     def test_custom_auth_header_can_be_explicitly_declared(self):
         auditor = APISentinelAuditor(str(ROOT / "openapi.json"), "http://127.0.0.1", identities_config={
             "owner": {"headers": {"X-Session": "a"}, "auth_header_names": ["X-Session"]},
             "visitor": {"headers": {"x-session": "b"}}, "anonymous": {},
-        })
+        }, authorize_unverified_reads=True)
         self.assertEqual(auditor.identity_headers("visitor")["x-session"], "b")
 
     def test_unsupported_charset_is_transport_error_not_uncaught_exception(self):
@@ -367,7 +367,7 @@ class IdentityTransportHardeningTests(unittest.TestCase):
 
         auditor = StateAuthorityAuditor(str(ROOT / "openapi.json"), "http://127.0.0.1", request_delay=0,
                                         allow_write_tests=True,
-                                        write_allowlist=["PATCH /api/users/{user_id}/settings"])
+                                        write_allowlist=["PATCH /api/users/{user_id}/settings"], authorize_unverified_reads=True)
         with patch.object(auditor._transport.opener, "open", return_value=Response()) as opener:
             result = auditor._http_request("PATCH", "http://127.0.0.1/api/users/2/settings", {"role": "admin"},
                                            "visitor")
@@ -376,7 +376,12 @@ class IdentityTransportHardeningTests(unittest.TestCase):
         self.assertIn("LookupError", result.error)
 
     def test_full_result_pipeline_redacts_urls_and_errors(self):
-        auditor = APISentinelAuditor(str(ROOT / "openapi.json"), "http://127.0.0.1", request_delay=0)
+        # The audited GET is documented (round four: a GET is sent only to a documented read operation).
+        folder = tempfile.mkdtemp()
+        spec = Path(folder) / "openapi.json"
+        spec.write_text(json.dumps({"openapi": "3.0.3", "paths": {"/users/{id}": {"get": {
+            "operationId": "getUser", "responses": {"200": {"description": "ok"}}}}}}), encoding="utf-8")
+        auditor = APISentinelAuditor(str(spec), "http://127.0.0.1", request_delay=0)
         ep = {"method": "GET", "path": "/users/{id}", "parameters": []}
         response = HTTPResult(0, "password=RAW_SECRET", error="failed https://host/x?access_token=QUERY_SECRET")
         with patch.object(auditor, "_http_request", return_value=response):

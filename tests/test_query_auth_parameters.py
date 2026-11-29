@@ -84,6 +84,7 @@ class QueryAuthParameterTests(unittest.TestCase):
             "openapi": "3.0.3",
             "info": {"title": "reports", "version": "1"},
             "paths": {"/reports/{reportId}": {"get": {
+                "operationId": "getReport",  # read evidence for the round-four read policy
                 "parameters": [
                     {"name": "reportId", "in": "path", "required": True, "schema": {"type": "string"}},
                     {"name": name, "in": "query", "required": True, "schema": {"type": "string"}},

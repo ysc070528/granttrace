@@ -2232,6 +2232,7 @@ class EndToEndTests(unittest.TestCase):
         spec = {"openapi": "3.0.3", "info": {"title": "documents", "version": "1"},
                 "components": {"securitySchemes": {"bearer": {"type": "http", "scheme": "bearer"}}},
                 "paths": {"/documents/{id}": {"get": {
+                    "operationId": "getDocument",  # read evidence for the round-four read policy
                     "security": [{"bearer": []}],
                     "parameters": [{"name": "id", "in": "path", "required": True, "schema": {"type": "string"}}],
                     "responses": {"200": {"description": "document"}}}}}}

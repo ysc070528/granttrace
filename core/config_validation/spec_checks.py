@@ -16,7 +16,13 @@ from core.models import parse_operation_key
 from core.parameters import ParameterSerializationError, normalize_parameter_value
 from core.parser import OpenAPIParser
 from core.remote_refs import RemoteRefConfig, RemoteRefOfflineBlockedError, sanitize_error_message
-from core.scan_safety import concrete_path_risk, read_clearance, read_only_risk
+from core.scan_safety import (
+    concrete_path_risk,
+    read_authorization_key,
+    read_clearance,
+    read_decision,
+    read_only_risk,
+)
 
 
 class SpecChecks(ValidatorBase):
@@ -141,6 +147,7 @@ class SpecChecks(ValidatorBase):
         """
         reported: Set[str] = set()
         bola = config.get("bola") if isinstance(config.get("bola"), dict) else {}
+        authorized = cls._check_read_authorizations(config, operations, bola, issues)
         for section in ("bola", "parameter_values", "bopla"):
             entries = config.get(section)
             if not isinstance(entries, dict):
@@ -158,6 +165,13 @@ class SpecChecks(ValidatorBase):
                 if risk is not None:
                     reported.add(operation)
                     issues.append(cls._read_only_policy_issue(f"{section}.{operation}", risk))
+                    continue
+                decision = read_decision(endpoint, authorized=operation in authorized)
+                if not decision["allowed"]:
+                    # RC-1: without consistent read evidence the scan refuses the operation (UNKNOWN)
+                    # unless the operator authorizes it; --authorize-unverified-reads is a scan option.
+                    reported.add(operation)
+                    issues.append(cls._unknown_read_issue(f"{section}.{operation}", decision))
         # The documented reads whose metadata cleared a homograph or a singular resource literal: a filled
         # path that routes to one keeps that literal, as in the scan (core.scan_safety.read_clearance).
         clearances = tuple(cleared for cleared in (read_clearance(endpoint) for endpoint in operations.values())
@@ -185,6 +199,68 @@ class SpecChecks(ValidatorBase):
                     origin = origins.get(used[0], f"parameter_values.{operation}.{role}")
                     issues.append(cls._read_only_policy_issue(origin.rsplit(".", 1)[0], risk))
                     break
+
+    @classmethod
+    def _check_read_authorizations(
+        cls, config: Dict[str, Any], operations: Dict[str, Dict[str, Any]], bola: Any,
+        issues: List[ConfigIssue],
+    ) -> Set[str]:
+        """Cross-check read_authorizations (RC-1) against the documented operations; return the valid keys.
+
+        An entry must name a documented GET, HEAD or POST operation exactly (an error otherwise). An
+        entry for an operation with a hard write signal releases nothing (a warning), and one for a
+        POST that is not declared read_only: true sends nothing (a warning). No metadata is echoed.
+        """
+        entries = config.get("read_authorizations")
+        if not isinstance(entries, list):
+            return set()
+        valid: Set[str] = set()
+        for index, entry in enumerate(entries):
+            key = read_authorization_key(entry)
+            if key is None:
+                continue  # reported by the section check
+            endpoint = operations.get(key)
+            if endpoint is None:
+                issues.append(ConfigIssue(
+                    path=f"read_authorizations[{index}]",
+                    message="This read authorization names no documented GET, HEAD or POST operation; it authorizes nothing",
+                    expected="an operation key exactly as documented, for example 'GET /orders/{order_id}'",
+                    actual="no documented operation with this method and template",
+                    suggestion="Copy the operation key from --dry-run or --init-config output"))
+                continue
+            valid.add(key)
+            decision = read_decision(endpoint, authorized=True)
+            if decision["authorization_ineffective"]:
+                issues.append(ConfigIssue(
+                    path=f"read_authorizations[{index}]",
+                    message="The operation has a hard write signal (its path or another request signal); an operator "
+                            "authorization never releases it and the scan still refuses the operation",
+                    expected="an UNKNOWN operation, or one refused only because of its specification metadata",
+                    actual=f"safety_signal={decision['risk'].get('safety_signal', 'unspecified')}",
+                    suggestion="Remove the entry; the operation is not scanned", is_warning=True))
+            policy = bola.get(key) if isinstance(bola, dict) else None
+            if key.startswith("POST ") and not (isinstance(policy, dict) and policy.get("read_only") is True):
+                issues.append(ConfigIssue(
+                    path=f"read_authorizations[{index}]",
+                    message="A POST is sent only when bola declares it read_only: true with a body; this "
+                            "authorization alone sends nothing",
+                    expected="bola.<operation>.read_only: true and a body", actual="no read_only declaration",
+                    is_warning=True))
+        return valid
+
+    @staticmethod
+    def _unknown_read_issue(path: str, decision: Dict[str, Any]) -> ConfigIssue:
+        return ConfigIssue(
+            path=path,
+            message="The operation has no consistent read evidence (UNKNOWN): the scan refuses it unless the "
+                    "operator authorizes it; it is reported as SKIPPED (safety_policy) and no request is sent",
+            expected="an operationId that leads with a read verb (and a summary that agrees), or an explicit "
+                     "authorization",
+            actual=f"risk_class=UNKNOWN evidence={decision.get('evidence', 'unspecified')}",
+            suggestion="After confirming the operation only reads, list it in read_authorizations, or pass "
+                       "--authorize-unverified-reads for GET/HEAD operations; review the --dry-run plan first",
+            is_warning=True,
+        )
 
     @staticmethod
     def _read_only_policy_issue(path: str, risk: Dict[str, str]) -> ConfigIssue:

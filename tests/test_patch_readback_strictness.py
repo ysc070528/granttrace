@@ -29,7 +29,7 @@ class StrictReadbackTests(unittest.TestCase):
         auditor = APISentinelAuditor(
             str(ROOT / "openapi.json"), "http://127.0.0.1:8080", request_delay=0,
             allow_write_tests=True, write_allowlist=["PATCH " + endpoint["path"]],
-            readback_config={"PATCH " + endpoint["path"]: mapping},
+            readback_config={"PATCH " + endpoint["path"]: mapping}, authorize_unverified_reads=True,
         )
         auditor._authoritative_patch_state = lambda *args: {"role": "user"}
         return auditor, endpoint

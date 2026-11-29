@@ -176,7 +176,7 @@ class IndependentAuditorGroupingTests(unittest.TestCase):
         key = "GET " + path
         return APISentinelAuditor(str(source), "http://127.0.0.1:1", request_delay=0,
                                   identities_config=identities, bopla_config={key: configured} if configured else {},
-                                  bola_config={key: legacy if legacy is not None else {"expected_visitor_access": "allow"}})
+                                  bola_config={key: legacy if legacy is not None else {"expected_visitor_access": "allow"}}, authorize_unverified_reads=True)
 
     def scan(self, auditor, owner, *, visitor=None, anonymous=None):
         visitor = visitor if visitor is not None else owner

@@ -94,7 +94,9 @@ class BoplaIntegrationTests(unittest.TestCase):
 
     def auditor(self, policy, *, public=False, endpoint="/documents/{id}", sensitive=False,
                 legacy_policy=None, readonly=False, **options):
-        operation = {"security": [] if public else [{"bearer": []}],
+        # The operationId is the read evidence the round-four read policy requires before a GET is sent.
+        operation = {"operationId": "listDocuments" if endpoint == "/documents" else "getDocument",
+                     "security": [] if public else [{"bearer": []}],
                      "parameters": [{"name": "id", "in": "path", "required": True,
                                      "schema": {"type": "string"}}] if "{" in endpoint else [],
                      "responses": {"200": {"description": "Selected document"}}}
@@ -489,6 +491,7 @@ class BoplaIntegrationTests(unittest.TestCase):
         spec = json.loads(spec_path.read_text(encoding="utf-8"))
         spec["paths"]["/echo/{id}"] = copy.deepcopy(spec["paths"]["/documents/{id}"])
         spec["paths"]["/echo/{id}"]["get"]["security"] = []
+        spec["paths"]["/echo/{id}"]["get"]["operationId"] = "getEcho"
         spec_path.write_text(json.dumps(spec), encoding="utf-8")
         with patch("urllib.request.getproxies", return_value={}):
             auditor = APISentinelAuditor(str(spec_path), self.target, request_delay=0,

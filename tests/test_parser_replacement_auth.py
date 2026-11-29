@@ -158,7 +158,7 @@ class ParserReplacementAuthenticationTests(unittest.TestCase):
             parameter_values={self.OPERATION: values or {"common": {"X-Tracking": "trace", "theme": "dark"}}},
             bola_config={self.OPERATION: {"expected_visitor_access": "deny",
                 "resource_id_paths": ["id"], "private_data_paths": ["private_note"]}},
-            allow_http=True, request_delay=0,
+            allow_http=True, request_delay=0, authorize_unverified_reads=True,
         )
 
     def _run(self, auditor) -> None:

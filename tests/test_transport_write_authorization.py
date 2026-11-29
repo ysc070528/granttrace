@@ -519,7 +519,9 @@ class RefusalConclusionTests(_LoopbackCase):
                 for record in auditor.results:
                     self.assertNotIn(record["verdict"], CONCLUSIVE_NEGATIVE)
                     self.assertGreaterEqual(record["evidence"].get("safety_refusals", 0), 1)
-                    self.assertEqual(record["evidence"].get("policy_layer"), "transport_base")
+                    # Round four: the read policy gate (RC-1), which a subclass cannot override, refuses
+                    # the GET in the auditor before the transport base policy is reached.
+                    self.assertEqual(record["evidence"].get("policy_layer"), "auditor")
                 self.assertEqual(auditor.stats["secure_endpoints"], 0)
 
     def test_overriding_the_private_request_check_cannot_open_the_write_gates(self) -> None:

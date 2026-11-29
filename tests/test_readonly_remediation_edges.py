@@ -89,7 +89,7 @@ class AuditorEdgeTests(unittest.TestCase):
         path = Path(folder.name) / "openapi.json"
         path.write_text(json.dumps(spec), encoding="utf-8")
         return APISentinelAuditor(str(path), "http://127.0.0.1:9", request_delay=0, identities_config=IDENTITIES,
-                                  offline=True, **options)
+                                  offline=True, **options, authorize_unverified_reads=True)
 
     def test_a_post_path_that_cannot_be_decoded_is_refused(self) -> None:
         auditor = self.auditor({"/reports/search": {"post": {"operationId": "searchReports", "responses": OK}}},

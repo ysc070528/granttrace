@@ -1187,8 +1187,14 @@ def _namespace_parts(raw: Any) -> List[str]:
     return parts if len(parts) > 1 else []
 
 
-def _mutation_signal(endpoint: Dict[str, Any], patterns: _ActionPatterns, post: bool = False) -> Tuple[str, str]:
-    """The metadata field that names a write, and the rule: "action" or "compound"."""
+def _mutation_signal(endpoint: Dict[str, Any], patterns: _ActionPatterns, post: bool = False,
+                     evidence: Optional[Any] = None) -> Tuple[str, str]:
+    """The metadata field that names a write, and the rule: "action" or "compound".
+
+    ``evidence`` replaces _read_evidence for the findings only metadata read evidence can clear;
+    classify_read_operation uses it to tell whether such a finding was present at all.
+    """
+    read_evidence_of = _read_evidence if evidence is None else evidence
     raw_identifier = endpoint.get("operation_id", "")
     identifier = _words(raw_identifier)
     identifier_kind = patterns.classify(raw_identifier)
@@ -1246,7 +1252,7 @@ def _mutation_signal(endpoint: Dict[str, Any], patterns: _ActionPatterns, post: 
         if reading == "bare" and index in positions:
             clearable.append(("path", word, True))
     for field, word, homograph in clearable:
-        if post or not _read_evidence(endpoint, word, homograph):
+        if post or not read_evidence_of(endpoint, word, homograph):
             return field, "action"
     for field in ("summary", "description"):
         value = endpoint.get(field, "")
@@ -1345,6 +1351,201 @@ def read_clearance(endpoint: Dict[str, Any]) -> Optional[str]:
     words = {word for segment in path.split("/") if "{" not in segment
              for word in _homograph_piece_words(segment.split(";", 1)[0])}
     return path if words & (_HOMOGRAPHS | _NOUN_HOMOGRAPHS) else None
+
+
+# --- RC-1: WRITE / READ / UNKNOWN classification of a documented read operation -------------------
+#
+# read_only_risk above is the WRITE-signal provider and keeps its decisions. The classification
+# below adds the policy decision: an operation is READ only with consistent positive read evidence,
+# UNKNOWN when it has neither a write signal nor that evidence, and UNKNOWN is refused unless the
+# operator authorizes it. Specification metadata is untrusted: it can corroborate a read, it can
+# never prove that an operation has no side effects.
+
+SOURCE_READ_EVIDENCE = "policy:read_evidence"
+SOURCE_METADATA_CLEARANCE = "specification_metadata_clearance"
+SOURCE_OPERATOR = "operator_authorization"
+SOURCE_BLANKET = "operator_blanket"
+AUTHORIZATION_SOURCES = (SOURCE_READ_EVIDENCE, SOURCE_METADATA_CLEARANCE, SOURCE_OPERATOR, SOURCE_BLANKET)
+
+# Signals that come only from specification metadata; every other signal (the path, an identifier
+# that mixes scripts, an invalid method) is a hard signal that no authorization releases.
+_METADATA_SIGNALS = frozenset({"operation_id", "summary", "description"})
+# Read verbs that both existing read lists agree on (_POST_READ_INTENTS and _READ_EVIDENCE_VERBS):
+# no word is added; ambiguous ones that only one list has (return, download, validate, estimate...)
+# are not evidence of a read.
+_CONSISTENT_READ_VERBS = tuple(verb for verb in _POST_READ_INTENTS if verb in _READ_EVIDENCE_VERBS)
+# "Look up" is the two-word spelling of lookup, which the existing rules already read as a read action.
+_LEADING_CONSISTENT_READ = re.compile(r"^(?:" + _alternation(_word_forms(_CONSISTENT_READ_VERBS)) + r"|look\s+up\b)",
+                                      re.IGNORECASE)
+# operationId namespaces: repos/get (GitHub), BillingService.refundPayment, Orders_GetById.
+_OPERATION_PATH_SEPARATOR = re.compile(r"[/\\\\]")
+_UNKNOWN_READ_REASON = ("Read-only safety policy blocked an operation without consistent read evidence (UNKNOWN); "
+                        "authorize it explicitly with read_authorizations or --authorize-unverified-reads; "
+                        "no request was sent")
+_UNKNOWN_POST_REASON = ("Read-only safety policy blocked a declared read-only POST without consistent read evidence "
+                        "(UNKNOWN); authorize it explicitly with read_authorizations; no request was sent")
+
+
+def _ALWAYS(endpoint: Dict[str, Any], word: str, homograph: bool) -> bool:
+    """Assume read evidence for every clearable finding (to tell whether only such findings exist)."""
+    return True
+
+
+def _NEVER(endpoint: Dict[str, Any], word: str, homograph: bool) -> bool:
+    """Deny read evidence for every clearable finding (to tell whether metadata cleared one)."""
+    return False
+
+
+def operation_method_part(operation_id: Any) -> str:
+    """The method part of an operationId, read namespace-aware, or "" when there is no usable one.
+
+    ``repos/get`` -> ``get``, ``BillingService.getInvoice`` -> ``getInvoice``,
+    ``Orders_GetById`` -> ``GetById``. A missing, blank or synthesized operationId (get_/x) is "".
+    """
+    if not isinstance(operation_id, str) or not operation_id.strip():
+        return ""
+    if _SYNTHESIZED_OPERATION_ID.match(operation_id):
+        return ""
+    last = [piece for piece in _OPERATION_PATH_SEPARATOR.split(operation_id) if piece.strip()]
+    if not last:
+        return ""
+    method = last[-1]
+    parts = _namespace_parts(method)
+    return parts[-1] if parts else method
+
+
+def read_evidence(endpoint: Dict[str, Any]) -> Tuple[bool, str]:
+    """Whether the operation has consistent positive read evidence, and why (a fixed reason code).
+
+    The operationId's method part (namespace-aware) must lead with a read verb; a summary, when
+    present and written with a leading ASCII word, must lead with a read verb as well. A summary
+    alone is never enough. A summary that does not start with an ASCII word (another script) can
+    neither support nor contradict and is reported as not assessed. Values are never returned.
+    """
+    method_part = operation_method_part(endpoint.get("operation_id"))
+    if not method_part:
+        raw = endpoint.get("operation_id")
+        synthesized = isinstance(raw, str) and bool(_SYNTHESIZED_OPERATION_ID.match(raw))
+        return False, "synthesized_operation_id" if synthesized else "no_operation_id"
+    if not _LEADING_CONSISTENT_READ.search(_words(method_part)):
+        return False, "operation_id_not_read"
+    summary = endpoint.get("summary")
+    if isinstance(summary, str) and summary.strip():
+        visible = _visible(summary).strip()
+        if visible[:1].isascii() and visible[:1].isalpha():
+            if not _LEADING_CONSISTENT_READ.search(_words(visible)):
+                return False, "summary_not_read"
+            return True, "operation_id_and_summary_read"
+        return True, "summary_not_assessed"
+    return True, "operation_id_read"
+
+
+def _signal_of(endpoint: Dict[str, Any], post: bool, evidence: Any) -> str:
+    patterns = _POST_PATTERNS if post else _READ_PATTERNS
+    return _mutation_signal(endpoint, patterns, post=post, evidence=evidence)[0]
+
+
+def classify_read_operation(endpoint: Dict[str, Any]) -> Dict[str, Any]:
+    """WRITE, READ or UNKNOWN for a documented GET, HEAD or POST operation.
+
+    Returns ``risk_class``; ``risk`` (the refusal of a WRITE or UNKNOWN); ``hard`` (a WRITE signal no
+    authorization can release); ``operator_clearable`` (a WRITE whose signals come only from
+    metadata or, for GET and HEAD, from an action homograph that read evidence could clear);
+    ``clearance`` (the template such a homograph lets through when the operator authorizes it);
+    ``authorization_source`` for a READ (policy:read_evidence or
+    specification_metadata_clearance); ``evidence`` (a fixed reason code). Nothing is echoed.
+    """
+    try:
+        method = canonical_http_method(endpoint.get("method", ""))
+    except InvalidHttpMethod:
+        return {"risk_class": "WRITE", "risk": invalid_method_risk(), "hard": True, "operator_clearable": False,
+                "clearance": None, "authorization_source": None, "evidence": "invalid_method"}
+    if method not in READ_METHODS and method != "POST":
+        return {"risk_class": "WRITE", "risk": {"safety_reason": _STATE_CHANGING_REASON, "safety_signal": "method"},
+                "hard": True, "operator_clearable": False, "clearance": None, "authorization_source": None,
+                "evidence": "write_method"}
+    post = method == "POST"
+    risk = read_only_risk(endpoint)
+    has_evidence, reason = read_evidence(endpoint)
+    unknown = {"risk_class": "UNKNOWN",
+               "risk": {"safety_reason": _UNKNOWN_POST_REASON if post else _UNKNOWN_READ_REASON,
+                        "safety_signal": "unverified_read"},
+               "hard": False, "operator_clearable": True, "clearance": None, "authorization_source": None,
+               "evidence": reason}
+    if risk is not None:
+        signal = risk.get("safety_signal", "")
+        if post and signal == "post_read_intent":
+            # No read action at all, and nothing names a write either: UNKNOWN, with the refusal the
+            # read-only POST rule has always given.
+            unknown["risk"] = dict(risk)
+            return unknown
+        clearance = None
+        if signal in _METADATA_SIGNALS:
+            clearable = True
+        elif not post and signal == "path":
+            # A path finding is releasable only when read evidence could clear every one of them
+            # (an action homograph); a vocabulary action in the path is hard.
+            assumed = _signal_of(endpoint, False, _ALWAYS)
+            clearable = assumed in _METADATA_SIGNALS or assumed == ""
+            clearance = str(endpoint.get("path", "")) if clearable else None
+        else:
+            clearable = False
+        return {"risk_class": "WRITE", "risk": dict(risk), "hard": not clearable, "operator_clearable": clearable,
+                "clearance": clearance, "authorization_source": None, "evidence": "write_signal"}
+    if not post and _signal_of(endpoint, False, _NEVER):
+        # Only specification metadata cleared an action homograph here: a read on untrusted evidence.
+        return {"risk_class": "READ", "risk": None, "hard": False, "operator_clearable": False, "clearance": None,
+                "authorization_source": SOURCE_METADATA_CLEARANCE, "evidence": "metadata_clearance"}
+    if has_evidence:
+        return {"risk_class": "READ", "risk": None, "hard": False, "operator_clearable": False, "clearance": None,
+                "authorization_source": SOURCE_READ_EVIDENCE, "evidence": reason}
+    return unknown
+
+
+def read_decision(endpoint: Dict[str, Any], *, authorized: bool = False, blanket: bool = False) -> Dict[str, Any]:
+    """The policy decision for one documented read operation.
+
+    ``authorized`` is an explicit per-operation operator authorization (read_authorizations);
+    ``blanket`` is --authorize-unverified-reads, which covers UNKNOWN GET and HEAD operations only.
+    An authorization releases an UNKNOWN operation, or a WRITE whose signals come only from metadata
+    (or a GET/HEAD action homograph read evidence could clear); it never releases a hard signal,
+    and a POST is released only per operation. Returns the classification plus ``allowed``,
+    ``authorization_source`` (when allowed), ``risk`` (when refused), ``operator_clearance`` (a
+    template the operator's authorization lets keep its homograph literal) and
+    ``authorization_ineffective`` (an authorization that could not release a hard signal).
+    """
+    decision = dict(classify_read_operation(endpoint))
+    decision.update({"allowed": False, "operator_clearance": None, "authorization_ineffective": False})
+    if decision["risk_class"] == "READ":
+        decision["allowed"] = True
+        return decision
+    post = str(endpoint.get("method", "")).upper() == "POST"
+    if decision["risk_class"] == "UNKNOWN":
+        if authorized:
+            decision.update({"allowed": True, "authorization_source": SOURCE_OPERATOR, "risk": None})
+        elif blanket and not post:
+            decision.update({"allowed": True, "authorization_source": SOURCE_BLANKET, "risk": None})
+        return decision
+    if authorized and decision["operator_clearable"]:
+        decision.update({"allowed": True, "authorization_source": SOURCE_OPERATOR, "risk": None,
+                         "operator_clearance": decision["clearance"]})
+    elif authorized:
+        decision["authorization_ineffective"] = True
+    return decision
+
+
+_READ_AUTHORIZATION_KEY = re.compile(r"(GET|HEAD|POST) (/\S*)")
+
+
+def read_authorization_key(value: Any) -> Optional[str]:
+    """The canonical ``METHOD /template`` of a read_authorizations entry, or None when it is malformed."""
+    if not isinstance(value, str):
+        return None
+    parts = value.strip().split()
+    if len(parts) != 2:
+        return None
+    key = f"{parts[0].upper()} {parts[1]}"
+    return key if _READ_AUTHORIZATION_KEY.fullmatch(key) else None
 
 
 # Body keys whose string value selects the action a POST endpoint performs:
