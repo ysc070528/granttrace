@@ -6,19 +6,24 @@ Covers:
            operationId, or an excluded verb).
 * F-R4-02: HEAD requests allowed through a GET-only documented route increment that GET operation's
            requests_attempted in read_authorization.unverified_authorized.
+* F-R4-03: ConfigValidator honours read_authorizations for metadata-only WRITE and homograph
+           operations (including operator_clearance on benign filled parameters) while still warning
+           on un-authorized operations, hard write signals, and risky filled parameter values.
 
 Every dynamic check counts requests received by a 127.0.0.1 server.
 """
 
 from __future__ import annotations
 
+import json
 import tempfile
 import unittest
 from pathlib import Path
-from typing import Any, Dict
+from typing import Any, Dict, List, Tuple
 
 import core.scan_safety as scan_safety
 from core.auditor import APISentinelAuditor
+from core.config_validator import ConfigValidator
 from tests import readonly_round4_support as support
 
 ADVERSARIAL_HOMOGRAPHS = [
@@ -215,6 +220,94 @@ class HeadSendAttributionTests(unittest.TestCase):
             }
             self.assertEqual(1, unverified["HEAD /both/{id}"])
             self.assertEqual(1, unverified["GET /both/{id}"])
+
+
+GITHUB_USER_DESCRIPTION = (
+    "Provides publicly available information about someone with a GitHub account. "
+    "Replace `{/privacy}` with `/public` to retrieve only public events."
+)
+
+
+class AuthorizedConfigValidationTests(unittest.TestCase):
+    """F-R4-03: ConfigValidator agrees with read_decision when read_authorizations releases an operation."""
+
+    def setUp(self) -> None:
+        self.folder = Path(tempfile.mkdtemp(prefix="gt-fr403-"))
+        self.spec_path = support.write_spec(
+            self.folder,
+            [
+                ("GET", "/users/{username}", "users/get-by-username", "Get a user"),
+                ("GET", "/gists/{gistId}/star", None, None),
+                ("GET", "/ea1/accounts/{id}/close", None, "Get account close"),
+                ("GET", "/ea1/accounts/{id}/{view}", "getAccountView", "Get an account view"),
+                ("GET", "/items/{itemId}/delete", "getItemDeletion", "Get the item deletion"),
+                ("POST", "/orders/search", "createOrderSearch", "Search orders"),
+            ],
+            descriptions={"GET /users/{username}": GITHUB_USER_DESCRIPTION},
+        )
+        self.raw = json.loads(self.spec_path.read_text(encoding="utf-8"))
+
+    def validate(self, extra: Dict[str, Any]) -> List[Tuple[str, bool, str]]:
+        config = {
+            "identities": support.identities(["username", "gistId", "id", "itemId"]),
+            **extra,
+        }
+        result = ConfigValidator.validate(config, self.raw, spec_path=str(self.spec_path))
+        return [(issue.path, issue.is_warning, issue.message) for issue in result.issues]
+
+    def test_authorized_metadata_write_and_homograph_emit_no_false_refusal_warning(self) -> None:
+        issues = self.validate({
+            "bola": {
+                "GET /users/{username}": {"resource_id_paths": ["id"]},
+                "GET /gists/{gistId}/star": {"resource_id_paths": ["id"]},
+                "POST /orders/search": {"read_only": True, "body": {"limit": 1}},
+            },
+            "read_authorizations": [
+                "GET /users/{username}",
+                "GET /gists/{gistId}/star",
+                "POST /orders/search",
+            ],
+        })
+        self.assertEqual([], issues)
+
+    def test_unauthorized_operations_and_hard_signals_still_warn(self) -> None:
+        unauth = self.validate({
+            "bola": {
+                "GET /users/{username}": {"resource_id_paths": ["id"]},
+                "GET /gists/{gistId}/star": {"resource_id_paths": ["id"]},
+                "GET /ea1/accounts/{id}/close": {"resource_id_paths": ["id"]},
+            },
+            "parameter_values": {
+                "GET /ea1/accounts/{id}/{view}": {"owner": {"view": "close"}},
+            },
+        })
+        by_path = {path: message for path, warning, message in unauth if warning}
+        self.assertIn("sends no request", by_path["bola.GET /users/{username}"])
+        self.assertIn("sends no request", by_path["bola.GET /gists/{gistId}/star"])
+        self.assertIn("UNKNOWN", by_path["bola.GET /ea1/accounts/{id}/close"])
+        # Because GET /ea1/accounts/{id}/close is UNKNOWN and unauthorized, its literal is not cleared,
+        # so filling sibling {view}="close" is warned about as well.
+        self.assertIn("parameter_values.GET /ea1/accounts/{id}/{view}.owner", by_path)
+
+        hard = self.validate({
+            "bola": {"GET /items/{itemId}/delete": {"resource_id_paths": ["id"]}},
+            "read_authorizations": ["GET /items/{itemId}/delete"],
+        })
+        hard_paths = {path for path, warning, _ in hard if warning}
+        self.assertIn("read_authorizations[0]", hard_paths)
+        self.assertIn("bola.GET /items/{itemId}/delete", hard_paths)
+
+    def test_risky_parameter_value_on_authorized_homograph_is_still_caught(self) -> None:
+        issues = self.validate({
+            "identities": support.identities(["username", "id", "itemId"]),
+            "bola": {"GET /gists/{gistId}/star": {"resource_id_paths": ["id"]}},
+            "read_authorizations": ["GET /gists/{gistId}/star"],
+            "parameter_values": {
+                "GET /gists/{gistId}/star": {"owner": {"gistId": "delete"}},
+            },
+        })
+        paths = [path for path, warning, _ in issues if warning]
+        self.assertEqual(["parameter_values.GET /gists/{gistId}/star.owner"], paths)
 
 
 if __name__ == "__main__":
