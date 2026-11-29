@@ -4,6 +4,8 @@ Covers:
 * F-R4-01: specification_metadata_clearance requires consistent positive read evidence (never a
            summary alone, an inconsistent summary, an unseen non-read operationId, a bare homograph
            operationId, or an excluded verb).
+* F-R4-02: HEAD requests allowed through a GET-only documented route increment that GET operation's
+           requests_attempted in read_authorization.unverified_authorized.
 
 Every dynamic check counts requests received by a 127.0.0.1 server.
 """
@@ -134,6 +136,85 @@ class MetadataClearanceConsistencyTests(unittest.TestCase):
             self.assertEqual(("operator_blanket", 4),
                              (unverified["GET /ea1/accounts/{id}/close"]["authorization_source"],
                               unverified["GET /ea1/accounts/{id}/close"]["requests_attempted"]))
+
+
+class HeadSendAttributionTests(unittest.TestCase):
+    """F-R4-02: HEAD requests sent via a GET-only documented route are counted in unverified_authorized."""
+
+    def test_head_on_authorized_get_only_route_records_send_count(self) -> None:
+        folder = Path(tempfile.mkdtemp(prefix="gt-fr402-"))
+        spec = support.write_spec(folder, [
+            ("GET", "/items/{id}", "itemResource", "Item resource"),
+            ("GET", "/h1/accounts/{id}/close", "getAccountClose", "Get the account close"),
+        ])
+        with support.LoopbackRecorder() as server:
+            auditor = APISentinelAuditor(
+                str(spec), server.url, request_delay=0.0,
+                identities_config=support.identities(["id"]),
+                read_authorizations=["GET /items/{id}"],
+            )
+            res1 = auditor._http_request("HEAD", server.url + "/items/1001", identity_name="owner")
+            res2 = auditor._http_request("HEAD", server.url + "/h1/accounts/1001/close", identity_name="owner")
+            self.assertIsNone(res1.refusal)
+            self.assertIsNone(res2.refusal)
+            self.assertEqual([("HEAD", "/items/1001"), ("HEAD", "/h1/accounts/1001/close")], server.requests)
+            unverified = {
+                item["endpoint"]: item
+                for item in auditor.read_authorization_record()["unverified_authorized"]
+            }
+            self.assertEqual(("operator_authorization", 1),
+                             (unverified["GET /items/{id}"]["authorization_source"],
+                              unverified["GET /items/{id}"]["requests_attempted"]))
+            self.assertEqual(("specification_metadata_clearance", 1),
+                             (unverified["GET /h1/accounts/{id}/close"]["authorization_source"],
+                              unverified["GET /h1/accounts/{id}/close"]["requests_attempted"]))
+            self.assertIsNone(auditor._operation_key_for("HEAD", server.url + "/undocumented"))
+
+        with support.LoopbackRecorder() as server:
+            blanket_auditor = APISentinelAuditor(
+                str(spec), server.url, request_delay=0.0,
+                identities_config=support.identities(["id"]),
+                authorize_unverified_reads=True,
+            )
+            res = blanket_auditor._http_request("HEAD", server.url + "/items/1001", identity_name="owner")
+            self.assertIsNone(res.refusal)
+            self.assertEqual([("HEAD", "/items/1001")], server.requests)
+            unverified = {
+                item["endpoint"]: item
+                for item in blanket_auditor.read_authorization_record()["unverified_authorized"]
+            }
+            self.assertEqual(("operator_blanket", 1),
+                             (unverified["GET /items/{id}"]["authorization_source"],
+                              unverified["GET /items/{id}"]["requests_attempted"]))
+
+    def test_head_prefers_documented_head_route_when_both_get_and_head_exist(self) -> None:
+        folder = Path(tempfile.mkdtemp(prefix="gt-fr402-both-"))
+        spec = support.write_spec(folder, [
+            ("GET", "/both/{id}", "bothGetResource", "Both resource"),
+            ("HEAD", "/both/{id}", "bothHeadResource", "Both resource"),
+        ])
+        with support.LoopbackRecorder() as server:
+            auditor = APISentinelAuditor(
+                str(spec), server.url, request_delay=0.0,
+                identities_config=support.identities(["id"]),
+                authorize_unverified_reads=True,
+            )
+            res_head = auditor._http_request("HEAD", server.url + "/both/1001", identity_name="owner")
+            self.assertIsNone(res_head.refusal)
+            unverified = {
+                item["endpoint"]: item["requests_attempted"]
+                for item in auditor.read_authorization_record()["unverified_authorized"]
+            }
+            self.assertEqual(1, unverified["HEAD /both/{id}"])
+            self.assertEqual(0, unverified["GET /both/{id}"])
+            res_get = auditor._http_request("GET", server.url + "/both/1001", identity_name="owner")
+            self.assertIsNone(res_get.refusal)
+            unverified = {
+                item["endpoint"]: item["requests_attempted"]
+                for item in auditor.read_authorization_record()["unverified_authorized"]
+            }
+            self.assertEqual(1, unverified["HEAD /both/{id}"])
+            self.assertEqual(1, unverified["GET /both/{id}"])
 
 
 if __name__ == "__main__":
