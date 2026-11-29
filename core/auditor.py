@@ -678,9 +678,11 @@ class APISentinelAuditor(RequestBuilderMixin, ResultRecorderMixin):
         if path is None:
             return None
         if method in READ_METHODS:
-            for pattern, _, route_method, key in self._read_safety_snapshot().routes:
-                if route_method == method and pattern.fullmatch(path):
-                    return key
+            snapshot = self._read_safety_snapshot()
+            for candidate in (method, "GET") if method == "HEAD" else (method,):
+                for pattern, _, route_method, key in snapshot.routes:
+                    if route_method == candidate and pattern.fullmatch(path):
+                        return key
             return None
         if method == "POST":
             for pattern, endpoint, _, _ in self._method_routes().posts:
