@@ -21,7 +21,6 @@ from core.scan_safety import (
     read_authorization_key,
     read_clearance,
     read_decision,
-    read_only_risk,
 )
 
 
@@ -161,23 +160,30 @@ class SpecChecks(ValidatorBase):
                 if method not in ("GET", "HEAD") and not (
                         method == "POST" and isinstance(policy, dict) and policy.get("read_only") is True):
                     continue
-                risk = read_only_risk(endpoint)
-                if risk is not None:
-                    reported.add(operation)
-                    issues.append(cls._read_only_policy_issue(f"{section}.{operation}", risk))
-                    continue
                 decision = read_decision(endpoint, authorized=operation in authorized)
                 if not decision["allowed"]:
-                    # RC-1: without consistent read evidence the scan refuses the operation (UNKNOWN)
-                    # unless the operator authorizes it; --authorize-unverified-reads is a scan option.
+                    # RC-1: only warn when the policy still refuses the operation after read_authorizations.
                     reported.add(operation)
-                    issues.append(cls._unknown_read_issue(f"{section}.{operation}", decision))
-        # The documented reads whose metadata cleared a homograph or a singular resource literal: a filled
-        # path that routes to one keeps that literal, as in the scan (core.scan_safety.read_clearance).
-        clearances = tuple(cleared for cleared in (read_clearance(endpoint) for endpoint in operations.values())
-                           if cleared is not None)
+                    if decision["risk"].get("safety_signal") == "unverified_read":
+                        issues.append(cls._unknown_read_issue(f"{section}.{operation}", decision))
+                    else:
+                        issues.append(cls._read_only_policy_issue(f"{section}.{operation}", decision["risk"]))
+        # The documented reads whose metadata or operator authorization cleared a homograph or singular
+        # resource literal: a filled path that routes to an allowed one keeps that literal, as in the scan.
+        clearances: List[str] = []
+        for key, endpoint in operations.items():
+            if endpoint.get("method") not in ("GET", "HEAD"):
+                continue
+            decision = read_decision(endpoint, authorized=key in authorized)
+            cleared = read_clearance(endpoint) if decision["risk_class"] == "READ" else decision["operator_clearance"]
+            if cleared:
+                clearances.append(cleared)
         for operation, endpoint in operations.items():
-            if operation in reported or endpoint.get("method") not in ("GET", "HEAD"):
+            method = str(endpoint.get("method", ""))
+            raw_path = str(endpoint.get("path", ""))
+            template_probe = re.sub(r"\{[^}]+\}", "0", raw_path)
+            if (operation in reported or method not in ("GET", "HEAD")
+                    or concrete_path_risk(method, template_probe, read_clearances=clearances) is not None):
                 continue
             for role in ("owner", "visitor"):
                 values, origins = cls._effective_parameter_values(config, operation, role)
@@ -189,14 +195,26 @@ class SpecChecks(ValidatorBase):
                             and not isinstance(values[name], bool):
                         used.append(name)
                         return quote(str(values[name]), safe="")
-                    return match.group(0)
-                path = re.sub(r"\{([^}]+)\}", fill, str(endpoint.get("path", "")))
+                    return "0"
+                path = re.sub(r"\{([^}]+)\}", fill, raw_path)
                 if not used:
                     continue
-                risk = concrete_path_risk(str(endpoint["method"]), path, read_clearances=clearances)
+                risk = concrete_path_risk(method, path, read_clearances=clearances)
                 if risk is not None:
                     reported.add(operation)
-                    origin = origins.get(used[0], f"parameter_values.{operation}.{role}")
+                    culprits = [
+                        name for name in used
+                        if concrete_path_risk(
+                            method,
+                            re.sub(
+                                r"\{([^}]+)\}",
+                                lambda m, n=name: quote(str(values[n]), safe="") if m.group(1) == n else "0",
+                                raw_path,
+                            ),
+                            read_clearances=clearances,
+                        ) is not None
+                    ]
+                    origin = origins.get((culprits or used)[0], f"parameter_values.{operation}.{role}")
                     issues.append(cls._read_only_policy_issue(origin.rsplit(".", 1)[0], risk))
                     break
 
