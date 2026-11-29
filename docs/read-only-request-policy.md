@@ -1,10 +1,15 @@
 # Read-only request policy
 
-GrantTrace must never send a request that changes state unless the operator
-explicitly enabled the gated write checks. This page describes how the
-read-only request policy is layered, what each layer reads and how a refusal
-is reported. It is for maintainers and for code that drives `HttpTransport`
-directly.
+Unless the operator enabled the gated write checks, GrantTrace sends only the
+requests its read-only request policy allows: a documented read operation with
+consistent read evidence, or one the operator explicitly authorized, and only
+when no request signal names a write. The policy lowers the risk of a
+state-changing request; it cannot prove that an operation has no side effects.
+Specification metadata is untrusted, a server can act on a read, and an
+operator authorization moves the decision to the operator (see Read
+classification and Known limits). This page describes how the policy is
+layered, what each layer reads and how a refusal is reported. It is for
+maintainers and for code that drives `HttpTransport` directly.
 
 ## Threat model
 
@@ -32,16 +37,98 @@ sent.
 | Layer (`policy_layer`) | Where | Decides on |
 | --- | --- | --- |
 | configuration validation | `core.config_validator` | identities, method-override headers, read-only POST bodies, before any request |
-| `auditor` | `APISentinelAuditor._http_request` → `_request_risk` | method token; GET/HEAD body; ambiguity; documented template metadata; concrete path; POST `read_only` declaration; write gates |
+| `auditor` | `APISentinelAuditor._http_request` → `_request_risk`, then the read policy gate | method token; GET/HEAD body; ambiguity; documented template metadata; concrete path; POST `read_only` declaration; write gates; for GET and HEAD, route ownership and the operation's read decision (a gate a subclass cannot override) |
 | `transport_request` | `HttpTransport.request_decision` → `request_refusal_risk` | method-override headers, GET/HEAD bodies and body framing headers, write query strings, write POST bodies |
 | `transport_base` | `HttpTransport.request_decision` → `write_authorization_risk`, then `read_policy_decision` → `concrete_request_risk` | method token; write authorization; ambiguity; concrete path below the fixed `base_url` |
-| `transport_guard` | the optional `request_guard` (the auditor installs `_transport_request_risk`) | additional refusals only |
+| `transport_guard` | the optional `request_guard` (the auditor installs `_transport_request_risk`), the optional `post_guard` and `read_guard` (the auditor installs its POST declaration and read policy gates) | additional refusals only |
 
 The transport layers read the `urllib.request.Request` that is about to be
 sent: `get_method()`, `full_url` (after urllib unwrapped `<URL:...>` and
 stripped spaces), the headers urllib keeps (one per case-insensitive name)
 and the JSON body decoded from its bytes. The checked object is the sent
 object.
+
+## Read classification
+
+Each documented GET and HEAD operation, and each POST declared
+`read_only: true`, gets one of three classes when the auditor is built
+(`core.scan_safety.classify_read_operation`):
+
+* **WRITE**: a write signal. The path rules and vocabulary below, a query or
+  body write switch, a method override, or write wording in the operationId,
+  summary or description (`read_only_risk`, the same rules as before).
+* **READ**: no write signal, and consistent read evidence. The method part of
+  the operationId, read after its namespace (`repos/get`,
+  `BillingService.getInvoice`, `Orders_GetById`), leads with a read verb, and
+  the summary, when it begins with an ASCII word, leads with one too. The read
+  verbs are the words both existing read lists share (`get`, `list`, `read`,
+  `fetch`, `find`, `search`, `query`, `show`, `view`, `describe`, `retrieve`,
+  `lookup` and "look up", `browse`, `check`, `count`, `inspect`); no word was
+  added for this rule. A summary alone is never read evidence, nor is a
+  synthesized operationId (`get_/x`); a summary written in another script is
+  not assessed either way.
+* **UNKNOWN**: neither. No operationId, an operationId that leads with another
+  word (`completeCart`, `payrent`, `cartHead`), or a summary that does not
+  lead with a read verb (`getCart` with "Cart resource").
+
+A READ is sent, a WRITE is refused, and an **UNKNOWN operation is refused by
+default** (`safety_signal: unverified_read`, `reason_category:
+safety_policy`). A GET or HEAD request is sent only when it routes to a
+documented operation that the policy allows: a GET to a documented GET, a HEAD
+to a documented GET or HEAD (HTTP defines HEAD as GET without the body). A read
+that routes to no documented operation is refused (`undocumented_read`), except
+a readback the operator configured for a gated write (`readbacks.<op>.path`),
+which still gets its own read decision: having no specification metadata, an
+undocumented readback is UNKNOWN and needs an authorization. A refused documented operation refuses
+every concrete request that may route to it.
+
+### Operator authorization
+
+The operator can release an UNKNOWN operation, or one refused only because of
+its specification metadata:
+
+* `read_authorizations` in the configuration lists exact operation keys
+  (`"GET /carts/{cartId}"`, `"POST /orders/search"`). Each entry releases that
+  operation only; an entry that names no documented operation is a validation
+  error and authorizes nothing.
+* `--authorize-unverified-reads` (Python API: `authorize_unverified_reads=True`)
+  releases every UNKNOWN **GET and HEAD** operation. It never releases a POST,
+  and it never releases a WRITE.
+
+An authorization releases an UNKNOWN operation, a WRITE whose only signals
+come from the operationId, summary or description, and, for GET and HEAD, an
+action homograph in the path that read evidence could have cleared
+(`GET /gists/{id}/star`): the authorization stands in for the read evidence the
+metadata lacks, for that template's literal only. It **never** releases a hard
+signal: a vocabulary action in the path (`/payments/{id}/refund`,
+`/items/{id}/delete`), a filled value that names an action, a query or body
+write switch, a method override, an ambiguous path, or a write method. The
+validation report warns about an authorization that cannot take effect, and a
+POST is still sent only when `bola` declares it `read_only: true` with a body.
+
+### Authorization source
+
+The dry-run plan gives every read operation its `risk_class` and, when the
+policy allows it, its `authorization_source`:
+
+| `authorization_source` | Meaning |
+| --- | --- |
+| `policy:read_evidence` | consistent read evidence in the operationId (and summary) |
+| `specification_metadata_clearance` | specification metadata cleared an action homograph; untrusted semantic evidence, not a verified proof that the operation has no side effects |
+| `operator_authorization` | a `read_authorizations` entry |
+| `operator_blanket` | `--authorize-unverified-reads` |
+
+The plan and the JSON report carry a `read_authorization` record: the policy
+text, the metadata trust statement, whether the blanket authorization was
+given, the configured entries and those that matched nothing, every read
+operation's decision, and `unverified_authorized`, which lists each operation
+allowed without the policy's own read evidence (the last three sources) with
+the number of requests the transport attempted for it. The console prints
+one line per such operation (`Read authorized without read evidence: ...`)
+and the HTML report lists them when there are any, so no unverified read is
+sent silently. `--init-config` lists the operations that need a decision in
+the checklist's `read_authorization_review` (`pending`, with the reason code)
+and those that no authorization releases (`not_releasable`).
 
 ## Path rules
 
@@ -188,9 +275,12 @@ POST may only be stricter.
   documented template whose metadata cleared it, with the same literal in the
   same segment: `core.scan_safety.read_clearance()` names those templates and
   `concrete_path_risk()`, `concrete_request_risk()` and `HttpTransport` take
-  them as `read_clearances`. Values filled into the template are never
-  cleared (`/gists/close/star` is refused), and without clearances every such
-  path is refused.
+  them as `read_clearances`. A template's metadata never clears a value
+  filled into it (`/gists/close/star` is refused). A concrete path is decided
+  as the path it is: one that equals a documented, cleared literal template
+  gets that template's decision whichever template produced it (a sibling
+  `{view}` filled with `close` is sent as `/accounts/{id}/close` would be),
+  and without clearances every such path is refused.
 * A short vocabulary verb (four letters or fewer) written in one case together
   with an object from a closed list is that verb and its object (`payinvoice`,
   `runjob`, `dropall`, `stopall`, `initdb`; the objects are
@@ -247,23 +337,35 @@ made. The transport refuses an encoded slash or backslash in any POST path
 
 ## Target base path
 
-The target's own path is operator configuration and is not read as data on
-every request. Its last segment is what the target URL names: when that segment
-is an action (`http://host/admin/impersonate`, `.../cache/purge`), the auditor
-refuses the target and the transport refuses every request (`safety_signal:
-target_path`) unless the operator opts in with `--allow-action-target-path`
-(Python API: `allow_action_target_path=True`, transport:
-`allow_action_base_path=True`). Earlier segments, and a last segment that ends
-with a service word (`/upload-gateway`, `/payments-api`), are prefixes.
+The target's own path is operator configuration, and every request is sent
+below it. **Every segment** is read with the same rule: when any segment names
+an action (`http://host/admin/impersonate`, `http://host/x4/delete-all/api/v1`,
+`http://host/x5/admin/reset/v2`), the auditor refuses the target and the
+transport refuses every request below it (`safety_signal: target_path`)
+before anything is sent. A segment that ends with a service word
+(`/upload-gateway`, `/payments-api`) is a service name, not an action.
 
-The opt-in relaxes only this check: every request below the target is checked
-as before. Earlier segments that name an action (`/admin/impersonate/api`),
-and a segment that is a bare action homograph (an API Gateway stage named
-`test`, which stays a prefix), are reported as warnings, not refusals:
-`core.scan_safety.target_path_warnings()`, the dry-run plan's
-`target_warnings` (present only when there is one), `--validate-config
---target` and the scan's console output give the segment's position, a fixed
-text and the signal `target_path_prefix` or `target_path_homograph`.
+The operator can authorize such a target:
+
+* `--allow-action-target-path <target path>` (Python API:
+  `allow_action_target_path="<target path>"`, transport:
+  `allow_action_base_path="<target path>"`) authorizes exactly that path, and
+  a target whose path differs (`/x4/delete-all` for `/x4/delete-all/api/v1`) is
+  still refused. This is the recommended form.
+* The flag without a value (`allow_action_target_path=True`) authorizes the
+  configured target, whatever its path.
+
+The authorization covers the target base path only: every operation path, query
+string, body and method below it is still checked (`GET /items/{id}/delete`
+stays refused below an authorized `/x7/delete-all`). The plan and the JSON
+report record it as `target_path_authorization` (`authorization_source:
+operator_authorization`, `scope: exact_path` or `configured_target`, the
+positions of the action segments, never their text), and the console says that
+the target was authorized. A segment that is a bare action homograph (an API
+Gateway stage named `test`) is not refused; it is reported as a warning
+(`core.scan_safety.target_path_warnings()`, the plan's `target_warnings`,
+`--validate-config --target` and the console) with its position, a fixed text
+and the signal `target_path_homograph`.
 
 ## Query strings and bodies
 
@@ -313,6 +415,17 @@ A refusal is reported, never sent:
 
 ## Known limits
 
+* No request check can prove that an operation has no side effects. READ
+  rests on the specification's own words, which are untrusted: a server whose
+  `getReport` operation also deletes a cache is read as READ. An operator
+  authorization (`operator_authorization`, `operator_blanket`) is the
+  operator's decision, not GrantTrace's, and a metadata clearance
+  (`specification_metadata_clearance`) is untrusted semantic evidence; the
+  plan and the report list every operation allowed on either.
+* A POST declared `read_only: true` whose operationId, summary and description
+  consistently describe a read is READ even when the server writes (M5 in the
+  round-three review). The declaration is the operator's: declare only POSTs
+  known to read, and check `read_authorization` in the report.
 * The vocabulary is heuristic and cannot recognise every side effect of an
   unknown API. A read endpoint whose path or documentation names an action in
   words outside the vocabulary and the action-homograph tables, a homograph
@@ -372,9 +485,11 @@ A refusal is reported, never sent:
 * After NFKC normalization, look-alike letters are folded only for the
   Cyrillic, Greek and Armenian letters listed in
   `core.scan_safety._CONFUSABLES`; other confusables are read as written.
-* The target's earlier path segments are not read as data
-  (`/admin/impersonate/api` is a prefix): they are reported as warnings
-  (`target_path_warnings`), not refused; see Target base path.
+* Code that calls `HttpTransport` directly, without the auditor, gets the
+  base policy only: it has no specification, so there is no route ownership and
+  no READ/UNKNOWN decision unless a `read_guard` is supplied, and a path
+  homograph is refused unless `read_clearances` name it. The read-only
+  guarantees above are those of the CLI and of `APISentinelAuditor`.
 * Authentication failures are not policy refusals. When the Visitor's or a
   role's credential has expired or is rejected (401), collection BOLA and the
   RBAC role checks can still conclude SECURE, because they have no proof that

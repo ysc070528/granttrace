@@ -17,11 +17,29 @@ and `consistency: "strong"`, allowlisted PATCH and PUT checks are reported as
 which owns its data, is the only place the full flow runs. DELETE is never sent.
 A POST is sent only for the read-only BOLA comparison, and only when the
 operation's policy declares `read_only: true` with an explicit request body, its
-path, operationId or summary names a read action, and neither its metadata nor
-its concrete path names a mutation. These checks refuse obviously
-state-changing operations but cannot prove that a POST has no side effects:
-declare `read_only` only for operations you have confirmed change nothing. A
-POST is never retried.
+operationId leads with a read action (or the operation is listed in
+`read_authorizations`), and neither its metadata nor its concrete path names a
+mutation. These checks refuse obviously state-changing operations but cannot
+prove that a POST has no side effects: declare `read_only` only for operations
+you have confirmed change nothing. A POST is never retried.
+
+A GET or HEAD is sent only to a documented operation that has consistent read
+evidence (its operationId, and its summary if present, lead with a read verb).
+An operation without that evidence (UNKNOWN) is refused unless you authorize it
+with `read_authorizations` (one operation per entry) or
+`--authorize-unverified-reads` (every UNKNOWN GET and HEAD). An authorization
+is your judgement that the operation only reads; it never releases a path,
+query, body or method-override signal, and the plan, the JSON and HTML reports
+and the console list every operation sent without the policy's own read
+evidence, with its `authorization_source`. Specification wording is untrusted:
+an operation whose metadata describes a read can still change state. See
+[docs/read-only-request-policy.md](docs/read-only-request-policy.md).
+
+A target URL whose path names an action in any segment
+(`https://host/x/delete-all/api/v1`) is refused before any request, because
+every request is sent below it. `--allow-action-target-path <target path>`
+authorizes exactly that path; the plan and the report record the authorization,
+and every request below the target is still checked.
 
 Where the flow does run, every operation must be in the explicit write
 allowlist, and active checks require a JSON request schema plus a configured GET

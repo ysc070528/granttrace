@@ -30,10 +30,14 @@ GitHub 只显示其 HTML 源码，请下载原始文件后用浏览器打开。
 - **看证据，不看状态码。** 只有 Owner 自身请求返回有效响应、Anonymous 请求被明确拒绝、
   且 Visitor 的响应包含 Owner 资源的具体值或标识时，BOLA 才判为 `CONFIRMED`。
   证据不足时判为 `SUSPICIOUS` 或 `INCONCLUSIVE`，不会算作漏洞。
-- **默认安全。** 扫描只读。路径、operationId 或描述带有副作用语义的 GET 在请求前跳过，
-  对外部目标的写入一律拒绝。
+- **默认安全。** 扫描只读。只有 operationId（以及 summary，如果有）表明读取的 GET 才会发送。
+  路径、operationId 或描述带有副作用语义的 GET 在请求前跳过；没有这种读取证据（UNKNOWN）的
+  操作同样跳过，除非你显式授权（`read_authorizations`，或对 GET 使用
+  `--authorize-unverified-reads`），每个获授权的操作都会列在计划和报告中。任何授权都不会放行
+  路径、查询参数、请求体或方法改写信号；对外部目标的写入一律拒绝。
 - **只读 POST 需由你声明。** 查询类 POST（search、lookup、query 等）只有在你声明 `read_only: true`
-  并提供请求体后才会跨身份比较；其路径、operationId 或 summary 必须表明读取动作且不得表明修改
+  并提供请求体后才会跨身份比较；其 operationId 必须以读取动作开头（或你在 `read_authorizations`
+  中授权该操作），路径、operationId 和 summary 不得表明修改
   （包括 getOrCreate、findOrInsert 这类组合名称），请求体也不得要求写入（GraphQL mutation、upsert
   标志、改写 HTTP 方法等），否则不发送任何请求。这些检查只能降低风险，不能证明 POST 没有副作用。
 - **敏感字段线索。** 开启 `detect_sensitive_exposure` 后，Visitor 收到的未脱敏、名称敏感的 Owner 字段
@@ -128,7 +132,10 @@ HTML 报告的界面文字目前为中文，检查理由和证据为英文。
 ## 安全
 
 只测试明确获得授权的系统。GrantTrace 不会向你的 API 发送 PATCH、PUT 或 DELETE，并拒绝对外部目标写入；
-但静态规则无法证明 GET 或你声明为只读的 POST 没有副作用，扫描前请核对 dry-run 计划。
+但静态规则无法证明 GET 或你声明为只读的 POST 没有副作用：规范中的描述不可信，你授权的操作由你负责。
+扫描前请核对 dry-run 计划，包括其中的 `read_authorization` 记录。目标 URL 的路径若表明某个动作
+（`https://host/admin/reset/api`），扫描会拒绝该目标，除非你用 `--allow-action-target-path <路径>`
+授权这个确切路径。
 GrantTrace 自身的漏洞请按 [SECURITY.md](https://github.com/ysc070528/granttrace/blob/main/SECURITY.md) 私下报告。
 
 ## 文档

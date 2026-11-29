@@ -37,13 +37,19 @@ the raw file and open it in a browser.
   explicitly denied, and the Visitor's response contains concrete values or
   identifiers from the Owner's resource. Weaker signals are reported as
   `SUSPICIOUS` or `INCONCLUSIVE`, never as vulnerabilities.
-- **Safe by default.** Scans are read-only. GET operations whose paths,
-  identifiers or descriptions suggest side effects are skipped before any
-  request, and writes against external targets are refused.
+- **Safe by default.** Scans are read-only. A GET is sent only when the
+  operation's operationId (and summary, if it has one) describe a read.
+  Operations whose paths, identifiers or descriptions suggest side effects are
+  skipped before any request, and so are operations without that read evidence
+  (UNKNOWN) until you authorize them (`read_authorizations`, or
+  `--authorize-unverified-reads` for GET); each authorized one is listed in the
+  plan and the report. No authorization releases a path, query, body or
+  method-override signal, and writes against external targets are refused.
 - **Read-only POST, only when you vouch for it.** A query-style POST (search,
   lookup, query...) is compared across identities only after you declare
-  `read_only: true` and give the request body. Its path, operationId or summary
-  must name a read action and must not name a mutation, including a compound
+  `read_only: true` and give the request body. Its operationId must lead with
+  a read action (or you authorize the operation in `read_authorizations`), its
+  path, operationId and summary must not name a mutation, including a compound
   such as getOrCreate or findOrInsert, and the body must not ask for a write
   (a GraphQL mutation, an upsert flag, a method override); otherwise nothing is
   sent. These checks reduce risk but cannot prove a POST has no side effects.
@@ -166,7 +172,11 @@ evidence are in English.
 Only test systems you are explicitly authorized to test. GrantTrace sends no
 PATCH, PUT or DELETE to your API and refuses writes to external targets, but
 static rules cannot prove that a GET, or a POST you declare read-only, has no
-side effects, so review the dry-run plan before a scan. Report vulnerabilities in GrantTrace itself privately, as
+side effects: the specification's wording is untrusted, and an operation you
+authorize is your decision. Review the dry-run plan, including its
+`read_authorization` record, before a scan. A target URL whose path names an
+action (`https://host/admin/reset/api`) is refused unless you authorize that
+exact path with `--allow-action-target-path <path>`. Report vulnerabilities in GrantTrace itself privately, as
 described in [SECURITY.md](https://github.com/ysc070528/granttrace/blob/main/SECURITY.md).
 
 ## Documentation

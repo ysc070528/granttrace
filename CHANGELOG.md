@@ -4,6 +4,33 @@
 
 ### Security
 
+- Every documented GET and HEAD operation, and every POST declared
+  `read_only: true`, is classified WRITE, READ or UNKNOWN. READ needs
+  consistent read evidence: the operationId's method part (read after its
+  namespace: `repos/get`, `Svc.getX`, `Ctrl_GetX`) leads with a read verb and a
+  summary, if present, agrees; a summary alone is not evidence. An UNKNOWN
+  operation (no operationId, or one such as `completeCart` or `payrent`) is
+  refused by default (`safety_signal: unverified_read`). A GET or HEAD is sent
+  only when it routes to a documented operation the policy allows (a HEAD may
+  route to a documented GET); a read that routes to no documented operation is
+  refused (`undocumented_read`), except a configured write readback, which gets
+  its own decision. The read decision is also a gate a subclass cannot
+  override, given to the transport as `read_guard`.
+- The operator can authorize reads: `read_authorizations` lists exact
+  operation keys, and `--authorize-unverified-reads` (Python API:
+  `authorize_unverified_reads=True`) authorizes every UNKNOWN GET and HEAD.
+  An authorization releases an UNKNOWN operation or one refused only by its
+  specification metadata; it never releases a path vocabulary action, a filled
+  value, a query or body write switch, a method override or a write method.
+  `--init-config` lists the operations to review in
+  `read_authorization_review`.
+- The plan and the JSON report give every read operation its `risk_class` and
+  `authorization_source` (`policy:read_evidence`,
+  `specification_metadata_clearance`, `operator_authorization`,
+  `operator_blanket`) in a new top-level `read_authorization` record, which
+  itemizes every operation sent without the policy's own read evidence with the
+  requests attempted for it; the console and the HTML report list them too.
+  Specification metadata is described as untrusted evidence.
 - A documented path template no longer certifies the values filled into it.
   `GET /reports/{kind}` with `kind` filled from an enum, example, default,
   `parameter_values` or identity configuration as `delete` was sent, while the
@@ -138,11 +165,16 @@
   operation (never sent) shows the policy decision. `--validate-config` warns
   about every configured read operation, and every filled value, that the
   read-only policy refuses.
-- A target whose last path segment names an action
-  (`http://host/admin/impersonate`) is refused unless the operator passes
-  `--allow-action-target-path` (Python API: `allow_action_target_path=True`);
-  the transport refuses such a `base_url` by default. Earlier segments and a
-  last segment ending in a service word (`/upload-gateway/api`) are prefixes.
+- A target whose path names an action in any segment
+  (`http://host/admin/impersonate`, `http://host/x/delete-all/api/v1`) is
+  refused before any request, and the transport refuses such a `base_url`.
+  `--allow-action-target-path <target path>` (Python API:
+  `allow_action_target_path="<target path>"`) authorizes exactly that path; the
+  flag without a value authorizes the configured target. The plan and the JSON
+  report record the authorization as `target_path_authorization`, and every
+  request below the target is still checked. A segment ending in a service
+  word (`/upload-gateway/api`) is a service name, and a bare action homograph
+  segment (a `test` stage) is reported as a warning.
 - Words outside the vocabulary that are also common read nouns (`close`,
   `resume`, `resolve`, `complete`, `reverse`, `end`, `leave`, `test`, `fire`,
   `scale`, `star`, `post`) are read by what they act on. With an object they
@@ -304,6 +336,23 @@
   Previously the drafted cookie-only configuration failed validation ("no
   effective authentication material"), and an RBAC role probe on an operation
   that declares an authentication cookie failed with `KeyError`.
+
+### Compatibility
+
+- A scan of a specification whose read operations have no operationId, or one
+  that does not lead with a read verb, now skips those operations
+  (`SKIPPED`, `reason_category: safety_policy`, `safety_signal:
+  unverified_read`) until they are authorized; review the dry-run plan's
+  `read_authorization` record or the `--init-config` checklist.
+- A target with an action in an earlier path segment, which was a warning
+  (`target_path_prefix`), is now refused; authorize the exact path with
+  `--allow-action-target-path <target path>`.
+- New JSON fields, all additive: the top-level `read_authorization` of the
+  dry-run plan and of the scan's `--export-json` report (always present there)
+  and `target_path_authorization` (only when a target path was authorized), and
+  each plan operation's `risk_class` and, when allowed, `authorization_source`.
+  The `granttrace demo` report is unchanged. `report_schema_version` is
+  unchanged; consumers that ignore unknown keys need no change.
 
 ## 2.8.0 - 2026-11-15
 
