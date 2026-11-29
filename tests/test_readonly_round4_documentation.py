@@ -43,7 +43,13 @@ class ReadOnlyContractDocumentationTests(unittest.TestCase):
         # Round three's earlier-segment warning is gone from the current contract.
         self.assertNotIn("target_path_prefix", policy)
         # The H7b wording (IR3-12): a concrete path is decided as the path it is.
-        self.assertIn("A concrete path is decided as the path it is", " ".join(policy.split()))
+        normalized = " ".join(policy.split())
+        self.assertIn("A concrete path is decided as the path it is", normalized)
+        # D-R4-01: Known limitations no longer claims a summary alone clears a homograph in a scan.
+        self.assertNotIn("without an operationId or summary", normalized)
+        self.assertNotIn("add an operationId or summary", normalized)
+        # D-R4-02: Cross-method GET/HEAD fail-closed refusal on the same path is stated explicitly.
+        self.assertIn("either refusal blocks both methods", normalized)
 
     def test_the_configuration_guide_and_security_policy_name_the_authorizations(self) -> None:
         configuration = read("docs/configuration.md")
