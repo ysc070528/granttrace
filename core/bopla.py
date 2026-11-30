@@ -12,7 +12,7 @@ import math
 import re
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 
-from core.authorization import AuthorizationEvidence
+from core.authorization import GATEWAY_ANONYMOUS_DENIAL_REASON, AuthorizationEvidence
 from core.models import HTTPResult, Verdict, json_values_equal
 from core.transactions import get_path, path_parts, paths_collide
 
@@ -212,6 +212,7 @@ class BOPLAEvidence:
         cls, owner: HTTPResult, other: HTTPResult, *, policy: Mapping[str, Any],
         field: Mapping[str, Any], identity: str, visitor_self: Optional[HTTPResult] = None,
         assessments: Optional[Dict[int, Tuple[HTTPResult, Dict[str, Any]]]] = None,
+        anonymous_without_shared_gateway_header: bool = False,
     ) -> Dict[str, Any]:
         """Compare one explicitly selected field and identity, with no inference.
 
@@ -219,6 +220,10 @@ class BOPLAEvidence:
         ``assessments`` dict so each response is parsed once. Assessments are
         only read here; each entry keeps its response alive and is matched by
         identity, so a reused object id can never return another assessment.
+
+        ``anonymous_without_shared_gateway_header``: the Owner sends a shared gateway header that
+        Anonymous does not send with the same value; an Anonymous denial can then be the gateway's
+        and does not conclude SECURE (core.authorization.AuthorizationEvidence.evaluate_auth).
         """
         def assess(result: HTTPResult) -> Dict[str, Any]:
             if assessments is None:
@@ -283,6 +288,9 @@ class BOPLAEvidence:
         if clean:
             evidence["comparison_valid"] = True
             if permission == "deny":
+                if identity == "anonymous" and anonymous_without_shared_gateway_header:
+                    evidence["anonymous_without_shared_gateway_header"] = True
+                    return result(Verdict.INCONCLUSIVE, GATEWAY_ANONYMOUS_DENIAL_REASON, "application_anonymous_denial")
                 return result(Verdict.SECURE, "This exact field rule, identity and selected resource received a clean denial")
             return result(Verdict.INCONCLUSIVE, "Field access was denied despite an explicit allow rule", "positive_allowed_field_access")
         other_values = AuthorizationEvidence.private_values(low["data"], (path,))

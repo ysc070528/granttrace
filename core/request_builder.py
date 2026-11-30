@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import math
 import re
-from typing import TYPE_CHECKING, Any, Callable, Dict, FrozenSet, List, Optional, Set, Tuple
+from typing import TYPE_CHECKING, Any, Callable, Dict, FrozenSet, List, Mapping, Optional, Set, Tuple
 
 from core.config_validator import ConfigValidator
 from core.evidence import (
@@ -117,6 +117,22 @@ class RequestBuilderMixin:
     def _shared_gateway_header_names(self) -> FrozenSet[str]:
         """Headers the operator authorized for sharing (identity_isolation.shared_gateway_headers)."""
         return getattr(self, "_shared_gateway_headers", frozenset())
+
+    def _anonymous_lacks_shared_gateway_header(
+        self, owner_headers: Mapping[str, str], anonymous_headers: Mapping[str, str],
+    ) -> bool:
+        """Whether the Owner's request sends an authorized shared gateway header that Anonymous's does not.
+
+        A gateway can reject such an Anonymous request for the missing (or different) header before
+        the application checks authentication, so its denial is no evidence that the operation
+        requires a per-identity credential. Without an authorized shared header this is always False.
+        """
+        authorized = self._shared_gateway_header_names()
+        if not authorized:
+            return False
+        owner = {str(name).lower(): value for name, value in owner_headers.items()}
+        anonymous = {str(name).lower(): value for name, value in anonymous_headers.items()}
+        return any(name in owner and anonymous.get(name) != owner[name] for name in authorized)
 
     def identity_isolation_record(self) -> Optional[Dict[str, Any]]:
         """The report entry for authorized shared headers (backend binding unverified), or None."""

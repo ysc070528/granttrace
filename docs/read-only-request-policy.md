@@ -577,8 +577,11 @@ A refusal is reported, never sent:
   baseline is INCONCLUSIVE.
 * Owner, Visitor and roles may share a gateway key that Anonymous does not
   carry only when `identity_isolation.shared_gateway_headers` authorizes it;
-  otherwise the configuration is refused. If the backend then identifies callers
-  by that key alone, BROKEN_AUTH can conclude SECURE from the gateway's
-  rejection of Anonymous. The console, the reports and the dry-run plan mark
-  such a scan with `"backend_identity_binding": "unverified"` under
-  `identity_isolation`.
+  otherwise the configuration is refused. The gateway can reject Anonymous for
+  the missing key, so on an operation where the Owner sends the key, BROKEN_AUTH
+  and the Anonymous BOPLA field rules are INCONCLUSIVE instead of SECURE
+  (`anonymous_without_shared_gateway_header`): whether such an operation
+  requires a per-identity credential is not tested. GrantTrace does not verify
+  that the backend identifies callers by their own credential; the console, the
+  reports and the dry-run plan mark such a scan with
+  `"backend_identity_binding": "unverified"` under `identity_isolation`.

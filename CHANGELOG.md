@@ -39,6 +39,9 @@ read the upgrade and compatibility notes before upgrading from 2.7.1.
   dry-run plan and of the scan's `--export-json` report (always present there)
   and `target_path_authorization` (only when a target path was authorized), and
   each plan operation's `risk_class` and, when allowed, `authorization_source`.
+  A BROKEN_AUTH or BOPLA record whose Anonymous request lacked an authorized
+  shared gateway header carries
+  `decision_evidence.anonymous_without_shared_gateway_header: true`.
   The `granttrace demo` report is unchanged. `report_schema_version` is
   unchanged; consumers that ignore unknown keys need no change.
 - Without `GRANTTRACE_COMPARISON_KEY`, the demo produces the same console,
@@ -511,6 +514,16 @@ read the upgrade and compatibility notes before upgrading from 2.7.1.
   be listed. The specification proves only what it declares, so the console,
   the JSON report, the dry-run plan and the HTML report mark such a scan with
   `"backend_identity_binding": "unverified"` under `identity_isolation`.
+- With an authorized shared gateway header, an Anonymous request that does not
+  send it, or sends another value, can be rejected by the gateway for the
+  missing header before the application checks authentication. On an operation
+  where the Owner sends the header, BROKEN_AUTH and the Anonymous BOPLA field
+  rules are therefore INCONCLUSIVE instead of SECURE
+  (`decision_evidence.anonymous_without_shared_gateway_header`), and the report
+  notices say so instead of stating that SECURE cannot occur. A backend that
+  identifies every holder of the key as the Owner was reported with SECURE
+  authentication; 2.7.1, which accepted such a shared key without any opt-in,
+  reports it the same way.
 - Terminal output of `granttrace diff` escapes the markers a CI runner reads
   as workflow commands in every mode: the bracket of `##[` is printed as
   `\u005b` and the first colon of a leading `::` as `\u003a`. A role or

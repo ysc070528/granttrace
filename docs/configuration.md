@@ -302,7 +302,9 @@ PUT 的配置能解析不表示可执行。普通外部 PUT 始终受权威状�
 - 控制台打印 `[WARN] identity_isolation.shared_gateway_headers authorizes ...`。
 - JSON 报告和 `--dry-run` 计划增加顶层 `identity_isolation`：`shared_gateway_headers`（配置授权的名称）、`shared_in_scan`（本次实际以相同值共享的名称）、`"authorized_by": "configuration"`、`"backend_identity_binding": "unverified"` 和说明文字。
 - HTML 报告在范围提示前显示“身份隔离提示：共享网关请求头已获配置授权，但后端身份绑定未验证”。
-- 结论解读：若后端只按共享请求头识别调用者，多个身份会被当成同一调用者，可能出现 `CONFIRMED` 或 `SUSPICIOUS`（需人工确认），也可能因基线失败而 `INCONCLUSIVE`；不会因此出现 `SECURE`，因为 `SECURE` 要求同一请求上不同身份得到不同的授权结果。凭据失效导致的虚假 `SECURE` 不在此规则范围内（见下文）。
+- 结论解读：若后端只按共享请求头识别调用者，多个身份会被当成同一调用者，可能出现 `CONFIRMED` 或 `SUSPICIOUS`（需人工确认），也可能因基线失败而 `INCONCLUSIVE`。
+- Anonymous 不发送共享请求头（或发送的值不同）时，网关可能因缺少该请求头而拒绝它，这种拒绝不能说明操作要求每个身份的独立凭据。因此在 Owner 发送该请求头的操作上，`BROKEN_AUTH` 和以 Anonymous 为主体的 BOPLA 字段规则记为 `INCONCLUSIVE`（`decision_evidence.anonymous_without_shared_gateway_header: true`），不记为 `SECURE`；这些操作的认证要求本次未得到检验。
+- 其他 `SECURE` 结论要求发送相同共享请求头的身份得到不同的授权结果，只按共享请求头识别调用者的后端不会产生这种结果。凭据失效导致的虚假 `SECURE` 不在此规则范围内（见下文）。
 
 升级说明：此前接受的配置若让多个身份以相同值发送可能识别调用者的请求头（例如共享的 `X-API-Key`、`X-Gateway-Token`、`Ocp-Apim-Subscription-Key`），现在会在配置验证和构造时被拒绝（退出码 2），不发送任何请求。处理方式：为每个身份配置各自的值；或确认它是应用级网关密钥后，在规范中声明它并让每个操作同时要求每个身份的独立凭据，再把它列入 `identity_isolation.shared_gateway_headers`。不要通过让 Visitor 省略该请求头来绕过：缺少网关密钥的请求会被拒绝，这种拒绝可能被误读为授权拒绝。
 

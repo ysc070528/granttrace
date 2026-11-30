@@ -23,8 +23,11 @@ mutation. These checks refuse obviously state-changing operations but cannot
 prove that a POST has no side effects: declare `read_only` only for operations
 you have confirmed change nothing. A POST is never retried.
 
-A GET or HEAD is sent only to a documented operation that has consistent read
-evidence (its operationId, and its summary if present, lead with a read verb).
+A GET or HEAD is sent only to a documented operation whose operationId leads
+with a read verb and whose summary, if present, does not name a write the
+policy recognises. A summary is only a veto, never read evidence: a write it
+describes in words outside the policy's vocabulary, or in the passive voice, is
+not recognised.
 An operation without that evidence (UNKNOWN) is refused unless you authorize it
 with `read_authorizations` (one operation per entry) or
 `--authorize-unverified-reads` (every UNKNOWN GET and HEAD). An authorization

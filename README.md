@@ -38,13 +38,14 @@ the raw file and open it in a browser.
   identifiers from the Owner's resource. Weaker signals are reported as
   `SUSPICIOUS` or `INCONCLUSIVE`, never as vulnerabilities.
 - **Safe by default.** Scans are read-only. A GET is sent only when the
-  operation's operationId (and summary, if it has one) describe a read.
-  Operations whose paths, identifiers or descriptions suggest side effects are
-  skipped before any request, and so are operations without that read evidence
-  (UNKNOWN) until you authorize them (`read_authorizations`, or
-  `--authorize-unverified-reads` for GET); each authorized one is listed in the
-  plan and the report. No authorization releases a path, query, body or
-  method-override signal, and writes against external targets are refused.
+  operation's operationId leads with a read verb; a summary can only veto it.
+  Operations whose paths, identifiers or descriptions name a side effect the
+  policy recognises are skipped before any request, and so are operations
+  without that read evidence (UNKNOWN) until you authorize them
+  (`read_authorizations`, or `--authorize-unverified-reads` for GET); each
+  authorized one is listed in the plan and the report. No authorization releases
+  a path, query, body or method-override signal, and writes against external
+  targets are refused.
 - **Read-only POST, only when you vouch for it.** A query-style POST (search,
   lookup, query...) is compared across identities only after you declare
   `read_only: true` and give the request body. Its operationId must lead with

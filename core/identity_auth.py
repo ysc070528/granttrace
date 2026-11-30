@@ -67,8 +67,11 @@ UNVERIFIED_BINDING_NOTICE = (
     "identity_isolation.shared_gateway_headers authorizes them and every operation where they apply also "
     "requires a per-identity credential. GrantTrace does not verify that the server identifies the caller by "
     "that per-identity credential: a CONFIRMED or SUSPICIOUS result can come from the server treating the "
-    "identities as one caller. A SECURE result needs different authorization outcomes for the identities on the "
-    "same request, which a server that identifies callers by the shared header alone does not produce."
+    "identities as one caller. Where the Owner sends one of these headers and Anonymous does not send the same "
+    "value, the gateway can reject Anonymous for the missing header, so BROKEN_AUTH and the Anonymous BOPLA "
+    "field rules are INCONCLUSIVE there instead of SECURE. The other SECURE results need different authorization "
+    "outcomes for identities that send the same shared header; an expired or rejected Visitor or role "
+    "credential can still produce them (see the known limits)."
 )
 
 

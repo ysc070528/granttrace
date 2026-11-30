@@ -16,6 +16,13 @@ from core.diff import ResponseDiffEngine
 from core.models import HTTPResult, Verdict, json_values_equal
 from core.transactions import get_path, path_parts
 
+# Why a clean Anonymous denial cannot conclude SECURE when Anonymous lacks the shared gateway header.
+GATEWAY_ANONYMOUS_DENIAL_REASON = (
+    "Anonymous was denied, but it does not send the shared gateway header the Owner sends "
+    "(identity_isolation.shared_gateway_headers): the gateway can reject it for the missing header, "
+    "so the denial does not show that the operation requires a per-identity credential"
+)
+
 
 class AuthorizationEvidence:
     """Evaluate responses without making requests or changing resource state."""
@@ -110,10 +117,21 @@ class AuthorizationEvidence:
     def evaluate_auth(
         cls, owner: HTTPResult, anonymous: HTTPResult, *, requires_auth: bool,
         expected_public: bool = False, private_data_paths: Iterable[str] = (), not_found_is_denial: bool = False,
+        anonymous_without_shared_gateway_header: bool = False,
     ) -> Dict[str, Any]:
+        """Decide BROKEN_AUTH from the Owner baseline and the Anonymous response.
+
+        ``anonymous_without_shared_gateway_header``: the Owner sends a shared gateway header
+        (identity_isolation.shared_gateway_headers) that Anonymous does not send with the same
+        value. A gateway can reject that request for the missing header before the application
+        checks authentication, so its clean denial does not show that the operation requires a
+        per-identity credential, and does not conclude SECURE.
+        """
         own, anon, _, evidence = cls._evidence(
             owner, anonymous, anonymous, private_data_paths, "anonymous", not_found_is_denial)
         evidence.update({"requires_auth": requires_auth, "expected_public": expected_public})
+        if anonymous_without_shared_gateway_header:
+            evidence["anonymous_without_shared_gateway_header"] = True
         if not own["complete"] or not anon["complete"]:
             return cls._result(Verdict.INCONCLUSIVE, "An authentication response is incomplete or failed transport", evidence)
         if expected_public:
@@ -128,6 +146,9 @@ class AuthorizationEvidence:
         if not cls.valid(own):
             return cls._result(Verdict.INCONCLUSIVE, "A valid Owner baseline is required for authentication conclusions", evidence)
         if evidence["anonymous_denial_body_clean"]:
+            if anonymous_without_shared_gateway_header:
+                evidence["missing_evidence"].append("application_anonymous_denial")
+                return cls._result(Verdict.INCONCLUSIVE, GATEWAY_ANONYMOUS_DENIAL_REASON, evidence)
             return cls._result(Verdict.SECURE, "Anonymous access was denied with a clean response and a valid Owner baseline", evidence)
         if evidence["matched_private_data_paths"]:
             if cls.valid(anon):

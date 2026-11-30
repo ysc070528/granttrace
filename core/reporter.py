@@ -458,7 +458,10 @@ class SecurityReportGenerator:
             f"<li>{cls._escape('本次扫描中由多个身份以相同值发送：' + in_scan)}</li>"
             "<li>规范要求这些请求头与每个身份自己的凭据同时出现；GrantTrace 不验证服务端是否按该独立凭据识别调用者。"
             "CONFIRMED 或 SUSPICIOUS 结论可能来自服务端把多个身份当成同一调用者，需人工确认。"
-            "SECURE 结论要求同一请求上不同身份得到不同的授权结果，仅凭共享请求头识别调用者的服务端不会产生这种结果。</li>"
+            "Owner 发送这些请求头而 Anonymous 未以相同值发送时，网关可能因缺少请求头拒绝 Anonymous，"
+            "因此这些操作上的 BROKEN_AUTH 和 Anonymous 的 BOPLA 字段规则记为 INCONCLUSIVE，不记为 SECURE。"
+            "其他 SECURE 结论要求发送相同共享请求头的身份得到不同的授权结果；"
+            "Visitor 或角色凭据失效、被拒绝时仍可能产生这类结论（见已知限制）。</li>"
             "</ul></div>"
         )
 
