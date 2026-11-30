@@ -245,6 +245,7 @@ class ExpandedDetectionTests(unittest.TestCase):
                 allow_write_tests=allow_write_tests,
                 bola_config=default_config.get("bola", {}),
                 parameter_values=default_config.get("parameter_values", {}),
+                authorize_unverified_reads=True,
             )
 
     @staticmethod

@@ -71,7 +71,10 @@ class ReadbackParameterTests(unittest.TestCase):
             parameter_values={"id": "7", "view": "summary"},
         )
         self.assertTrue(ConfigValidator.validate(config).is_valid)
-        auditor = APISentinelAuditor(str(ROOT / "openapi.json"), "https://example.invalid")
+        # Round four: an undocumented GET is sent only as a readback the operator configured, so the
+        # auditor is given the configuration the mapping comes from.
+        auditor = APISentinelAuditor(str(ROOT / "openapi.json"), "https://example.invalid",
+                                     readback_config=config["readbacks"], authorize_unverified_reads=True)
         mapping = config["readbacks"]["PATCH /items/{id}"]
         with patch.object(auditor, "_http_request", return_value=HTTPResult(200, '{}')):
             url, _ = auditor._readback_result(

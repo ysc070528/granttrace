@@ -22,7 +22,7 @@ import urllib.error
 import urllib.request
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
-from typing import Any, Callable, Dict, Mapping, Optional, Tuple
+from typing import Any, Callable, Dict, Iterable, Mapping, Optional, Tuple, Union
 
 from core import __version__
 from core.models import HTTPResult
@@ -34,6 +34,9 @@ from core.scan_safety import (
     method_override_risk,
     query_write_risk,
     read_only_body_risk,
+    target_path_authorization_matches,
+    target_path_risk,
+    write_method_override_risk,
 )
 
 # An additional, refusal-only request policy: guard(method, url) receives the
@@ -47,12 +50,95 @@ _METHOD_OVERRIDE_REASON = ("Read-only safety policy blocked a request with a hea
                            "to one that can change state; no request was sent")
 
 # Where a refusal was decided; recorded as HTTPResult.refusal["policy_layer"].
-LAYER_REQUEST = "transport_request"  # method-override headers, write query strings, write POST bodies
-LAYER_BASE = "transport_base"  # the method token and the concrete-request policy below base_url
+LAYER_REQUEST = "transport_request"  # method-override headers, read bodies, write query strings, write POST bodies
+LAYER_BASE = "transport_base"  # the method token, write authorization and the concrete-request policy
 LAYER_GUARD = "transport_guard"  # the optional, refusal-only request_guard
 
-# The methods the auditor uses to read; PATCH and PUT are the separately gated writes.
+# The methods the auditor uses to read; every other method is a write that needs a WriteAuthorization.
 _READ_METHODS = frozenset({"GET", "HEAD", "POST"})
+# GET and HEAD have no body (RFC 9110 sections 9.3.1 and 9.3.2: a body has no defined meaning
+# and some implementations reject or misread it); POST carries the declared read-only query.
+_BODYLESS_METHODS = frozenset({"GET", "HEAD"})
+_READ_BODY_REASON = ("Read-only safety policy blocked a GET or HEAD request that carries a body or announces one "
+                     "in its headers; no request was sent")
+_WRITE_REASON = ("Transport write policy blocked a request whose method is not GET, HEAD or POST without an "
+                 "explicit, unused write authorization for this method and URL; no request was sent")
+
+
+class WriteAuthorization:
+    """Explicit permission to send one request with one state-changing method to one URL.
+
+    ``HttpTransport`` sends GET, HEAD and POST under the read-only rules and refuses every other
+    method unless ``send`` receives an authorization that names exactly the canonical method and
+    the URL urllib sends. An authorization is used up by the first request it lets through, so it
+    cannot be replayed; a refused request does not use it. It does not relax any other rule
+    (method-override headers, the request guard). It cannot name GET, HEAD or POST: a read
+    request is never authorized to write. ``repr`` does not show the URL.
+    """
+
+    __slots__ = ("_method", "_url", "_used", "_lock")
+
+    def __init__(self, method: str, url: str) -> None:
+        canonical = canonical_http_method(method)  # InvalidHttpMethod is a ValueError
+        if canonical in _READ_METHODS:
+            raise ValueError("a write authorization cannot name GET, HEAD or POST")
+        if not isinstance(url, str) or not str.strip(url):
+            raise ValueError("a write authorization needs the URL it allows")
+        self._method = canonical
+        self._url = str.__str__(url)
+        self._used = False
+        self._lock = threading.Lock()
+
+    @property
+    def method(self) -> str:
+        return self._method
+
+    @property
+    def url(self) -> str:
+        return self._url
+
+    def allows(self, method: str, url: str) -> bool:
+        """Whether this unused authorization names exactly ``method`` and ``url``."""
+        with self._lock:
+            return not self._used and method == self._method and url == self._url
+
+    def use(self, method: str, url: str) -> bool:
+        """Use this authorization for ``method`` and ``url``; True only the first time it matches."""
+        with self._lock:
+            if self._used or method != self._method or url != self._url:
+                return False
+            self._used = True
+            return True
+
+    def __repr__(self) -> str:
+        return f"WriteAuthorization(method={self._method!r})"
+
+    # A copy would be a second unused authorization for the same write, so neither copying nor
+    # serialization is supported; create one authorization per request instead.
+    def __copy__(self) -> "WriteAuthorization":
+        raise TypeError("a WriteAuthorization cannot be copied; create one for each request")
+
+    def __deepcopy__(self, memo: Any) -> "WriteAuthorization":
+        raise TypeError("a WriteAuthorization cannot be copied; create one for each request")
+
+    def __reduce_ex__(self, protocol: Any) -> Any:
+        raise TypeError("a WriteAuthorization cannot be serialized")
+
+
+def _announces_body(headers: Mapping[str, str]) -> bool:
+    """True when the headers frame a body: any Transfer-Encoding, or a Content-Length other than 0."""
+    for name, value in headers.items():
+        key = str(name).strip().lower()
+        if key == "transfer-encoding":
+            return True
+        if key == "content-length" and str(value).strip() != "0":
+            return True
+    return False
+
+
+def read_body_risk() -> Dict[str, str]:
+    """The refusal for a GET or HEAD request that carries or announces a body."""
+    return {"safety_reason": _READ_BODY_REASON, "safety_signal": "request_body"}
 
 
 def request_refusal_risk(method: str, url: str, headers: Mapping[str, str],
@@ -63,11 +149,12 @@ def request_refusal_risk(method: str, url: str, headers: Mapping[str, str],
     (core.scan_safety), applied by ``send`` to the request urllib is about to
     send, so they hold however the auditor was built and whatever changed after
     it was built: no request may carry a header that overrides the HTTP method
-    to one that can change state; no read request (GET, HEAD, or POST, which the
+    to one that can change state; a GET or HEAD request carries no body and no
+    header that announces one; no read request (GET, HEAD, or POST, which the
     auditor sends only to operations declared read-only) may carry a query
     string that asks for a write; and no POST may carry a body that asks for a
-    write. PATCH and PUT, the writes of the separately gated mass-assignment
-    check, keep their bodies and queries.
+    write. Authorized writes (see WriteAuthorization) keep their bodies and
+    queries.
     """
     if any(method_override_risk(str(name), str(value)) for name, value in headers.items()):
         return {"safety_reason": _METHOD_OVERRIDE_REASON, "safety_signal": "method_override_header"}
@@ -75,6 +162,13 @@ def request_refusal_risk(method: str, url: str, headers: Mapping[str, str],
         method = canonical_http_method(method)
     except InvalidHttpMethod:
         return invalid_method_risk()
+    if method in _BODYLESS_METHODS and (data is not None or _announces_body(headers)):
+        return read_body_risk()
+    if method not in _READ_METHODS:
+        # An authorized write names one method; it may not ask the server to run another one.
+        override = write_method_override_risk(method, url, data)
+        if override:
+            return override
     if method in _READ_METHODS:
         query = query_write_risk(url)
         if query:
@@ -84,6 +178,25 @@ def request_refusal_risk(method: str, url: str, headers: Mapping[str, str],
         if risk:
             return dict(risk)
     return None
+
+
+def write_authorization_risk(method: str, url: str, authorization: object) -> Optional[Dict[str, str]]:
+    """The write-authorization decision for one request, or None; never raises.
+
+    GET, HEAD and POST need no authorization and must not carry one: an authorization is only
+    ever for the write it names. Any other valid method needs an unused WriteAuthorization for
+    exactly this canonical method and URL.
+    """
+    try:
+        method = canonical_http_method(method)
+    except InvalidHttpMethod:
+        return invalid_method_risk()
+    if authorization is None and method in _READ_METHODS:
+        return None
+    if (isinstance(authorization, WriteAuthorization) and method not in _READ_METHODS
+            and authorization.allows(method, url)):
+        return None
+    return {"safety_reason": _WRITE_REASON, "safety_signal": "write_authorization"}
 
 
 def request_refusal(method: str, url: str, headers: Mapping[str, str], data: Optional[Any]) -> Optional[str]:
@@ -148,7 +261,9 @@ class HttpTransport:
        class's configuration: the method must be a single RFC 9110 token (it is
        checked and sent in one canonical upper-case spelling), and a GET, HEAD
        or POST must not have an ambiguous URL or a state-changing concrete path
-       below ``base_url`` (core.scan_safety.concrete_request_risk). It depends
+       below ``base_url`` (core.scan_safety.concrete_request_risk); a ``base_url``
+       whose own path names an action refuses every request unless the transport
+       was built with ``allow_action_base_path``. It depends
        only on core.scan_safety and on ``base_url``, which is fixed when the
        transport is built; not on ``request_guard`` and not on any auditor
        method. ``base_url`` is the operator's configured target: its own path
@@ -174,11 +289,16 @@ class HttpTransport:
     ``_transport_request_risk`` and the like) is not a supported extension: it
     changes only the auditor's additional layer, never the base policy.
 
-    Scope: the read-only rules apply to GET, HEAD and POST, the methods the
-    auditor reads with. A valid PATCH, PUT, DELETE or other method passed to
-    ``send`` directly is sent (only a method-override header is refused for
-    every method): the auditor gates its own writes separately, and this class
-    is not a read-only sandbox for arbitrary callers.
+    Writes: the read-only rules apply to GET, HEAD and POST, the methods the
+    auditor reads with; a GET or HEAD never carries a body. Every other valid
+    method (PATCH, PUT, DELETE, OPTIONS, TRACE, WebDAV and extension methods)
+    is refused unless ``send`` receives a WriteAuthorization for exactly that
+    method and the URL urllib sends; the authorization is used once and relaxes
+    no other rule. The auditor issues one only under its write gates. POST is
+    not a write here: it is sent when its path and body pass the read-only
+    rules, because this class cannot see the operator's ``read_only``
+    declaration; the auditor refuses a POST to an operation not declared
+    read-only.
     """
 
     # Rate limiting: only idempotent reads are retried. A write may already have
@@ -197,9 +317,29 @@ class HttpTransport:
         insecure_ssl: bool,
         request_guard: Optional[RequestGuard] = None,
         base_url: str = "",
+        allow_action_base_path: Union[bool, str] = False,
+        read_clearances: Iterable[str] = (),
+        post_guard: Optional[RequestGuard] = None,
+        read_guard: Optional[RequestGuard] = None,
     ) -> None:
         self.request_guard = request_guard
+        # Asked about every POST before request_guard, fixed when the transport is built: the auditor
+        # passes its declaration check here so that a subclass that overrides the auditor's policy
+        # methods, or calls the transport directly, still sends only declared read-only POSTs.
+        self._post_guard = post_guard
+        # Asked about every GET and HEAD, fixed when the transport is built: the auditor passes its read
+        # policy decision here (RC-1: an UNKNOWN or refused documented read), so that overriding the
+        # auditor's policy methods, or calling the transport directly, does not open it either.
+        self._read_guard = read_guard
         self._base_url = str(base_url or "")
+        # Documented GET/HEAD templates whose metadata cleared an action homograph or a singular
+        # resource name (core.scan_safety.read_clearance). Fixed here like base_url; without them
+        # every such concrete path is refused.
+        self._read_clearances = tuple(str(template) for template in read_clearances)
+        # The base path is not read as data on every request, so a base path that itself names an
+        # action (/admin/impersonate) refuses every request unless the operator opted in.
+        self._base_path_risk = None if (not self._base_url or target_path_authorization_matches(
+            self._base_url, allow_action_base_path)) else target_path_risk(self._base_url)
         self.request_delay = request_delay
         self.request_timeout = request_timeout
         self.max_response_bytes = max_response_bytes
@@ -268,12 +408,30 @@ class HttpTransport:
         exception) or that is malformed (see RequestGuard) refuses the request.
         This method never raises.
         """
+        if self._base_path_risk is not None:
+            return refusal_decision(self._base_path_risk, LAYER_BASE)
         try:
-            base = concrete_request_risk(method, url, self._base_url)
+            base = concrete_request_risk(method, url, self._base_url, read_clearances=self._read_clearances)
         except Exception:
             return refusal_decision(None, LAYER_BASE)
         if base is not None:
             return refusal_decision(base, LAYER_BASE)
+        read_guard = self._read_guard
+        if read_guard is not None:
+            try:
+                read = None if canonical_http_method(method) not in ("GET", "HEAD") else read_guard(method, url)
+            except Exception:
+                return refusal_decision(None, LAYER_GUARD)
+            if read is not None:
+                return refusal_decision(read, LAYER_GUARD)
+        post_guard = self._post_guard
+        if post_guard is not None:
+            try:
+                declared = None if canonical_http_method(method) != "POST" else post_guard(method, url)
+            except Exception:
+                return refusal_decision(None, LAYER_GUARD)
+            if declared is not None:
+                return refusal_decision(declared, LAYER_GUARD)
         guard = self.request_guard
         if guard is None:
             return None
@@ -288,28 +446,42 @@ class HttpTransport:
         decision = self.read_policy_decision(method, url)
         return None if decision is None else decision["safety_reason"]
 
-    def request_decision(self, request: urllib.request.Request) -> Optional[Dict[str, str]]:
-        """The whole read-only decision for ``request`` exactly as urllib will send it, or None.
+    def request_decision(self, request: urllib.request.Request,
+                         write_authorization: Optional[WriteAuthorization] = None) -> Optional[Dict[str, str]]:
+        """The whole decision for ``request`` exactly as urllib will send it, or None.
 
         Every rule reads the sent object: the method ``get_method()`` returns,
         ``full_url`` after urllib unwrapped and stripped the URL, the headers
         as urllib holds them (one value per case-insensitive name) and the JSON
         body decoded from the encoded bytes, so a tuple is checked as the array
-        it becomes. The request rules run first, then the path policy. A check
-        that cannot run refuses the request; this method never raises.
+        it becomes. The request rules run first (a GET or HEAD body is refused
+        before it is decoded), then the write authorization, then the path
+        policy. A check that cannot run refuses the request; this method never
+        raises. It does not use up ``write_authorization``; ``send`` does.
         """
         try:
             method = request.get_method()
             url = request.full_url
             data = request.data
+            headers = dict(request.header_items())
             if data is not None and not isinstance(data, (bytes, bytearray)):
                 raise TypeError("the request body must be encoded bytes")
-            body = None if data is None else json.loads(data)
-            risk = request_refusal_risk(method, url, dict(request.header_items()), body)
+            try:
+                bodyless = canonical_http_method(method) in _BODYLESS_METHODS
+            except InvalidHttpMethod:
+                bodyless = False  # request_refusal_risk refuses the method itself
+            if data is not None and bodyless:
+                risk: Optional[Dict[str, str]] = read_body_risk()
+            else:
+                body = None if data is None else json.loads(data)
+                risk = request_refusal_risk(method, url, headers, body)
         except Exception:
             return refusal_decision(None, LAYER_REQUEST)
         if risk is not None:
             return refusal_decision(risk, LAYER_REQUEST)
+        write = write_authorization_risk(method, url, write_authorization)
+        if write is not None:
+            return refusal_decision(write, LAYER_BASE)
         return self.read_policy_decision(method, url)
 
     def read_limited(self, response) -> Tuple[str, bool]:  # noqa: ANN001
@@ -329,6 +501,7 @@ class HttpTransport:
         *,
         on_attempt: Callable[[], None] = _nothing,
         on_response: Callable[[], None] = _nothing,
+        write_authorization: Optional[WriteAuthorization] = None,
     ) -> HTTPResult:
         """Send one request without throttling; the caller calls ``throttle`` first.
 
@@ -337,7 +510,9 @@ class HttpTransport:
         sent in its canonical spelling, the one every check uses; a method that
         is not a single valid token, or a request that ``request_decision``
         rejects, is returned as a failed result before either callback runs: no
-        connection is opened and nothing is counted as attempted. A refused
+        connection is opened and nothing is counted as attempted. A method other
+        than GET, HEAD and POST is sent only with a ``write_authorization`` for
+        exactly that method and URL, which the request then uses up. A refused
         result carries the structured decision in ``HTTPResult.refusal``; a
         result with an error and no ``refusal`` is a transport failure.
         """
@@ -357,9 +532,13 @@ class HttpTransport:
                 encoded_data = json.dumps(data, ensure_ascii=False, allow_nan=False).encode("utf-8")
             request = urllib.request.Request(url, data=encoded_data, method=method, headers=request_headers)
             # One decision on the object urllib sends; it never raises and refuses what it cannot check.
-            refusal = self.request_decision(request)
+            refusal = self.request_decision(request, write_authorization)
             if refusal is not None:
                 return _refused(refusal)
+            if write_authorization is not None and not write_authorization.use(request.get_method(),
+                                                                                request.full_url):
+                # Another request used this authorization after the decision above.
+                return _refused(refusal_decision(write_authorization_risk(method, url, None), LAYER_BASE))
             on_attempt()
             try:
                 response = self.opener.open(request, timeout=self.request_timeout)

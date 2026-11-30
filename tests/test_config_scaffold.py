@@ -398,8 +398,12 @@ class HeaderCookieAndPutDraftTests(unittest.TestCase):
         operation = self.spec_data["paths"]["/orders/{order_id}"]["get"]
         operation["parameters"] = [item for item in operation["parameters"] if item["name"] != "prefs"]
         self.spec.write_text(json.dumps(self.spec_data), encoding="utf-8")
-        draft, _ = build_config_scaffold(str(self.spec))
+        draft, checklist = build_config_scaffold(str(self.spec))
         del draft[DRAFT_KEY]
+        # Round four: the GET has no operationId (no read evidence), so the checklist lists it for review
+        # and the operator, having confirmed that it only reads, authorizes it.
+        self.assertEqual([self.GET], [item["operation"] for item in checklist["read_authorization_review"]["pending"]])
+        draft["read_authorizations"] = [self.GET]
         for identity, number in (("owner", "1001"), ("visitor", "1002")):
             draft["identities"][identity].update({"id": number, "token": f"Bearer {identity}-test-credential"})
             draft["identities"][identity]["headers"].update(

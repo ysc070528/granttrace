@@ -381,10 +381,13 @@ class PathKeyValueTests(_LoopbackCase):
     def test_values_in_data_positions_are_data(self) -> None:
         # The router never dispatches on these: a matrix value, a later array element, a
         # value behind a literal template prefix. They match the literal-path rule.
-        for path in ("/reports;kind=withdraw", "/reports/a,withdraw", "/reports/report-withdraw",
+        for path in ("/reports;kind=withdraw", "/reports/a,withdraw",
                      "/reports/.a.withdraw", "/reports;=upsert", "/reports/=upsert,=true"):
             with self.subTest(path=path):
                 self.assertIsNone(scan_safety.concrete_path_risk("GET", path))
+        # A noun followed by an action in one piece names the action (session-logout, cache-purge;
+        # P1-01), as a literal path and as a filled value alike, so report-withdraw is refused.
+        self.assertIsNotNone(scan_safety.concrete_path_risk("GET", "/reports/report-withdraw"))
 
     def test_values_in_routed_positions_are_refused(self) -> None:
         for path in ("/reports/withdraw", "/reports/.withdraw", "/reports/withdraw,a", "/reports;withdraw",
@@ -421,8 +424,13 @@ class MethodOverrideValueTests(_LoopbackCase):
     def test_safe_overrides_and_data_fields_named_method_are_not_refused(self) -> None:
         for method in SAFE_OVERRIDES:
             with self.subTest(method=method):
-                self.assertIsNone(scan_safety.query_write_risk(f"http://127.0.0.1:9/s?_method={method}"))
+                if method != "POST":
+                    self.assertIsNone(scan_safety.query_write_risk(f"http://127.0.0.1:9/s?_method={method}"))
                 self.assertIsNone(scan_safety.read_only_body_risk({"_method": method}))
+        # In a query string an override to POST turns a GET into a POST, as the X-HTTP-Method-Override
+        # header does, which has always been refused; the two are read alike (P1-04). In a read-only
+        # POST body it changes nothing.
+        self.assertIsNotNone(scan_safety.query_write_risk("http://127.0.0.1:9/s?_method=POST"))
         for body in ({"method": "card"}, {"payment": {"method": "bank_transfer"}}, {"sort_method": "desc"},
                      {"method": "token-exchange"}):
             with self.subTest(body=body):
@@ -557,7 +565,9 @@ class StructuredRefusalTests(_LoopbackCase):
                 self.assertEqual(evidence["requests_attempted"], 0)
                 self.assertGreaterEqual(evidence["safety_refusals"], 1)
                 self.assertEqual(evidence["safety_signal"], "path")
-                self.assertEqual(evidence["policy_layer"], "transport_base")
+                # Round four: the read policy gate (RC-1), which a subclass cannot override, refuses the
+                # GET in the auditor before the transport base policy is reached.
+                self.assertEqual(evidence["policy_layer"], "auditor")
                 self.assertIn("Read-only safety policy", result["reason"])
         self.assertEqual(auditor.stats["http_requests_sent"], 0)
         self.assertGreater(auditor.stats["error_count"], 0)

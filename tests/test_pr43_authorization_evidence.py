@@ -345,7 +345,7 @@ class AuthorizationAuditorWiringTests(unittest.TestCase):
                 policy = {"private_data_paths": ["cluster_secret"], "required_role": "administrator",
                           "owner_role": "administrator", "visitor_role": "member"}
                 auditor = APISentinelAuditor(str(path), "http://127.0.0.1:1", request_delay=0,
-                                            bola_config={"GET /api/admin/config": policy})
+                                            bola_config={"GET /api/admin/config": policy}, authorize_unverified_reads=True)
                 data = response({"cluster_secret": "Owner-private-cluster-secret"})
                 denied = response({"error": "Forbidden"}, 403)
                 with patch.object(auditor, "_http_request", side_effect=[data, data, denied]) as http:
@@ -362,7 +362,7 @@ class AuthorizationAuditorWiringTests(unittest.TestCase):
             path = Path(folder) / "spec.json"
             path.write_text(json.dumps(spec), encoding="utf-8")
             auditor = APISentinelAuditor(str(path), "http://127.0.0.1:1", request_delay=0,
-                                        bola_config={"GET /collections": {"private_data_paths": ["items[].secret"]}})
+                                        bola_config={"GET /collections": {"private_data_paths": ["items[].secret"]}}, authorize_unverified_reads=True)
             with patch.object(auditor, "_http_request") as http:
                 auditor.audit_endpoint_bola(auditor.parser.get_endpoints()[0])
             http.assert_not_called()

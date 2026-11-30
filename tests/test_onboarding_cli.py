@@ -32,7 +32,8 @@ class OnboardingCLITests(unittest.TestCase):
                 "/items/{id}": {
                     "parameters": [{"name": "id", "in": "path", "required": True,
                                     "schema": {"type": "string", "example": "SPEC_PRIVATE_RESOURCE"}}],
-                    "get": {"responses": {}},
+                    # operationIds are the read evidence the round-four read policy requires before a GET.
+                    "get": {"operationId": "getItem", "responses": {}},
                     "patch": {
                         "requestBody": {"content": {"application/json": {"schema": {
                             "type": "object", "properties": {
@@ -43,7 +44,7 @@ class OnboardingCLITests(unittest.TestCase):
                     },
                     "delete": {"responses": {}},
                 },
-                "/status": {"get": {"responses": {}}},
+                "/status": {"get": {"operationId": "getStatus", "responses": {}}},
             },
         }
         self.secret_values = (
@@ -509,7 +510,8 @@ class OnboardingCLITests(unittest.TestCase):
         self.assertEqual(code, 0, stderr)
         actual = self.parse_plan(stdout)
         self.assertEqual(actual, expected)
-        self.assertEqual(set(actual), {"mode", "requests_sent", "note", "target", "operations"})
+        # Round four (RC-3) adds the read_authorization record to every plan.
+        self.assertEqual(set(actual), {"mode", "requests_sent", "note", "target", "operations", "read_authorization"})
         self.assertEqual(actual["requests_sent"], 0)
         self.assertEqual(actual["mode"], "DRY_RUN")
 

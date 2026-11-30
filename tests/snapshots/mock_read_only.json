@@ -525,5 +525,36 @@
         }
       }
     }
-  ]
+  ],
+  "read_authorization": {
+    "policy": "READ needs consistent read evidence; UNKNOWN is refused unless the operator authorizes it; no authorization releases a path, query, body or method signal",
+    "specification_metadata_trust": "untrusted semantic evidence, not a verified proof that an operation has no side effects",
+    "blanket_authorization": false,
+    "operator_authorizations": [],
+    "unmatched_operator_authorizations": [],
+    "operations": [
+      {
+        "endpoint": "GET /api/documents/{doc_uuid}",
+        "risk_class": "READ",
+        "allowed": true,
+        "evidence": "summary_not_assessed",
+        "authorization_source": "policy:read_evidence"
+      },
+      {
+        "endpoint": "GET /api/public/articles/{article_id}",
+        "risk_class": "READ",
+        "allowed": true,
+        "evidence": "summary_not_assessed",
+        "authorization_source": "policy:read_evidence"
+      },
+      {
+        "endpoint": "GET /api/users/{user_id}/profile",
+        "risk_class": "READ",
+        "allowed": true,
+        "evidence": "summary_not_assessed",
+        "authorization_source": "policy:read_evidence"
+      }
+    ],
+    "unverified_authorized": []
+  }
 }

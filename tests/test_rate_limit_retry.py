@@ -74,7 +74,10 @@ class RateLimitRetryTests(unittest.TestCase):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         spec = Path(directory.name) / "openapi.json"
-        spec.write_text(json.dumps({"openapi": "3.0.3", "info": {"title": "t", "version": "1"}, "paths": {}}))
+        # Round four: a GET is sent only to a documented read operation, so each scripted path is documented.
+        paths = {path: {"get": {"operationId": "get" + path.strip("/").title(), "responses": {"200": {"description": "ok"}}}}
+                 for path in ("/a", "/b", "/c", "/d", "/e", "/f", "/date", "/limited", "/other")}
+        spec.write_text(json.dumps({"openapi": "3.0.3", "info": {"title": "t", "version": "1"}, "paths": paths}))
         self.base = f"http://127.0.0.1:{self.server.server_port}"
         self.auditor = APISentinelAuditor(str(spec), self.base, request_delay=0, identities_config=IDENTITIES)
         self.auditor._transport.RATE_LIMIT_BACKOFF = 0.05  # Keep backoff-only tests fast.
@@ -123,9 +126,26 @@ class RateLimitRetryTests(unittest.TestCase):
         self.assertEqual(len(self.requests_to("/d")), 1)
 
     def test_writes_are_never_retried(self) -> None:
+        # A write is sent only under the write gates (IND-08): write tests enabled, an allowlisted
+        # PATCH below the target and independent state authority, as only the demo has outside tests.
+        class StateAuthorityAuditor(APISentinelAuditor):
+            def _authoritative_patch_state(self, ep, mutation_url, readback):  # type: ignore[no-untyped-def]
+                return {"role": "user"}
+
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        spec = Path(directory.name) / "openapi.json"
+        spec.write_text(json.dumps({"openapi": "3.0.3", "info": {"title": "t", "version": "1"}, "paths": {
+            "/w": {"patch": {"responses": {"200": {"description": "ok"}}}}}}))
+        writer = StateAuthorityAuditor(str(spec), self.base, request_delay=0, identities_config=IDENTITIES,
+                                       allow_write_tests=True, write_allowlist=["PATCH /w"])
         self.script("/w", (429, {"Retry-After": "0"}))
-        result = self.auditor._http_request("PATCH", self.base + "/w", data={"role": "user"}, identity_name="visitor")
+        result = writer._http_request("PATCH", self.base + "/w", data={"role": "user"}, identity_name="visitor")
         self.assertEqual(result.status, 429)
+        self.assertEqual(len(self.requests_to("/w")), 1)
+        # The default auditor has no write gate open: nothing is sent at all.
+        refused = self.auditor._http_request("PATCH", self.base + "/w", data={"role": "user"}, identity_name="visitor")
+        self.assertEqual(refused.status, 0)
         self.assertEqual(len(self.requests_to("/w")), 1)
 
     def test_503_is_retried_only_with_retry_after(self) -> None:

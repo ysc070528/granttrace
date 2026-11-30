@@ -29,7 +29,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from core.auditor import APISentinelAuditor
-from core.transport import HttpTransport
+from core.transport import HttpTransport, WriteAuthorization
 
 OVERRIDE = "X-HTTP-Method-Override"
 OVERRIDE_HEADERS = ("x-http-method-override", "x-http-method", "x-method-override")
@@ -278,11 +278,12 @@ class SpecificationHeaderTests(_LoopbackCase):
 class TransportTests(_LoopbackCase):
     """HttpTransport.send applies the rules itself, before the connection opens."""
 
-    def send(self, method: str, headers: Dict[str, str], data: Any = None):
+    def send(self, method: str, headers: Dict[str, str], data: Any = None, authorize: bool = False):
         transport = HttpTransport(request_delay=0, request_timeout=2, max_response_bytes=4096, insecure_ssl=False)
         attempts: List[int] = []
-        result = transport.send(method, self.target + "/users/1001", headers, data,
-                                on_attempt=lambda: attempts.append(1))
+        url = self.target + "/users/1001"
+        options = {"write_authorization": WriteAuthorization(method, url)} if authorize else {}
+        result = transport.send(method, url, headers, data, on_attempt=lambda: attempts.append(1), **options)
         return result, attempts
 
     def test_method_overrides_and_writing_post_bodies_never_leave(self):
@@ -312,13 +313,15 @@ class TransportTests(_LoopbackCase):
                                         else None, on_attempt=lambda: attempts.append(1))
                 self.assertEqual((result.status, attempts, _Api.seen), (0, [], []))
                 self.assertIn("no request was sent", result.error)
-        # Ordinary query data is sent; PATCH and PUT are the gated writes and keep their query.
+        # Ordinary query data is sent; PATCH and PUT are the gated writes and keep their query
+        # when they carry an explicit authorization for this method and URL (IND-08).
         for method, query in (("GET", "?page=2&include_deleted=true"), ("PATCH", "?upsert=true")):
             with self.subTest(method=method, query=query):
                 with _Api.lock:
                     _Api.seen = []
-                result = transport.send(method, self.target + "/users/1001" + query, {},
-                                        {"nickname": "x"} if method == "PATCH" else None)
+                url = self.target + "/users/1001" + query
+                options = {"write_authorization": WriteAuthorization(method, url)} if method == "PATCH" else {}
+                result = transport.send(method, url, {}, {"nickname": "x"} if method == "PATCH" else None, **options)
                 self.assertIsNone(result.error)
                 self.assertEqual(len(_Api.seen), 1)
 
@@ -339,10 +342,15 @@ class TransportTests(_LoopbackCase):
             with self.subTest(method=method, headers=headers):
                 with _Api.lock:
                     _Api.seen = []
-                result, attempts = self.send(method, headers, data)
+                # A write is sent only with an explicit authorization for this method and URL (IND-08).
+                result, attempts = self.send(method, headers, data, authorize=method == "PATCH")
                 self.assertIsNone(result.error)
                 self.assertEqual(attempts, [1])
                 self.assertEqual(len(_Api.seen), 1)
+        with _Api.lock:
+            _Api.seen = []
+        refused, attempts = self.send("PATCH", {"authorization": "Bearer OWNER_TOKEN_R3"}, {"upsert": True})
+        self.assertEqual((refused.status, attempts, _Api.seen), (0, [], []))
 
 
 if __name__ == "__main__":

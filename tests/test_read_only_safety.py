@@ -128,7 +128,7 @@ class ReadOnlyExecutionTests(unittest.TestCase):
         self.spec_path.write_text(json.dumps(self.spec), encoding="utf-8")
 
     def auditor(self, **kwargs):
-        return APISentinelAuditor(str(self.spec_path), self.target, request_delay=0, **kwargs)
+        return APISentinelAuditor(str(self.spec_path), self.target, request_delay=0, **kwargs, authorize_unverified_reads=True)
 
     def test_parser_preserves_description_for_semantic_checks(self):
         ep = self.auditor().parser.get_endpoints()[0]

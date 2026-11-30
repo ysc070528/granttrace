@@ -40,7 +40,9 @@ class EvidencePathTests(unittest.TestCase):
             with self.subTest(path=path), tempfile.TemporaryDirectory() as directory:
                 folder = Path(directory)
                 spec = folder / "spec.json"
+                # The operationId is the read evidence the round-four read policy requires before a GET.
                 spec.write_text(json.dumps({"openapi": "3.0.3", "paths": {path: {"get": {
+                    "operationId": "listCollection" if path == "/collection" else "getObject",
                     "security": [{"bearer": []}], "responses": {"200": {"description": "OK"}}}}}}), encoding="utf-8")
                 policy = {"private_data_paths": ["arbitrary_business_field", "private_number"]}
                 auditor = APISentinelAuditor(str(spec), "http://127.0.0.1:1", request_delay=0,

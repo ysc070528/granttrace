@@ -9,7 +9,7 @@ import math
 import sys
 import time
 from pathlib import Path
-from typing import Any, Dict, FrozenSet, Optional, Sequence, Tuple
+from typing import Any, Dict, FrozenSet, Optional, Sequence, Tuple, Union
 
 from core import __version__
 from core.auditor import APISentinelAuditor
@@ -32,7 +32,12 @@ from core.report_diff import (
 from core.reporter import SecurityReportGenerator
 from core.reproduction import build_reproduction_templates
 from core.sarif import SarifReportGenerator
-from core.scan_safety import is_loopback_target
+from core.scan_safety import (
+    is_loopback_target,
+    target_path_action_segments,
+    target_path_authorization_matches,
+    target_path_warnings,
+)
 
 
 BANNER = rf"""
@@ -113,6 +118,24 @@ def build_argument_parser() -> argparse.ArgumentParser:
         action="store_true",
         help=("Request allowlisted PATCH/PUT mass-assignment checks. Only the built-in demo can verify "
               "state and rollback; against --target these checks stop before any write (INCONCLUSIVE)"),
+    )
+    parser.add_argument(
+        "--allow-action-target-path",
+        nargs="?",
+        const=True,
+        default=False,
+        metavar="TARGET_PATH",
+        help=("Authorize a --target whose own path names a state-changing action in any segment (for example "
+              "/admin/impersonate or /admin/reset/api/v1). Every request is sent below that path, so it is refused "
+              "by default. Give the exact target path (recommended); without a value the configured target's path "
+              "is authorized. Operation paths and every other request check still apply"),
+    )
+    parser.add_argument(
+        "--authorize-unverified-reads",
+        action="store_true",
+        help=("Explicitly authorize every documented GET/HEAD operation without consistent read evidence (UNKNOWN). "
+              "Each one is listed in the plan and the report as operator_blanket. Prefer read_authorizations in "
+              "the configuration for named operations; declared read-only POSTs need read_authorizations"),
     )
     parser.add_argument(
         "--write-endpoint",
@@ -468,7 +491,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         return _run_init_config(args)
     if args.validate_config:
         config_path = args.config or "config.json"
-        return run_config_validation(config_path, args.spec, remote_ref_config=remote_ref_config)
+        code = run_config_validation(config_path, args.spec, remote_ref_config=remote_ref_config)
+        _print_target_warnings(args.target, args.allow_action_target_path)
+        return code
 
     spec_path = args.spec if args.spec is not None else "openapi.json"
     comparison_key: Optional[str] = None
@@ -512,11 +537,16 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             bopla_config=config.get("bopla"),
             remote_ref_config=remote_ref_config,
             offline=bool(args.dry_run),
+            allow_action_target_path=args.allow_action_target_path,
+            read_authorizations=config.get("read_authorizations"),
+            authorize_unverified_reads=bool(args.authorize_unverified_reads),
         )
         # Local $ref documents become inputs when endpoint schemas resolve.
         # Protect them before running the audit or writing an offline plan.
         auditor.parser.get_endpoints()
         _validate_report_paths(args, auditor.parser.source_files)
+        _print_target_warnings(args.target, args.allow_action_target_path)
+        _print_read_authorizations(auditor)
         if args.dry_run:
             return _print_dry_run(args, auditor, spec_path, config)
         print("Scan target: " + sanitize_log_text(_display_target(args, auditor)))
@@ -670,6 +700,41 @@ def _load_scan_configuration(
     return None, config
 
 
+def _print_target_warnings(target: str, allow_action_target_path: Union[bool, str]) -> None:
+    """Warn about the target's own path (R-4, RC-2): fixed texts and positions only, never the segment."""
+    for warning in target_path_warnings(target):
+        print(f"[WARN] Target path segment {warning['segment']}: {warning['safety_reason']} "
+              f"(safety_signal={warning['safety_signal']})", file=sys.stderr)
+    positions = target_path_action_segments(target)
+    if not positions:
+        return
+    listed = ", ".join(str(position) for position in positions)
+    if target_path_authorization_matches(target, allow_action_target_path):
+        scope = "exact path" if isinstance(allow_action_target_path, str) else "configured target"
+        print(f"[WARN] Target path segment(s) {listed} name a state-changing action; authorized by the operator "
+              f"({scope}); every request is sent below it (safety_signal=target_path)", file=sys.stderr)
+    else:
+        print(f"[WARN] Target path segment(s) {listed} name a state-changing action; the scan refuses this target "
+              "unless --allow-action-target-path <exact target path> authorizes it (safety_signal=target_path)",
+              file=sys.stderr)
+
+
+def _print_read_authorizations(auditor: APISentinelAuditor) -> None:
+    """Itemize every read operation allowed without the policy's own read evidence (RC-3); never silent.
+
+    An entry that names no documented operation never gets here: the configuration preflight refuses
+    it before the scan (the Python API records it as unmatched_operator_authorizations).
+    """
+    record = auditor.read_authorization_record()
+    for item in record["unverified_authorized"]:
+        print(f"[WARN] Read authorized without read evidence: {item['endpoint']} "
+              f"(authorization_source={item['authorization_source']})", file=sys.stderr)
+    refused = sum(1 for item in record["operations"] if item["risk_class"] == "UNKNOWN" and not item["allowed"])
+    if refused:
+        print(f"[INFO] {refused} read operation(s) have no consistent read evidence (UNKNOWN) and are refused; "
+              "see read_authorization in --dry-run", file=sys.stderr)
+
+
 def _print_dry_run(args: argparse.Namespace, auditor: APISentinelAuditor, spec_path: str,
                    config: Dict[str, Any]) -> int:
     """Print and optionally export the offline plan; no target request is sent."""
@@ -723,6 +788,7 @@ def _export_reports(args: argparse.Namespace, auditor: APISentinelAuditor, spec_
     )
     report_target = _display_target(args, auditor)
     report_rbac = auditor.rbac_matrix_record()
+    report_read_authorization = auditor.read_authorization_record()
     SecurityReportGenerator.generate(
         stats=report_stats,
         findings=report_findings,
@@ -732,6 +798,7 @@ def _export_reports(args: argparse.Namespace, auditor: APISentinelAuditor, spec_
         reproduction_templates=reproduction_templates,
         secret_values=auditor.secret_values(),
         rbac_matrix=report_rbac,
+        read_authorization=report_read_authorization,
     )
     print(f"[OK] HTML report: {args.output}")
 
@@ -750,6 +817,10 @@ def _export_reports(args: argparse.Namespace, auditor: APISentinelAuditor, spec_
             }
             if report_rbac:
                 json_payload["rbac_matrix"] = report_rbac
+            # RC-3: how every read operation was authorized, and every unverified one that was sent.
+            json_payload["read_authorization"] = report_read_authorization
+            if auditor.target_path_authorization:
+                json_payload["target_path_authorization"] = dict(auditor.target_path_authorization)
             if comparison_key is not None:
                 # Keyed, credential-free fingerprints that let `granttrace diff` verify that two scans
                 # used the same target, identities, specification, policy and resources. Only written
@@ -762,6 +833,8 @@ def _export_reports(args: argparse.Namespace, auditor: APISentinelAuditor, spec_
                     parameter_values=auditor.parameter_values,
                     bola_config=auditor.bola_config, bopla_config=auditor.bopla_config,
                     readback_config=auditor.readback_config, write_allowlist=auditor.write_allowlist,
+                    read_authorizations=auditor.read_authorizations,
+                    authorize_unverified_reads=auditor.authorize_unverified_reads,
                     secret_values=auditor.config_secret_values(),
                     volatile_operations=auditor.volatile_operations(),
                 )

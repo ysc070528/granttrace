@@ -4,6 +4,48 @@
 
 ### Security
 
+- Every documented GET and HEAD operation, and every POST declared
+  `read_only: true`, is classified WRITE, READ or UNKNOWN. READ needs
+  positive read evidence without a write veto: the operationId's method part
+  (read after `/`, `\`, `::`, `.`, `#`, or a leading uppercase-containing
+  `Controller_` / `Resource_` prefix such as `repos/get`, `Svc.getX`,
+  `Ctrl_GetX`, `VirtualMachines_Get` and `UsersController_findOne`, while keeping
+  snake_case methods with uppercase suffixes such as `get_order_byID` and
+  `fetch_Order` intact, and stripping FastAPI-style lowercase HTTP method
+  suffixes on all-lowercase snake_case identifiers such as `...__get` so an
+  HTTP method suffix never supplies read evidence) leads with a read verb, or
+  pairs an action homograph with an object it reads (`resolveHostname`), and any
+  summary does not match an existing write or side-effect rule (noun phrases
+  such as `"User details"` or summaries starting with `"Returns ..."` /
+  `"Download ..."` do not contradict a read operationId). A summary alone is
+  never evidence, including for homograph metadata clearances. An UNKNOWN
+  operation (no operationId, or one such as `completeCart`, `payrent` or
+  `nudge_user_users__user_id__get`) is
+  refused by default (`safety_signal: unverified_read`). A GET or HEAD is sent
+  only when it routes to a documented operation the policy allows (a HEAD may
+  route to a documented GET, and when both GET and HEAD are documented on the
+  same path either refusal blocks both methods); a read that routes to no
+  documented operation is
+  refused (`undocumented_read`), except a configured write readback, which gets
+  its own decision. The read decision is also a gate a subclass cannot
+  override, given to the transport as `read_guard`.
+- The operator can authorize reads: `read_authorizations` lists exact
+  operation keys, and `--authorize-unverified-reads` (Python API:
+  `authorize_unverified_reads=True`) authorizes every UNKNOWN GET and HEAD.
+  An authorization releases an UNKNOWN operation or one refused only by its
+  specification metadata; it never releases a path vocabulary action, a filled
+  value, a query or body write switch, a method override or a write method.
+  `--validate-config` honours `read_authorizations` before warning about
+  metadata-only or homograph refusals, and `--init-config` lists the operations
+  to review in `read_authorization_review`.
+- The plan and the JSON report give every read operation its `risk_class` and
+  `authorization_source` (`policy:read_evidence`,
+  `specification_metadata_clearance`, `operator_authorization`,
+  `operator_blanket`) in a new top-level `read_authorization` record, which
+  itemizes every operation sent without the policy's own read evidence with the
+  requests attempted for it (including HEAD requests sent through a GET-only
+  route); the console and the HTML report list them too.
+  Specification metadata is described as untrusted evidence.
 - A documented path template no longer certifies the values filled into it.
   `GET /reports/{kind}` with `kind` filled from an enum, example, default,
   `parameter_values` or identity configuration as `delete` was sent, while the
@@ -27,8 +69,13 @@
   cannot carry is refused.
 - A path piece in another letter case or in a form a case-insensitive router
   treats as equal (`wItHdRaW`, `wıthdraw`, `WİTHDRAW`, full width) is refused
-  like the action it routes to. Words run together in a single case
-  (`deleteall`, `DELETEALL`, `createreport`) are not yet recognised.
+  like the action it routes to. A word written in one case (`deleteall`,
+  `DELETEALL`, `createreport`, `getorcreate`) gets the decision of its
+  camelCase spelling when it starts with an action verb of five or more
+  letters; inflections and derivations (`deleted`, `publishers`,
+  `cancellations`) stay single words, and a lower-to-upper case change the
+  writer made (`ReSettlement`, `deletedItems`) is respected. This applies to
+  path pieces and filled values, operationIds and body or query action values.
 - A `name=value` pair in a path (matrix `;action=delete`, an exploded object)
   gets the same write-switch rules as the query string.
 - A `_method` or `X-HTTP-Method-Override` value in a query string or body is
@@ -49,11 +96,161 @@
   observation keeps its verdict and is marked `shared_observation_refused`.
   A 401 for an expired or rejected credential is a response, not a refusal,
   and is not covered (see `docs/read-only-request-policy.md`, Known limits).
+- GET and HEAD read the base form of every word of the declared read-only
+  POST vocabulary as an action, so the two methods share one vocabulary and
+  differ only where POST is stricter (it also refuses the plural, third-person
+  and -ing forms in identifiers). This covers payment reversals (`refund`,
+  `redeem`, `renew`), clearing data (`purge`, `clear`, `drop`, `destroy`,
+  `truncate`, `flush`, `wipe`), sessions and subscriptions (`logout`, `log-in`,
+  `sign-up`, `subscribe`, `unsubscribe`, `follow`), confirmation links
+  (`confirm`, `verify`, `resend`, `retry`), the rest of the POST vocabulary
+  (`add`, `register`, `sync`, `refresh`, `toggle`, `increment`, `grant`,
+  `invite`, `checkout`, `merge`, `upsert` and others) and lifecycle actions
+  (`archive`, `block`, `endsession`, `pause`, `suspend`, `deploy`, `rollback`,
+  `roll-back`, `tear-down`, `opt-out`, `capture`, `void`, `dismiss`,
+  `acknowledge`, `vote`, `join`, `release`, `lock`, `claim`, `settle`,
+  `replay`, `reindex`, `regenerate`, `evict`, `erase`, `expire`, `freeze`,
+  `migrate`, `escalate`, `drain`, `exec`, `broadcast`, `upvote`, `copy`, `fork`,
+  `mark-as-read` and others). A documented `GET /payments/{id}/refund`,
+  `GET /cache/purge` or `GET /docs/{id}/archive`, or a safe template filled with
+  such a value, is no longer sent. Plurals and -ing forms are collections and
+  states (`/refunds`, `/runs`, `/jobs/running`, `/archives`). The vocabulary is
+  still heuristic: see the known limits for what it does not recognise.
+- For GET and HEAD a following noun can make a noun compound, depending on the
+  word: a metadata noun (`refund-status`, `sync-status`, `merge_requests`,
+  `logout-url`, `/v1/checkout/sessions`, "Retry policy") after any word but a
+  clearing verb; a record noun (`run-history`, `login-history`, `ban-list`,
+  `change-log`) only after a word that is also a common noun and does not take
+  records as its object. After `clear`, `purge`, `flush`, `wipe`, `truncate`,
+  `destroy`, `drop` and `rotate` no noun does: "Clear state", "Clear history",
+  `purge-logs` and `rotate-logs` are refused.
+- An action after a noun in a two- or three-word piece (`session-logout`,
+  `cache-purge`, `jobs_run`) and the method part of a namespaced operationId
+  (`AuthController_logOut`, `Payments_Refund`, `BillingService.refundPayment`)
+  are refused; `dry-run`, `last-update`, `getLogoutUrl` stay reads. A read
+  action does not make a compound with any vocabulary word read-only
+  (`getOrRedeemVoucher`, `findAndArchive`).
+- In query strings and request bodies, a namespaced run (`jobs:run`,
+  `force_run`) and a two-word action (`user.log_out`, `node.shut_down`) name a
+  write; dry-run spellings (`dry-run`, `test_run`) do not. A query string that
+  overrides the method to POST (`?_method=POST`) is refused like the
+  `X-HTTP-Method-Override` header. A GraphQL `operationName` is read as a label
+  only when the request's document has no mutation and has a query or
+  subscription operation of that name (`GetRefund` in
+  `query GetRefund { ... }`); without a document (a persisted query) it is
+  still read as an action.
+- Single-case words: `deleteship` and `updateage` are a verb and its object;
+  `clearinghouse` and `importantnotes` get their camelCase reading. Look-alike
+  letters of other scripts are folded for GET and HEAD (`r\u0435fund` with a
+  Cyrillic e is refused).
+- Third-person forms of verbs that end in a consonant and "y" ("Modifies the
+  record", "Verifies the token") are recognised; they were spelt "modifys".
+- A declared read-only POST keeps every identifier rule of 2.8.0: every form
+  of the POST vocabulary is refused in an operationId (`refundsAndSearch`) and
+  in a path piece (`/confirms/search`). The one relaxation is a whole path
+  piece that names a collection: `refunds`, `bans`, `unlocks`, `kills`,
+  `declines` and `drops` (`POST /refunds/search`). `retries`, which 2.8.0 did
+  not recognise as a form of `retry`, is read as a collection as before.
+- A declared read-only POST is sent only when the path as sent and the path
+  once decoded are each owned only by declared, safe operations (the matching
+  templates with the fewest parameters); an encoded slash or backslash in a
+  POST path is refused by the transport (`path_ambiguity`).
+- A GET or HEAD request never carries a body. `HttpTransport` refuses a GET
+  or HEAD body (`{"_method": "DELETE"}`, a GraphQL mutation, any JSON value)
+  or a `Transfer-Encoding` or non-zero `Content-Length` header before any
+  connection (`policy_layer: transport_request`, `safety_signal:
+  request_body`); the auditor refuses it first (`policy_layer: auditor`).
+- `HttpTransport` sends GET, HEAD and POST under the read-only rules and
+  refuses every other method (PATCH, PUT, DELETE, OPTIONS, TRACE, WebDAV and
+  extension methods) unless `send()` receives a `WriteAuthorization` for
+  exactly that method and URL (`safety_signal: write_authorization`). An
+  authorization is used by the first request it lets through, cannot name GET,
+  HEAD or POST, cannot be copied or pickled, and relaxes no other rule; a write
+  whose query or body overrides its method (`?_method=DELETE`) is refused
+  (`safety_signal: method_override`).
+- The Python API keeps the CLI's boundary. `APISentinelAuditor._http_request`
+  sends a PATCH or PUT only with write tests enabled, to a URL below the target
+  that routes only to allowlisted operations of that method, with independent
+  state authority, and then with a fresh `WriteAuthorization`; any other
+  method is refused. It sends a POST only to an operation declared
+  `read_only: true` whose metadata passes the read-only checks
+  (`safety_signal: post_read_only_declaration`).
+- `build_plan()` and `--dry-run` refuse what the scan refuses: a declared
+  read-only POST whose body asks for a write is `safety_blocked`, and a HEAD
+  operation (never sent) shows the policy decision. `--validate-config` warns
+  about every configured read operation, and every filled value, that the
+  read-only policy refuses.
+- A target whose path names an action in any segment
+  (`http://host/admin/impersonate`, `http://host/x/delete-all/api/v1`) is
+  refused before any request, and the transport refuses such a `base_url`.
+  `--allow-action-target-path <target path>` (Python API:
+  `allow_action_target_path="<target path>"`) authorizes exactly that path; the
+  flag without a value authorizes the configured target. The plan and the JSON
+  report record the authorization as `target_path_authorization`, and every
+  request below the target is still checked. A segment ending in a service
+  word (`/upload-gateway/api`) is a service name, and a bare action homograph
+  segment (a `test` stage) is reported as a warning.
+- Words outside the vocabulary that are also common read nouns (`close`,
+  `resume`, `resolve`, `complete`, `reverse`, `end`, `leave`, `test`, `fire`,
+  `scale`, `star`, `post`) are read by what they act on. With an object they
+  act on they are an action in any path piece, identifier or prose clause
+  (`close-ticket`, `chat.postMessage`, `closeTicket`, `closeaccount`, "Resolve
+  an incident", "Permanently closes the account"). Alone in a path's last
+  segment or the one before it they are an action (`GET /accounts/{id}/close`,
+  `/subscriptions/{id}/resume`, `/tickets/close/{id}`), unless the operation's
+  operationId or summary leads with a read and names the word
+  (`readAppsV1NamespacedDeploymentScale`, "Check if a gist is starred",
+  `getCandidateResume`) or names an object the word reads (`resolveHostname`).
+  Such reads without that metadata are now SKIPPED (`safety_policy`), for
+  example `GET /gists/{id}/star`, `GET /dns/resolve` and Slack `auth.test`;
+  plurals and noun compounds (`/posts/{id}`, `closePrice`, `test-results`,
+  `leave-requests`) stay reads.
+- A singular noun-homograph resource name followed by an identifier
+  (`/refund/{id}`, `/run/{id}`, `/checkout/{id}`) is read when the operationId
+  or summary leads with a read and names it (`getRefund`), and refused
+  otherwise. Metadata never clears a vocabulary action
+  (`/payments/{id}/refund` stays refused whatever its summary says), a
+  synthesized operationId is no evidence, and a declared read-only POST is
+  never cleared.
+- A concrete path gets the documented template's decision and nothing more:
+  it keeps a cleared literal only when it routes to that template with the
+  same literal in the same segment (`concrete_path_risk(...,
+  read_clearances=...)`, `HttpTransport(read_clearances=...)`). A value filled
+  into a template is never cleared, and a transport built without the
+  specification refuses every such path.
+- A single-case word that is a short vocabulary verb followed by an object
+  from a closed list is refused (`payinvoice`, `runjob`, `dropall`,
+  `stopall`, `initdb`); `payload`, `runtime`, `address`, `stopwatch`,
+  `runbook` and `lockfile` stay reads. In a piece of three or more words an
+  action after `bulk`, `mass`, `batch`, `do` or `force`, or before such an
+  object, is refused (`bulk-delete-users`, `do-refund-now`), unless a read,
+  test, timing or version word comes first or a metadata noun ends the piece
+  (`get-user-logout-url`, `user-delete-requests`).
+- Write prose that was not recognised is refused: a manner adverb before a
+  verb with a bare object ("Permanently deletes jobs older than 30 days"), a
+  clearing verb in the third person ("Purges cached entries"), a modifier
+  before an action ("Force logout of all users"), a destructive noun before
+  "of" ("Deletion of stale sessions"), a one-word imperative summary
+  ("Logout", "Shutdown") and a short noun-then-action summary ("Session
+  logout"). "Deletion status of a job", "Bulk delete status", "Job run" and
+  one-word noun titles ("Run", "Refund", "Ban") stay reads.
+- A path that NFKC normalization or a separator look-alike would route
+  differently is refused as `path_ambiguity` (fullwidth dots and slashes, the
+  two-dot leader, the division and fraction slashes), and so is a query string
+  whose NFKC form asks for a write (`upsert＝true`).
+- A target's earlier path segment that names an action, and a segment that is
+  a bare action homograph (a stage named `test`), are reported as warnings by
+  `--validate-config`, `--dry-run` (the plan's `target_warnings`) and the scan;
+  they are not refused.
+- A POST is sent only to an operation declared `read_only: true` even when a
+  subclass overrides `_request_risk`, `_transport_request_risk` or
+  `_post_declaration_risk`: the auditor checks the declaration in its own
+  request path and gives the transport a fixed `post_guard`, which also
+  refuses a subclass that calls `_send_http_request` directly. A custom
+  auditor that relied on such an override to send an undeclared POST is
+  refused now.
 - Known limits of the read-only policy are listed in
-  `docs/read-only-request-policy.md`: the GET and HEAD action vocabulary is
-  narrower than the POST one (a documented `GET /payments/{id}/refund` or
-  `GET /cache/purge` is sent), words run together in one case are not split,
-  and a GET or HEAD body passed to `HttpTransport` directly is not checked.
+  `docs/read-only-request-policy.md`.
 - A read action no longer clears an operation whose name writes when the
   resource is missing. Compounds such as getOrCreateCart, findOrCreateUser,
   fetchOrGenerateKey, getOrInitializeSession, findOrInsertRow, getAndSet,
@@ -154,6 +351,23 @@
   Previously the drafted cookie-only configuration failed validation ("no
   effective authentication material"), and an RBAC role probe on an operation
   that declares an authentication cookie failed with `KeyError`.
+
+### Compatibility
+
+- A scan of a specification whose read operations have no operationId, or one
+  that does not lead with a read verb, now skips those operations
+  (`SKIPPED`, `reason_category: safety_policy`, `safety_signal:
+  unverified_read`) until they are authorized; review the dry-run plan's
+  `read_authorization` record or the `--init-config` checklist.
+- A target with an action in an earlier path segment, which was a warning
+  (`target_path_prefix`), is now refused; authorize the exact path with
+  `--allow-action-target-path <target path>`.
+- New JSON fields, all additive: the top-level `read_authorization` of the
+  dry-run plan and of the scan's `--export-json` report (always present there)
+  and `target_path_authorization` (only when a target path was authorized), and
+  each plan operation's `risk_class` and, when allowed, `authorization_source`.
+  The `granttrace demo` report is unchanged. `report_schema_version` is
+  unchanged; consumers that ignore unknown keys need no change.
 
 ## 2.8.0 - 2026-11-15
 

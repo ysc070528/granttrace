@@ -150,7 +150,7 @@ class AuthenticationHeaderReferenceTests(unittest.TestCase):
                     "expected_visitor_access": "deny", "resource_id_paths": ["id"],
                     "private_data_paths": ["private_note"],
                 }},
-                allow_http=True, request_delay=0,
+                allow_http=True, request_delay=0, authorize_unverified_reads=True,
             )
             with contextlib.redirect_stdout(io.StringIO()):
                 auditor.run()

@@ -1,6 +1,7 @@
 """Canonical legacy scalar strings retain native wire and identity semantics."""
 
 import json
+import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -132,6 +133,20 @@ class RuntimeIdentityCompatibilityTests(unittest.TestCase):
         {"name": "active", "in": "query", "schema": {"type": "boolean"}},
     ]}
 
+    @classmethod
+    def setUpClass(cls):
+        # Round four sends a GET only to a documented read operation, so the endpoint is documented.
+        cls.folder = tempfile.TemporaryDirectory()
+        cls.spec = Path(cls.folder.name) / "openapi.json"
+        operation = {"operationId": "getItem", "parameters": cls.endpoint["parameters"],
+                     "responses": {"200": {"description": "ok"}}}
+        cls.spec.write_text(json.dumps({"openapi": "3.0.3", "info": {"title": "t", "version": "1"},
+                                        "paths": {"/items/{user_id}": {"get": operation}}}), encoding="utf-8")
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.folder.cleanup()
+
     def run_audit(self, string_values):
         identities = {
             "owner": {"id": "1001", "token": "Bearer SYNTHETIC_OWNER",
@@ -140,7 +155,7 @@ class RuntimeIdentityCompatibilityTests(unittest.TestCase):
                         "parameters": {"user_id": "1002" if string_values else 1002}},
             "anonymous": {"id": None, "token": None},
         }
-        auditor = APISentinelAuditor(str(ROOT / "openapi.json"), "http://127.0.0.1:8080",
+        auditor = APISentinelAuditor(str(self.spec), "http://127.0.0.1:8080",
             request_delay=0, identities_config=identities,
             parameter_values={"GET /items/{user_id}": {"common": {"active": "false" if string_values else False}}})
 
@@ -167,7 +182,7 @@ class RuntimeIdentityCompatibilityTests(unittest.TestCase):
         self.assertEqual(native.results[0]["verdict"], legacy.results[0]["verdict"])
 
     def test_ambiguous_legacy_override_stops_before_any_request(self):
-        auditor = APISentinelAuditor(str(ROOT / "openapi.json"), "http://127.0.0.1:8080",
+        auditor = APISentinelAuditor(str(self.spec), "http://127.0.0.1:8080",
             request_delay=0, identities_config={
                 "owner": {"id": "1001", "token": "Bearer SYNTHETIC_OWNER", "parameters": {"user_id": "01001"}},
                 "visitor": {"id": "1002", "token": "Bearer SYNTHETIC_VISITOR", "parameters": {"user_id": "1002"}},

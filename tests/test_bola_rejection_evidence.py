@@ -2,6 +2,7 @@
 
 import json
 from pathlib import Path
+import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -99,13 +100,29 @@ class CompleteRejectionEvidenceTests(unittest.TestCase):
 
 
 class AuditorCoverageRegressionTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        # Round four sends a GET only to a documented read operation, so the endpoint is documented on
+        # top of the mock-server specification.
+        spec = json.loads((ROOT / "openapi.json").read_text(encoding="utf-8"))
+        spec["paths"]["/users/{user_id}"] = {"get": {"operationId": "getUser", "responses": {"200": {
+            "description": "ok"}}, "parameters": [{"name": "user_id", "in": "path", "required": True,
+                                                   "schema": {"type": "string"}}]}}
+        cls.folder = tempfile.TemporaryDirectory()
+        cls.spec = Path(cls.folder.name) / "openapi.json"
+        cls.spec.write_text(json.dumps(spec), encoding="utf-8")
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.folder.cleanup()
+
     def audit(self, anonymous, requires_auth=False):
         ep = {
             "method": "GET", "path": "/users/{user_id}", "parameters": [],
             "security": [{"bearer": []}] if requires_auth else [],
             "security_declared": requires_auth,
         }
-        auditor = APISentinelAuditor(str(ROOT / "openapi.json"), "http://127.0.0.1:8080", request_delay=0)
+        auditor = APISentinelAuditor(str(self.spec), "http://127.0.0.1:8080", request_delay=0)
         responses = (
             HTTPResult(*response(200, OWNER)), HTTPResult(403, CLEAN_DENIAL),
             HTTPResult(*anonymous), HTTPResult(*response(200, VISITOR_SELF)),

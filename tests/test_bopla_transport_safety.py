@@ -120,7 +120,7 @@ class IndependentPropertyTransportTests(unittest.TestCase):
         with patch("urllib.request.getproxies", return_value={}):
             return APISentinelAuditor(str(spec), target, identities_config=identities, request_delay=0,
                                       request_timeout=0.1, bola_config={key: legacy} if legacy is not None else None,
-                                      bopla_config={key: policy or field_policy()} if enabled else {}, **kwargs)
+                                      bopla_config={key: policy or field_policy()} if enabled else {}, **kwargs, authorize_unverified_reads=True)
 
     def scan(self, auditor):
         with redirect_stdout(io.StringIO()):

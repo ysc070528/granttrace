@@ -999,7 +999,7 @@ class ContextTests(unittest.TestCase):
             canonical = json.dumps(value, sort_keys=True, separators=(",", ":"))
             return hmac.new(derived, f"granttrace/{kind}/v2\0{canonical}".encode(), hashlib.sha256).hexdigest()[:16]
 
-        self.assertEqual(built["version"], 2)
+        self.assertEqual(built["version"], 3)
         self.assertEqual(built["key_id"], expected("comparison-key-id", None))
         self.assertEqual(built["target"], expected("target", ["http", "127.0.0.1", 8000, ""]))
         self.assertEqual(built["identities"]["owner"], expected("identity", {
@@ -1008,9 +1008,13 @@ class ContextTests(unittest.TestCase):
             "id": None, "role": None, "parameters": {}, "headers": {}, "auth_header_names": [], "body": None}))
         self.assertEqual(built["operations"][OP]["resources"], expected("resources", None))
         self.assertEqual(built["operations"][OP]["policy"], expected("policy", {
-            "bola": None, "bopla": None, "readback": None, "write_allowlisted": False}))
+            "bola": None, "bopla": None,
+            "read_authorization": {"allowed": False, "authorization_source": None},
+            "readback": None, "write_allowlisted": False}))
         self.assertEqual(context(write_allowlist=[OP])["operations"][OP]["policy"], expected("policy", {
-            "bola": None, "bopla": None, "readback": None, "write_allowlisted": True}))
+            "bola": None, "bopla": None,
+            "read_authorization": {"allowed": False, "authorization_source": None},
+            "readback": None, "write_allowlisted": True}))
         self.assertEqual(report_diff.MAX_REPORT_BYTES, 64 * 1024 * 1024)
 
     def test_key_length_and_variety_limits(self):
@@ -1122,9 +1126,10 @@ class ContextTests(unittest.TestCase):
             "operation fingerprint extra": edited(operations={OP: dict(operation, more="0" * 16)}),
             "operation key not canonical": edited(operations={"get /api/items/{id}": operation}),
             "operation fingerprint upper case": edited(operations={OP: dict(operation, policy="A" * 16)}),
-            "version as text": edited(version="2"),
+            "version as text": edited(version="3"),
             "version boolean": edited(version=True),
             "previous version": edited(version=1, algorithm="hmac-sha256"),
+            "version 2 without read authorization": edited(version=2),
             "other algorithm": edited(algorithm="hmac-sha256"),
             "key id not hexadecimal": edited(key_id="Z" * 16),
             "key id missing": {name: value for name, value in good.items() if name != "key_id"},
@@ -2232,6 +2237,7 @@ class EndToEndTests(unittest.TestCase):
         spec = {"openapi": "3.0.3", "info": {"title": "documents", "version": "1"},
                 "components": {"securitySchemes": {"bearer": {"type": "http", "scheme": "bearer"}}},
                 "paths": {"/documents/{id}": {"get": {
+                    "operationId": "getDocument",  # read evidence for the round-four read policy
                     "security": [{"bearer": []}],
                     "parameters": [{"name": "id", "in": "path", "required": True, "schema": {"type": "string"}}],
                     "responses": {"200": {"description": "document"}}}}}}

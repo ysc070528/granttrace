@@ -510,8 +510,10 @@ class DemoTests(unittest.TestCase):
                 handler.send_header("Content-Length", "0")
                 handler.end_headers()
 
+            # The request names a documented read (round four sends a GET only to one); the patched
+            # handler answers every GET with the redirect.
             with patch.object(first.handler, "do_GET", new=redirect):
-                response = auditor._http_request("GET", first.target + "/redirect")
+                response = auditor._http_request("GET", first.target + "/api/public/articles/101")
             self.assertEqual(response.status, 302)
             self.assertEqual(len(second.handler.requests), before)
         self.assert_stopped(first)

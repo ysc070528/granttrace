@@ -21,6 +21,7 @@ from core.config_validation.spec_checks import SpecChecks
 from core.evidence import safe_diagnostic_value
 from core.identity_auth import SpecAuth
 from core.remote_refs import RemoteRefConfig, RemoteRefOfflineBlockedError
+from core.scan_safety import read_authorization_key
 
 __all__ = ["ConfigIssue", "ConfigValidationResult", "ConfigValidator", "ValidationSummary"]
 
@@ -64,12 +65,31 @@ class ConfigValidator(SpecChecks, IdentityChecks, ReadbackChecks, BolaChecks):
             cls._validate_bola_section(value, issues, summary)))
         if "bopla" in config:
             cls._validate_bopla_section(config["bopla"], issues, summary)
+        if "read_authorizations" in config:
+            cls._validate_read_authorizations_section(config["read_authorizations"], issues)
 
         checked_parameters: Set[Tuple[str, str]] = set()
         cls._validate_configured_readback_parameters(config, issues, checked_parameters)
         if raw_spec is not None:
             cls._validate_spec_cross_checks(config, raw_spec, issues, spec_path=spec_path, seen=checked_parameters, remote_ref_config=remote_ref_config, offline=offline, allow_offline_unresolved=allow_offline_unresolved)
         return cls._result(issues, summary)
+
+    @staticmethod
+    def _validate_read_authorizations_section(value: Any, issues: List[ConfigIssue]) -> None:
+        """read_authorizations (RC-1): a list of exact 'GET /path', 'HEAD /path' or 'POST /path' operation keys."""
+        if not isinstance(value, list):
+            issues.append(ConfigIssue(
+                path="read_authorizations",
+                message="'read_authorizations' must be a list of 'GET /path', 'HEAD /path' or 'POST /path' strings",
+                expected="list of operation keys", actual=safe_diagnostic_value(type(value).__name__)))
+            return
+        for index, entry in enumerate(value):
+            if read_authorization_key(entry) is None:
+                issues.append(ConfigIssue(
+                    path=f"read_authorizations[{index}]",
+                    message="Each read authorization names one documented read operation exactly",
+                    expected="'GET /path', 'HEAD /path' or 'POST /path' (the template as documented)",
+                    actual=safe_diagnostic_value(type(entry).__name__)))
 
     @staticmethod
     def _result(issues: List[ConfigIssue], summary: ValidationSummary) -> ConfigValidationResult:

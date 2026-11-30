@@ -57,6 +57,15 @@
         "pattern": "^(PATCH|PUT) /"
       }
     },
+    "read_authorizations": {
+      "description": "Explicit operator authorizations for documented read operations without consistent read evidence (UNKNOWN), or refused only because of their specification metadata. Each entry names one documented operation exactly. Never releases a path, query, body or method signal. Listed in the plan and the report as operator_authorization.",
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^(GET|HEAD|POST) /\\S*$"
+      },
+      "uniqueItems": true
+    },
     "readbacks": {
       "description": "Independent GET readback mappings required for allowlisted PATCH operations",
       "type": "object",

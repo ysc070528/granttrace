@@ -75,6 +75,7 @@ class ValidatorBase:
         "readbacks",
         "bola",
         "bopla",
+        "read_authorizations",
     }
 
     KNOWN_IDENTITY_KEYS = {

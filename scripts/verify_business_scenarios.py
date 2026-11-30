@@ -117,6 +117,7 @@ def run_scenarios():
             "paths": {
                 "/documents/{document_id}": {
                     "get": {
+                        "operationId": "getDocument",  # read evidence for the read policy
                         "security": [{"bearer": []}],
                         "parameters": [
                             {

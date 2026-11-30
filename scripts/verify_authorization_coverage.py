@@ -182,7 +182,8 @@ def run_scenario(scenario, *, authority=True):
         operation = {"requestBody": {"content": {"application/json": {"schema": schema}}},
                      "responses": {"200": {"description": "Updated"}}}
         spec = {"openapi": "3.0.3", "paths": {"/profile": {
-            "get": {"responses": {"200": {"description": "Current state"}}}, "patch": operation}}}
+            "get": {"operationId": "getProfile", "responses": {"200": {"description": "Current state"}}},
+            "patch": operation}}}
         if name == "patch_swagger_json_alternative":
             spec.pop("openapi")
             spec["swagger"] = "2.0"
@@ -214,7 +215,8 @@ def run_scenario(scenario, *, authority=True):
             path, parameters = "/records", []
         elif name == "unsafe_read":
             path = "/records/{record_id}/delete"
-        operation = {"security": [{"bearer": []}], "parameters": parameters,
+        # The operationId is the read evidence the read policy requires before a GET is sent.
+        operation = {"operationId": "getRecord", "security": [{"bearer": []}], "parameters": parameters,
                      "responses": {"200": {"description": "Selected record"}}}
         spec = {"openapi": "3.0.3", "paths": {path: {"get": operation}}}
         target_key = "GET " + path

@@ -22,7 +22,9 @@ class IndependentCollectionGroupingTests(unittest.TestCase):
     def check_collection_grouping(self, count, only_last):
         with tempfile.TemporaryDirectory(prefix="pr44-final-collection-group-") as temporary:
             spec = Path(temporary) / "spec.json"
+            # The operationId is the read evidence the round-four read policy requires before a GET is sent.
             spec.write_text(json.dumps({"openapi": "3.0.3", "paths": {"/documents": {"get": {
+                "operationId": "listDocuments",
                 "security": [{"bearer": []}], "responses": {"200": {"description": "OK"}}}}}}), encoding="utf-8")
             key = "GET /documents"
             private_paths = [f"items[{index}].memo" for index in range(count)]

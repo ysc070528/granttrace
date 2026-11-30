@@ -75,7 +75,7 @@ class MassAssignmentFlowTests(unittest.TestCase):
             readback_config={"PATCH " + PATH: {
                 "method": "GET", "path": PATH, "field_map": {"role": "role", "is_admin": "is_admin"},
                 "consistency": "strong",
-            }},
+            }}, authorize_unverified_reads=True,
         )
         self.auditor.state = copy.deepcopy(STATE)
         self.endpoints = self.auditor.parser.get_endpoints()

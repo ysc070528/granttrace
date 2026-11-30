@@ -109,7 +109,8 @@ class StateServer:
         cls = StateAuditor if authority else APISentinelAuditor
         with patch("urllib.request.getproxies", return_value={}):
             return cls(str(self.spec), self.target, request_delay=0, allow_write_tests=True,
-                       write_allowlist=list(self.readbacks), readback_config=self.readbacks)
+                       write_allowlist=list(self.readbacks), readback_config=self.readbacks,
+                       authorize_unverified_reads=True)  # the fixture's GETs carry no read evidence (round four)
 
     def scan(self, auditor, path="/a"):
         endpoints = auditor.parser.get_endpoints()

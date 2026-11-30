@@ -35,7 +35,7 @@ from api_sentinel import main
 from core.auditor import APISentinelAuditor
 from core.models import HTTPResult
 from core.parameters import ParameterSerializationError
-from core.transport import HttpTransport
+from core.transport import HttpTransport, WriteAuthorization
 
 # ---------------------------------------------------------------------------
 # Independent loopback oracle
@@ -620,8 +620,14 @@ class TransportEntryPointTests(LoopbackTestCase):
                                    ("POST", "/documents/search", {"id": "1001"}),
                                    ("PATCH", "/settings/1002", {"role": "user"})):
             with self.subTest(method=method, path=path):
-                self.assertEqual(transport.send(method, origin + path, {}, data=data).status, 200)
+                # A write is sent only with an explicit authorization for this method and URL (IND-08).
+                options = ({"write_authorization": WriteAuthorization(method, origin + path)}
+                           if method == "PATCH" else {})
+                self.assertEqual(transport.send(method, origin + path, {}, data=data, **options).status, 200)
         self.assertEqual(self.server.side_effect_hits(), [])
+        before = len(self.server.snapshot())
+        self.assertEqual(transport.send("PATCH", origin + "/settings/1002", {}, data={"role": "user"}).status, 0)
+        self.assertEqual(len(self.server.snapshot()), before)
 
     def test_transport_guard_failure_fails_closed(self) -> None:
         auditor, endpoint = self.scenario_auditor(ALLOWED_SCENARIOS[0])

@@ -64,7 +64,7 @@ class IdentityResourceIdTests(unittest.TestCase):
             "anonymous": {"id": None, "token": None},
         }
         return APISentinelAuditor(self.spec, "http://127.0.0.1:9", request_delay=0,
-                                  identities_config=identities, parameter_values=parameter_values)
+                                  identities_config=identities, parameter_values=parameter_values, authorize_unverified_reads=True)
 
     @staticmethod
     def endpoint(auditor: APISentinelAuditor, path: str) -> dict:

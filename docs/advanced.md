@@ -13,6 +13,8 @@
 | `--write-endpoint "PATCH /path"` | 将主动检查限制到指定 PATCH 端点，可重复使用；外部目标同样受上述权威状态门限制 |
 | `--insecure` | 关闭 TLS 证书校验，仅用于隔离测试环境 |
 | `--allow-http` | 允许访问非本机的明文 HTTP 目标 |
+| `--allow-action-target-path [TARGET_PATH]` | 授权路径中某一段表明动作的 `--target`（如 `/x/delete-all/api/v1`）；默认拒绝该目标。建议给出确切的目标路径，路径不一致仍拒绝；不带值时授权所配置目标的路径。只覆盖目标基础路径，其下每个请求仍逐一检查，计划与报告记录在 `target_path_authorization` |
+| `--authorize-unverified-reads` | 显式授权所有缺少一致读取证据（UNKNOWN）的 GET/HEAD 操作；每个操作在计划、报告和终端中以 `operator_blanket` 逐项列出。不授权 POST，也不放行任何写入信号；按操作授权请用配置中的 `read_authorizations`，见 [只读授权](configuration.md#只读授权read_authorizations) |
 | `--workers`, `-w` | 并发执行只读检查的线程数，默认 4 |
 | `--timeout` | 单个请求的超时秒数，默认 6 |
 | `--delay` | 所有线程共享的最小请求间隔（秒，默认 0.05）。目标返回 HTTP 429（或带 `Retry-After` 的 503）时，GET 读取按 `Retry-After`（无该头时依次等待 1、2 秒）最多重试 2 次，期间所有线程一起暂停；要求等待超过 30 秒时不重试，结果保持不确定。PATCH / PUT 从不重试 |
@@ -103,7 +105,7 @@ granttrace --spec your-openapi.yaml --target https://authorized-test.example \
 
 ### 输出与自动化兼容性
 
-原有 flag 和退出码保持不变，不新增 onboarding 子命令。新增 NEXT / NOTE / SAFETY / CAUTION / PLAN 引导优先写入 **stderr**；原有 banner、成功结果与 dry-run stdout 行为保留，stdout 并非保证只有 JSON。自动化读取计划应继续使用 `--export-json`，导出文件只含原有计划 JSON，不混入终端提示，不改变 JSON 结构。
+原有 flag 和退出码保持不变，不新增 onboarding 子命令。新增 NEXT / NOTE / SAFETY / CAUTION / PLAN 引导优先写入 **stderr**；原有 banner、成功结果与 dry-run stdout 行为保留，stdout 并非保证只有 JSON。自动化读取计划应继续使用 `--export-json`，导出文件只含计划 JSON，不混入终端提示；计划 JSON 新增顶层 `read_authorization`（以及授权目标路径时的 `target_path_authorization`），每个操作新增 `risk_class` 和 `authorization_source`，原有字段不变。
 
 | 结果 | 退出码 |
 |---|---|
@@ -183,14 +185,14 @@ export GRANTTRACE_COMPARISON_KEY="$(python -c 'import secrets; print(secrets.tok
 
 三个假设参数必须完整拼写，只解除各自对应的条件，不会覆盖任何已检测到的变化（包括证据中能看到的请求路径和判定依据的变化）。使用后会以 `same_target`、`same_identities`、`same_configuration` 记录在 `comparability.assumptions`，每一条依赖它的结论也带有 `assumptions` 字段，终端输出标注 `[assumed: ...]`，并且整次比较不会被标为完全可比。只在你确实知道时使用。
 
-`comparability.notes` 还可能给出三种说明：`comparison_keys_differ`（两份报告的密钥不同，指纹未被采用）、`comparison_context_invalid`（上下文格式不合法、被截断或版本不受支持，未被采用）、`unreadable_results_ignored`（有无法解析、但不可能是确认漏洞的记录被忽略）。
+`comparability.notes` 还可能给出说明：`comparison_keys_differ`（两份报告的密钥不同，指纹未被采用）、`comparison_context_invalid`（上下文格式不合法、被截断或版本不受支持，未被采用）、`unreadable_results_ignored`（有无法解析、但不可能是确认漏洞的记录被忽略）、`read_authorization_missing`（旧报告或输入报告缺少 `read_authorization` 记录，无法从报告证据核对逐操作有效读授权）以及 `read_authorization_invalid`（`read_authorization` 结构不合法而未被采用）。
 
 ### 只影响单个操作的变化
 
 | 原因代码 | 含义 |
 |---|---|
 | `spec_changed` | 该操作在 OpenAPI 规范中的定义或安全方案变化 |
-| `policy_changed` | 该操作的 `bola`、`bopla`、`readbacks` 配置或写允许清单变化，或证据显示判定依据（是否要求认证、是否公开、预期访问）不同 |
+| `policy_changed` | 该操作的 `bola`、`bopla`、`readbacks` 配置、写允许清单或有效读授权状态（`read_authorizations` / `--authorize-unverified-reads` 导致的放行或授权来源变化）变化，或证据显示判定依据（是否要求认证、是否公开、预期访问）不同 |
 | `resources_changed` | 该操作的 `parameter_values` 变化，或证据中的请求路径、查询参数不同 |
 | `scope_unknown` | 没有密钥时，报告缺少可用来确认范围的请求路径；或者脱敏后的请求路径（两侧都有脱敏标记、标记之间的文字不同）、超过证据上限被截断的查询参数无法说明是否为同一资源，此时有密钥也同样不可比较 |
 | `context_incomplete` | `comparison_context` 缺少该操作的指纹；或者扫描给没有配置值的参数生成了每次扫描都不同的值（随机 UUID、当前日期或时间），两次请求无法证明相同。需要比较时，在 `parameter_values` 中固定这些参数的值 |
@@ -256,6 +258,8 @@ HTML 的确认漏洞卡片可提供 **cURL 复现模板（请填入授权测试�
 ## 结果解释
 
 本次 JSON 报告 `report_schema_version` 为 2，新增 `AUTHORIZED` 状态及业务授权预期证据。处理状态枚举的外部程序需同时支持该值。
+
+扫描的 JSON 报告（`--export-json`）新增顶层 `read_authorization`：列出每个读取操作的 `risk_class`（WRITE、READ、UNKNOWN）与 `authorization_source`，并在 `unverified_authorized` 中逐项列出未凭策略自身读取证据放行的操作（操作者授权、全局授权或规范元数据解除）及实际尝试的请求数；授权目标路径时另有 `target_path_authorization`。这些字段均为新增，`report_schema_version` 不变，`granttrace diff` 忽略它们。HTML 报告仅在存在此类操作时显示对应列表。
 
 - `CONFIRMED`：证据满足确认条件。
 - `SECURE`：本次读取检查得到可信拒绝，或全部配置写字段在强一致读回中均未持久化；不是整个系统安全的保证。

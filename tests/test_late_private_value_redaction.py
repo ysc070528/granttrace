@@ -58,7 +58,7 @@ class IndependentPrivacyTests(unittest.TestCase):
                                     bola_config={"GET /early/{id}": {"expected_public": True},
                                                  "GET /private/{id}": {"expected_visitor_access": "allow"},
                                                  "GET /later/{id}": {"expected_visitor_access": "allow"}},
-                                    bopla_config=policies)
+                                    bopla_config=policies, authorize_unverified_reads=True)
         endpoints = {ep["path"]: ep for ep in auditor.parser.get_endpoints()}
         exposed = later if later is not None else private
         early = {"id": "1001", "ordinary_echo": exposed}
