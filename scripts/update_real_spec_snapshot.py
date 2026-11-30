@@ -11,6 +11,8 @@ rule change shows its effect on real APIs before it is merged.
     python scripts/update_real_spec_snapshot.py --check    # exit 1 if expected.json is out of date
     python scripts/update_real_spec_snapshot.py --import NAME SPEC_FILE --source URL \\
         --license SPDX --copyright TEXT                    # add or refresh one specification
+        [--fields-only]                                    # for a specification core.parser refuses
+                                                           # (Azure: $refs outside its directory)
 
 Review every moved operation before committing the rewritten snapshot: a WRITE that becomes
 READ or UNKNOWN is a weaker safety decision, and the test reports it separately.
@@ -86,25 +88,54 @@ def write_json(path: Path, value: Any) -> None:
     path.write_text(json.dumps(value, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
 
 
-def import_spec(name: str, spec_file: str, source: str, license_id: str, copyright_text: str) -> None:
-    parser = OpenAPIParser(spec_file, offline=True)
-    operations = [{field: endpoint.get(field) for field in FIELDS}
-                  for endpoint in parser.get_endpoints() if endpoint.get("method") in ("GET", "HEAD")]
+FIELDS_ONLY_NOTE = ("read from the document's paths without core.parser, which refuses this specification "
+                    "($refs that leave its directory, $ref siblings in Swagger 2.0); the fields and their "
+                    "defaults are those OpenAPIParser.get_endpoints gives")
+
+
+def _fields_only_operations(document: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """The GET and HEAD operations of ``document`` with the fields and defaults of OpenAPIParser.get_endpoints."""
+    operations = []
+    paths = document.get("paths")
+    for path, item in (paths.items() if isinstance(paths, dict) else ()):
+        if not isinstance(item, dict) or "$ref" in item:
+            continue
+        for method in ("get", "head"):
+            operation = item.get(method)
+            if isinstance(operation, dict):
+                operations.append({"method": method.upper(), "path": path,
+                                   "operation_id": operation.get("operationId", f"{method}_{path}"),
+                                   "summary": operation.get("summary", ""),
+                                   "description": operation.get("description", "")})
+    return operations
+
+
+def import_spec(name: str, spec_file: str, source: str, license_id: str, copyright_text: str,
+                fields_only: bool = False) -> None:
+    original = Path(spec_file).read_bytes()
+    if fields_only:
+        document = json.loads(original)
+        operations = _fields_only_operations(document)
+        info = document.get("info") if isinstance(document.get("info"), dict) else {}
+    else:
+        parser = OpenAPIParser(spec_file, offline=True)
+        operations = [{field: endpoint.get(field) for field in FIELDS}
+                      for endpoint in parser.get_endpoints() if endpoint.get("method") in ("GET", "HEAD")]
+        info = parser.raw_spec.get("info", {}) if isinstance(parser.raw_spec.get("info"), dict) else {}
     operations.sort(key=lambda op: (op["path"], op["method"]))
-    info = parser.raw_spec.get("info", {}) if isinstance(parser.raw_spec.get("info"), dict) else {}
-    fixture = {
-        "source": {
-            "url": source,
-            "sha256": hashlib.sha256(Path(spec_file).read_bytes()).hexdigest(),
-            "retrieved": datetime.date.today().isoformat(),
-            "title": info.get("title"),
-            "version": info.get("version"),
-            "license": license_id,
-            "copyright": copyright_text,
-            "extracted": "GET and HEAD operations only; fields: " + ", ".join(FIELDS),
-        },
-        "operations": operations,
+    source_block: Dict[str, Any] = {
+        "url": source,
+        "sha256": hashlib.sha256(original).hexdigest(),
+        "retrieved": datetime.date.today().isoformat(),
+        "title": info.get("title"),
+        "version": info.get("version"),
+        "license": license_id,
+        "copyright": copyright_text,
+        "extracted": "GET and HEAD operations only; fields: " + ", ".join(FIELDS),
     }
+    if fields_only:
+        source_block["extraction"] = FIELDS_ONLY_NOTE
+    fixture = {"source": source_block, "operations": operations}
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     write_json(DATA_DIR / f"{name}.json", fixture)
     print(f"{name}: {len(operations)} GET/HEAD operations written")
@@ -117,12 +148,15 @@ def main(argv: List[str]) -> int:
     parser.add_argument("--source", help="where SPEC_FILE was downloaded from")
     parser.add_argument("--license", dest="license_id", help="SPDX identifier of the specification's license")
     parser.add_argument("--copyright", dest="copyright_text", help="the specification's copyright line")
+    parser.add_argument("--fields-only", action="store_true",
+                        help="read the fields of a JSON SPEC_FILE that core.parser refuses straight from its paths")
     args = parser.parse_args(argv)
 
     if args.import_spec:
         if not (args.source and args.license_id and args.copyright_text):
             parser.error("--import needs --source, --license and --copyright")
-        import_spec(args.import_spec[0], args.import_spec[1], args.source, args.license_id, args.copyright_text)
+        import_spec(args.import_spec[0], args.import_spec[1], args.source, args.license_id, args.copyright_text,
+                    fields_only=args.fields_only)
 
     snapshot = current_snapshot()
     previous = load_expected()["specs"] if EXPECTED.exists() else {}

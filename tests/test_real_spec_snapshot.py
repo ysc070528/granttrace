@@ -1,7 +1,7 @@
 """The read-only policy's decisions on real OpenAPI specifications are pinned.
 
 tests/data/real_specs holds the GET and HEAD operations of public specifications (crAPI, VAmPI,
-Swagger Petstore, GitHub, Stripe, NetBox) and expected.json, the class read_decision gives each
+Swagger Petstore, GitHub, Stripe, NetBox, Azure Compute and Storage) and expected.json, the class read_decision gives each
 one. A rule change that moves any of them fails here with the list of moved operations; a WRITE
 that becomes READ or UNKNOWN is reported first, as a weaker safety decision. After an intended
 change, run ``python scripts/update_real_spec_snapshot.py`` and review the rewritten snapshot.
@@ -92,6 +92,11 @@ class RealSpecSnapshotTests(unittest.TestCase):
             ("vampi", "GET /createdb"): "WRITE",
             ("vampi", "GET /books/v1/{book_title}"): "READ",
             ("petstore", "GET /user/logout"): "WRITE",
+            # Azure's <Resource>_Get naming is read evidence (a regression once stripped "_Get").
+            ("azure_compute", "GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/"
+                              "Microsoft.Compute/virtualMachines/{vmName}"): "READ",
+            ("azure_storage", "GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/"
+                              "Microsoft.Storage/storageAccounts/{accountName}"): "READ",
         }
         for (name, key), cls in expected.items():
             with self.subTest(spec=name, operation=key):
