@@ -16,6 +16,7 @@ the run changed in GrantTrace itself.
 | GrantTrace | 2.6.0 with [#80](https://github.com/ysc070528/granttrace/pull/80) and [#82](https://github.com/ysc070528/granttrace/pull/82) |
 | Specification | VAmPI's own `openapi_specs/openapi3.yml`, unmodified (14 operations) |
 | Scan | read-only; 14 GET requests per mode, no writes |
+| Re-verified | 2026-11-30 with `main` at `ae7b18a` (after the read-only classification and shared-header changes): the same 17 verdicts and 14 GET requests per mode, and the debug field rule `CONFIRMED` for the Visitor and Anonymous in both modes. The VAmPI access log recorded 0 requests during `--dry-run`. |
 
 ## Summary
 
@@ -52,7 +53,8 @@ other skipped operations have no detector or need writes.
 | Operation | Check | Vulnerable mode | Secure mode |
 |---|---|---|---|
 | `GET /createdb` | BOLA | `SKIPPED`: blocked by the read-only safety policy | `SKIPPED` |
-| `GET /`, `GET /users/v1`, `GET /books/v1` | BOLA | `SKIPPED`: no object selector or collection policy | `SKIPPED` |
+| `GET /` | BOLA | `SKIPPED`: refused by the read-only policy as `UNKNOWN` (its operationId `api_views.main.basic` has no read verb; before the classification change: no object selector) | `SKIPPED` |
+| `GET /users/v1`, `GET /books/v1` | BOLA | `SKIPPED`: no object selector or collection policy | `SKIPPED` |
 | `GET /me` | BOLA | `INCONCLUSIVE` | `INCONCLUSIVE` |
 | `GET /me` | Broken Authentication | `SECURE` | `SECURE` |
 | `GET /users/v1/_debug` | BOLA (collection) | `INCONCLUSIVE` | `INCONCLUSIVE` |
@@ -216,8 +218,10 @@ verdicts, rule IDs, field paths and status codes remain.
 
 ## Reproduce
 
-Run VAmPI only on your own machine. You need GrantTrace 2.6.0 or later
-(`pip install granttrace`) and, for VAmPI's pinned dependencies, Python 3.11.
+Run VAmPI only on your own machine. Use GrantTrace from the same checkout as
+the helper scripts (`pip install .` in this repository): `prepare_config.py`
+writes `read_authorizations`, which releases up to 2.7.1 reject as an unknown
+key. VAmPI's pinned dependencies need Python 3.11.
 The helper scripts are in [`examples/vampi/`](../../examples/vampi/).
 
 ```bash
