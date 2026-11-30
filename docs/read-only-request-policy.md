@@ -70,10 +70,15 @@ Each documented GET and HEAD operation, and each POST declared
 * **READ**: no write signal, and positive read evidence in the operationId. The
   method part of the operationId — read after its namespace (`repos/get`,
   `BillingService.getInvoice`, `Orders_GetById`, `VirtualMachines_Get`,
-  `UsersController_findOne`), keeping snake_case method names with uppercase
+  `UsersController_findOne`, a lowercase `__` namespace such as `users__get_user`,
+  and the `{tag}-{route name}` operationIds FastAPI recommends for client
+  generation such as `items-read_items`), keeping snake_case method names with uppercase
   suffixes intact (`get_order_byID`, `fetch_Order`), and stripping FastAPI-style
   lowercase HTTP method suffixes on all-lowercase snake_case identifiers
-  (`read_item_items__item_id__get`) — leads with a read verb. When a summary is present, it acts only as a veto: it contradicts read
+  (`read_item_items__item_id__get`) — leads with a read verb. The FastAPI tag is
+  split off only before a snake_case function name, and only when the whole
+  identifier does not already lead with a read verb: kebab-case names
+  (`get-user`, `list-for-org`) are read whole. When a summary is present, it acts only as a veto: it contradicts read
   evidence only when it matches an existing write or side-effect rule, so noun
   phrases ("User details", "Health check") and summaries starting with `return`,
   `returns` or `download` ("Returns a user") remain READ. The read verbs are the
@@ -262,7 +267,13 @@ POST may only be stricter.
   `archive-logs` or `merge-records`. After the clearing verbs `clear`, `purge`,
   `flush`, `wipe`, `truncate`, `destroy`, `drop`, `rotate`, `erase`, `nuke` and
   `obliterate` no noun makes a compound: "Clear state", "Clear history",
-  `purge-logs` and `rotate-logs` are refused. A path piece that is only such a noun-homograph word is named by the
+  `purge-logs` and `rotate-logs` are refused. After a verb that ends, pauses,
+  extends or takes over a session (`logout`, `logoff`, `signout`, `signoff`,
+  "log out", "log off", "sign out", "sign off", `kill`, `expire`, `kick`,
+  "kick out", `evict`, `suspend`, `pause`, `lock`, `unlock`, `extend`, `renew`,
+  `refresh`, `impersonate`), `session` and `sessions` are its object, not a
+  compound: `logout-session`, `kill-sessions` and `refreshSession` are refused,
+  while `checkout-sessions` and `login-sessions` are read. A path piece that is only such a noun-homograph word is named by the
   next piece: `/v1/checkout/sessions` is read, `/checkout` and
   `/checkout/{id}` are refused.
 * An action after a noun in a two- or three-word piece is refused

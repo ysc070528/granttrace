@@ -1,0 +1,428 @@
+{
+ "source": {
+  "url": "https://raw.githubusercontent.com/Azure/azure-rest-api-specs/1f7b3bc4a5cf19f3752ed70796b1d5d2f334bdea/specification/storage/resource-manager/Microsoft.Storage/Storage/stable/2026-09-01/openapi.json",
+  "sha256": "9b3aeac07a8682e7adc3055adbde5da2d5cfb3670891856b7733535ce4d0eef0",
+  "retrieved": "2026-11-30",
+  "title": "StorageManagementClient",
+  "version": "2026-09-01",
+  "license": "MIT",
+  "copyright": "Copyright (c) 2017 Microsoft",
+  "extracted": "GET and HEAD operations only; fields: method, path, operation_id, summary, description",
+  "extraction": "read from the document's paths without core.parser, which refuses this specification ($refs that leave its directory, $ref siblings in Swagger 2.0); the fields and their defaults are those OpenAPIParser.get_endpoints gives"
+ },
+ "operations": [
+  {
+   "method": "GET",
+   "path": "/providers/Microsoft.Storage/operations",
+   "operation_id": "Operations_List",
+   "summary": "",
+   "description": "Lists all of the available Storage Rest API operations."
+  },
+  {
+   "method": "GET",
+   "path": "/subscriptions/{subscriptionId}/providers/Microsoft.Storage/contextCaches",
+   "operation_id": "ContextCaches_ListBySubscription",
+   "summary": "",
+   "description": "List Context Caches by subscription."
+  },
+  {
+   "method": "GET",
+   "path": "/subscriptions/{subscriptionId}/providers/Microsoft.Storage/deletedAccounts",
+   "operation_id": "DeletedAccounts_List",
+   "summary": "",
+   "description": "Lists deleted accounts under the subscription."
+  },
+  {
+   "method": "GET",
+   "path": "/subscriptions/{subscriptionId}/providers/Microsoft.Storage/locations/{location}/deletedAccounts/{deletedAccountName}",
+   "operation_id": "DeletedAccounts_Get",
+   "summary": "",
+   "description": "Get properties of specified deleted account resource."
+  },
+  {
+   "method": "GET",
+   "path": "/subscriptions/{subscriptionId}/providers/Microsoft.Storage/locations/{location}/usages",
+   "operation_id": "Usages_ListByLocation",
+   "summary": "",
+   "description": "Gets the current usage count and the limit for the resources of the location under the subscription."
+  },
+  {
+   "method": "GET",
+   "path": "/subscriptions/{subscriptionId}/providers/Microsoft.Storage/skus",
+   "operation_id": "Skus_List",
+   "summary": "",
+   "description": "Lists the available SKUs supported by Microsoft.Storage for given subscription."
+  },
+  {
+   "method": "GET",
+   "path": "/subscriptions/{subscriptionId}/providers/Microsoft.Storage/storageAccounts",
+   "operation_id": "StorageAccounts_List",
+   "summary": "",
+   "description": "Lists all the storage accounts available under the subscription. Note that storage keys are not returned; use the ListKeys operation for this."
+  },
+  {
+   "method": "GET",
+   "path": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Storage/contextCaches",
+   "operation_id": "ContextCaches_ListByResourceGroup",
+   "summary": "",
+   "description": "List Context Caches by resource group."
+  },
+  {
+   "method": "GET",
+   "path": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Storage/contextCaches/{contextCacheName}",
+   "operation_id": "ContextCaches_Get",
+   "summary": "",
+   "description": "Get a Context Cache."
+  },
+  {
+   "method": "GET",
+   "path": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Storage/contextCaches/{contextCacheName}/contextCacheContainers",
+   "operation_id": "ContextCacheContainers_ListByContextCache",
+   "summary": "",
+   "description": "List all containers in a Context Cache."
+  },
+  {
+   "method": "GET",
+   "path": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Storage/contextCaches/{contextCacheName}/contextCacheContainers/{contextCacheContainerName}",
+   "operation_id": "ContextCacheContainers_Get",
+   "summary": "",
+   "description": "Get a container in a Context Cache."
+  },
+  {
+   "method": "GET",
+   "path": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Storage/storageAccounts",
+   "operation_id": "StorageAccounts_ListByResourceGroup",
+   "summary": "",
+   "description": "Lists all the storage accounts available under the given resource group. Note that storage keys are not returned; use the ListKeys operation for this."
+  },
+  {
+   "method": "GET",
+   "path": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Storage/storageAccounts/{accountName}",
+   "operation_id": "StorageAccounts_GetProperties",
+   "summary": "",
+   "description": "Returns the properties for the specified storage account including but not limited to name, SKU name, location, and account status. The ListKeys operation should be used to retrieve storage keys."
+  },
+  {
+   "method": "GET",
+   "path": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Storage/storageAccounts/{accountName}/accountMigrations/{migrationName}",
+   "operation_id": "StorageAccounts_GetCustomerInitiatedMigration",
+   "summary": "",
+   "description": "Gets the status of the ongoing migration for the specified storage account."
+  },
+  {
+   "method": "GET",
+   "path": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Storage/storageAccounts/{accountName}/advancedPlatformMetrics",
+   "operation_id": "AdvancedPlatformMetrics_List",
+   "summary": "",
+   "description": "List the advanced platform metrics rules associated with the storage account."
+  },
+  {
+   "method": "GET",
+   "path": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Storage/storageAccounts/{accountName}/advancedPlatformMetrics/{advancedPlatformMetricsRuleType}",
+   "operation_id": "AdvancedPlatformMetrics_Get",
+   "summary": "",
+   "description": "Get the advanced platform metrics rule for the storage account by rule type."
+  },
+  {
+   "method": "GET",
+   "path": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Storage/storageAccounts/{accountName}/blobAccessPointConfigurations",
+   "operation_id": "BlobAccessPointConfigurations_ListByStorageAccount",
+   "summary": "",
+   "description": "List all Blob Access Point configurations in a Storage Account."
+  },
+  {
+   "method": "GET",
+   "path": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Storage/storageAccounts/{accountName}/blobAccessPointConfigurations/{blobAccessPointConfigurationName}",
+   "operation_id": "BlobAccessPointConfigurations_Get",
+   "summary": "",
+   "description": "Get the specified Blob Access Point configuration."
+  },
+  {
+   "method": "GET",
+   "path": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Storage/storageAccounts/{accountName}/blobServices",
+   "operation_id": "BlobServices_List",
+   "summary": "",
+   "description": "List blob services of storage account. It returns a collection of one object named default."
+  },
+  {
+   "method": "GET",
+   "path": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Storage/storageAccounts/{accountName}/blobServices/default",
+   "operation_id": "BlobServices_GetServiceProperties",
+   "summary": "",
+   "description": "Gets the properties of a storage account’s Blob service, including properties for Storage Analytics and CORS (Cross-Origin Resource Sharing) rules."
+  },
+  {
+   "method": "GET",
+   "path": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Storage/storageAccounts/{accountName}/blobServices/default/containers",
+   "operation_id": "BlobContainers_List",
+   "summary": "",
+   "description": "Lists all containers and does not support a prefix like data plane. Also SRP today does not return continuation token."
+  },
+  {
+   "method": "GET",
+   "path": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Storage/storageAccounts/{accountName}/blobServices/default/containers/{containerName}",
+   "operation_id": "BlobContainers_Get",
+   "summary": "",
+   "description": "Gets properties of a specified container."
+  },
+  {
+   "method": "GET",
+   "path": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Storage/storageAccounts/{accountName}/blobServices/default/containers/{containerName}/immutabilityPolicies/default",
+   "operation_id": "BlobContainers_GetImmutabilityPolicy",
+   "summary": "",
+   "description": "Gets the existing immutability policy along with the corresponding ETag in response headers and body."
+  },
+  {
+   "method": "GET",
+   "path": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Storage/storageAccounts/{accountName}/connectors",
+   "operation_id": "Connectors_ListByStorageAccount",
+   "summary": "",
+   "description": "List all Storage Connectors in a Storage Account."
+  },
+  {
+   "method": "GET",
+   "path": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Storage/storageAccounts/{accountName}/connectors/{connectorName}",
+   "operation_id": "Connectors_Get",
+   "summary": "",
+   "description": "Get the specified Storage Connector."
+  },
+  {
+   "method": "GET",
+   "path": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Storage/storageAccounts/{accountName}/dataShares",
+   "operation_id": "DataShares_ListByStorageAccount",
+   "summary": "",
+   "description": "List all Storage DataShares in a Storage Account."
+  },
+  {
+   "method": "GET",
+   "path": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Storage/storageAccounts/{accountName}/dataShares/{dataShareName}",
+   "operation_id": "DataShares_Get",
+   "summary": "",
+   "description": "Get the specified Storage DataShare."
+  },
+  {
+   "method": "GET",
+   "path": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Storage/storageAccounts/{accountName}/encryptionScopes",
+   "operation_id": "EncryptionScopes_List",
+   "summary": "",
+   "description": "Lists all the encryption scopes available under the specified storage account."
+  },
+  {
+   "method": "GET",
+   "path": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Storage/storageAccounts/{accountName}/encryptionScopes/{encryptionScopeName}",
+   "operation_id": "EncryptionScopes_Get",
+   "summary": "",
+   "description": "Returns the properties for the specified encryption scope."
+  },
+  {
+   "method": "GET",
+   "path": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Storage/storageAccounts/{accountName}/fileServices",
+   "operation_id": "FileServices_List",
+   "summary": "",
+   "description": "List all file services in storage accounts"
+  },
+  {
+   "method": "GET",
+   "path": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Storage/storageAccounts/{accountName}/fileServices/default",
+   "operation_id": "FileServices_GetServiceProperties",
+   "summary": "",
+   "description": "Gets the properties of file services in storage accounts, including CORS (Cross-Origin Resource Sharing) rules."
+  },
+  {
+   "method": "GET",
+   "path": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Storage/storageAccounts/{accountName}/fileServices/default/shares",
+   "operation_id": "FileShares_List",
+   "summary": "",
+   "description": "Lists all shares."
+  },
+  {
+   "method": "GET",
+   "path": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Storage/storageAccounts/{accountName}/fileServices/default/shares/{shareName}",
+   "operation_id": "FileShares_Get",
+   "summary": "",
+   "description": "Gets properties of a specified share."
+  },
+  {
+   "method": "GET",
+   "path": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Storage/storageAccounts/{accountName}/fileServices/default/usages",
+   "operation_id": "FileServices_ListServiceUsages",
+   "summary": "",
+   "description": "Gets the usages of file service in storage account."
+  },
+  {
+   "method": "GET",
+   "path": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Storage/storageAccounts/{accountName}/fileServices/default/usages/default",
+   "operation_id": "FileServices_GetServiceUsage",
+   "summary": "",
+   "description": "Gets the usage of file service in storage account including account limits, file share limits and constants used in recommendations and bursting formula."
+  },
+  {
+   "method": "GET",
+   "path": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Storage/storageAccounts/{accountName}/inventoryPolicies",
+   "operation_id": "BlobInventoryPolicies_List",
+   "summary": "",
+   "description": "Gets the blob inventory policy associated with the specified storage account."
+  },
+  {
+   "method": "GET",
+   "path": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Storage/storageAccounts/{accountName}/inventoryPolicies/{blobInventoryPolicyName}",
+   "operation_id": "BlobInventoryPolicies_Get",
+   "summary": "",
+   "description": "Gets the blob inventory policy associated with the specified storage account."
+  },
+  {
+   "method": "GET",
+   "path": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Storage/storageAccounts/{accountName}/localUsers",
+   "operation_id": "LocalUsers_List",
+   "summary": "",
+   "description": "List the local users associated with the storage account."
+  },
+  {
+   "method": "GET",
+   "path": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Storage/storageAccounts/{accountName}/localUsers/{username}",
+   "operation_id": "LocalUsers_Get",
+   "summary": "",
+   "description": "Get the local user of the storage account by username."
+  },
+  {
+   "method": "GET",
+   "path": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Storage/storageAccounts/{accountName}/managementPolicies/{managementPolicyName}",
+   "operation_id": "ManagementPolicies_Get",
+   "summary": "",
+   "description": "Gets the managementpolicy associated with the specified storage account."
+  },
+  {
+   "method": "GET",
+   "path": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Storage/storageAccounts/{accountName}/networkSecurityPerimeterConfigurations",
+   "operation_id": "NetworkSecurityPerimeterConfigurations_List",
+   "summary": "",
+   "description": "Gets list of effective NetworkSecurityPerimeterConfiguration for storage account"
+  },
+  {
+   "method": "GET",
+   "path": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Storage/storageAccounts/{accountName}/networkSecurityPerimeterConfigurations/{networkSecurityPerimeterConfigurationName}",
+   "operation_id": "NetworkSecurityPerimeterConfigurations_Get",
+   "summary": "",
+   "description": "Gets effective NetworkSecurityPerimeterConfiguration for association"
+  },
+  {
+   "method": "GET",
+   "path": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Storage/storageAccounts/{accountName}/objectReplicationPolicies",
+   "operation_id": "ObjectReplicationPolicies_List",
+   "summary": "",
+   "description": "List the object replication policies associated with the storage account."
+  },
+  {
+   "method": "GET",
+   "path": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Storage/storageAccounts/{accountName}/objectReplicationPolicies/{objectReplicationPolicyId}",
+   "operation_id": "ObjectReplicationPolicies_Get",
+   "summary": "",
+   "description": "Get the object replication policy of the storage account by policy ID."
+  },
+  {
+   "method": "GET",
+   "path": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Storage/storageAccounts/{accountName}/privateEndpointConnections",
+   "operation_id": "PrivateEndpointConnections_List",
+   "summary": "",
+   "description": "List all the private endpoint connections associated with the storage account."
+  },
+  {
+   "method": "GET",
+   "path": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Storage/storageAccounts/{accountName}/privateEndpointConnections/{privateEndpointConnectionName}",
+   "operation_id": "PrivateEndpointConnections_Get",
+   "summary": "",
+   "description": "Gets the specified private endpoint connection associated with the storage account."
+  },
+  {
+   "method": "GET",
+   "path": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Storage/storageAccounts/{accountName}/privateLinkResources",
+   "operation_id": "PrivateLinkResources_ListByStorageAccount",
+   "summary": "",
+   "description": "Gets the private link resources that need to be created for a storage account."
+  },
+  {
+   "method": "GET",
+   "path": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Storage/storageAccounts/{accountName}/queueServices",
+   "operation_id": "QueueServices_List",
+   "summary": "",
+   "description": "List all queue services for the storage account"
+  },
+  {
+   "method": "GET",
+   "path": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Storage/storageAccounts/{accountName}/queueServices/default",
+   "operation_id": "QueueServices_GetServiceProperties",
+   "summary": "",
+   "description": "Gets the properties of a storage account’s Queue service, including properties for Storage Analytics and CORS (Cross-Origin Resource Sharing) rules."
+  },
+  {
+   "method": "GET",
+   "path": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Storage/storageAccounts/{accountName}/queueServices/default/queues",
+   "operation_id": "Queue_List",
+   "summary": "",
+   "description": "Gets a list of all the queues under the specified storage account"
+  },
+  {
+   "method": "GET",
+   "path": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Storage/storageAccounts/{accountName}/queueServices/default/queues/{queueName}",
+   "operation_id": "Queue_Get",
+   "summary": "",
+   "description": "Gets the queue with the specified queue name, under the specified account if it exists."
+  },
+  {
+   "method": "GET",
+   "path": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Storage/storageAccounts/{accountName}/reports",
+   "operation_id": "StorageTaskAssignmentsInstancesReport_List",
+   "summary": "",
+   "description": "Fetch the report summary of all the storage task assignments and instances in an account"
+  },
+  {
+   "method": "GET",
+   "path": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Storage/storageAccounts/{accountName}/storageTaskAssignments",
+   "operation_id": "StorageTaskAssignments_List",
+   "summary": "",
+   "description": "List all the storage task assignments in an account"
+  },
+  {
+   "method": "GET",
+   "path": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Storage/storageAccounts/{accountName}/storageTaskAssignments/{storageTaskAssignmentName}",
+   "operation_id": "StorageTaskAssignments_Get",
+   "summary": "",
+   "description": "Get the storage task assignment properties"
+  },
+  {
+   "method": "GET",
+   "path": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Storage/storageAccounts/{accountName}/storageTaskAssignments/{storageTaskAssignmentName}/reports",
+   "operation_id": "StorageTaskAssignmentInstancesReport_List",
+   "summary": "",
+   "description": "Fetch the report summary of a single storage task assignment's instances"
+  },
+  {
+   "method": "GET",
+   "path": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Storage/storageAccounts/{accountName}/tableServices",
+   "operation_id": "TableServices_List",
+   "summary": "",
+   "description": "List all table services for the storage account."
+  },
+  {
+   "method": "GET",
+   "path": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Storage/storageAccounts/{accountName}/tableServices/default",
+   "operation_id": "TableServices_GetServiceProperties",
+   "summary": "",
+   "description": "Gets the properties of a storage account’s Table service, including properties for Storage Analytics and CORS (Cross-Origin Resource Sharing) rules."
+  },
+  {
+   "method": "GET",
+   "path": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Storage/storageAccounts/{accountName}/tableServices/default/tables",
+   "operation_id": "Table_List",
+   "summary": "",
+   "description": "Gets a list of all the tables under the specified storage account"
+  },
+  {
+   "method": "GET",
+   "path": "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Storage/storageAccounts/{accountName}/tableServices/default/tables/{tableName}",
+   "operation_id": "Table_Get",
+   "summary": "",
+   "description": "Gets the table with the specified table name, under the specified account if it exists."
+  }
+ ]
+}
