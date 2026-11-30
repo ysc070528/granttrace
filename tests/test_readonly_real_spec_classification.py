@@ -5,10 +5,18 @@ Uses (method, path, operation_id, summary) 4-tuples only; no third-party specifi
 
 from __future__ import annotations
 
+import importlib.util
+import json
+import tempfile
 import unittest
-from typing import List, Optional, Tuple
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Tuple
+from unittest.mock import patch
 
 import core.scan_safety as scan_safety
+from core.config_scaffold import build_config_scaffold
+from core.config_validator import ConfigValidator
+from tests import readonly_round4_support as support
 
 CaseTuple = Tuple[str, str, Optional[str], Optional[str]]
 
@@ -130,6 +138,55 @@ class RealSpecOperationClassificationTests(unittest.TestCase):
             with self.subTest(expected="WRITE", case=case):
                 decision = scan_safety.read_decision(_endpoint(case))
                 self.assertEqual(("WRITE", False), (decision["risk_class"], decision["allowed"]))
+
+    def test_vampi_prepare_config_authorizes_unknown_case_study_reads(self) -> None:
+        folder = Path(tempfile.mkdtemp(prefix="gt-vampi-prep-"))
+        spec_path = support.write_spec(folder, [
+            ("GET", "/createdb", "api_views.main.populate_db", "Creates and populates the database with dummy data"),
+            ("GET", "/", "api_views.main.basic", "VAmPI home"),
+            ("GET", "/users/v1", "api_views.users.get_all_users", "Retrieves all users"),
+            ("GET", "/users/v1/_debug", "api_views.users.debug", "Retrieves all details for all users"),
+            ("GET", "/me", "api_views.users.me", "Retrieves currently logged in user"),
+            ("GET", "/users/v1/{username}", "api_views.users.get_by_username", "Retrieves user by username"),
+            ("GET", "/books/v1", "api_views.books.get_all_books", "Retrieves all books"),
+            ("GET", "/books/v1/{book_title}", "api_views.books.get_by_title", "Retrieves book by title"),
+        ])
+        draft, _ = build_config_scaffold(str(spec_path))
+        draft_path = folder / "draft.json"
+        draft_path.write_text(json.dumps(draft), encoding="utf-8")
+
+        script_path = Path(__file__).resolve().parents[1] / "examples" / "vampi" / "prepare_config.py"
+        mod_spec = importlib.util.spec_from_file_location("vampi_prepare_config", script_path)
+        assert mod_spec is not None and mod_spec.loader is not None
+        module = importlib.util.module_from_spec(mod_spec)
+        mod_spec.loader.exec_module(module)
+
+        registered: List[str] = []
+
+        def fake_call(_base: str, method: str, path: str, body: Any = None, token: Any = None) -> Dict[str, Any]:
+            if method == "POST" and path == "/users/v1/register":
+                registered.append(body["username"])
+                return {"status": "success"}
+            if method == "POST" and path == "/users/v1/login":
+                return {"auth_token": "tok-" + body["username"]}
+            if method == "POST" and path == "/books/v1":
+                return {"status": "success"}
+            if method == "GET" and path == "/users/v1":
+                return {"users": [{"username": name} for name in registered]}
+            raise AssertionError(f"Unexpected call: {method} {path}")
+
+        std_out = folder / "vampi.local.json"
+        dbg_out = folder / "debug.local.json"
+        raw_spec = json.loads(spec_path.read_text(encoding="utf-8"))
+        with patch.object(module, "call", side_effect=fake_call):
+            module.main("http://127.0.0.1:5002", str(draft_path), str(std_out), debug_field_rule=False)
+            module.main("http://127.0.0.1:5002", str(draft_path), str(dbg_out), debug_field_rule=True)
+
+        for out_file in (std_out, dbg_out):
+            cfg = json.loads(out_file.read_text(encoding="utf-8"))
+            self.assertEqual(["GET /me", "GET /users/v1/_debug"], cfg.get("read_authorizations"))
+            res = ConfigValidator.validate(cfg, raw_spec, spec_path=str(spec_path))
+            self.assertEqual([], res.issues)
 
 
 if __name__ == "__main__":
