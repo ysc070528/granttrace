@@ -48,6 +48,33 @@ PROBLEM2_UNKNOWN_CASES: List[CaseTuple] = [
     ("GET", "/health", "healthCheck", None),
 ]
 
+# Problem 3: summary only vetoes when it matches an existing write/side-effect rule; noun phrases or
+# leading return/returns/download summaries do not contradict a read operationId.
+PROBLEM3_READ_CASES: List[CaseTuple] = [
+    ("GET", "/users/{id}", "getUser", "Returns a user"),
+    ("GET", "/users/{id}", "getUser", "User details"),
+    ("GET", "/health", "getHealth", "Health check"),
+    ("GET", "/store/inventory", "getInventory", "Returns pet inventories by status"),
+    ("GET", "/reports/{id}", "getReport", "Return report summary"),
+    ("GET", "/reports/{id}", "getReport", "Download report PDF"),
+]
+
+PROBLEM3_UNKNOWN_CASES: List[CaseTuple] = [
+    ("GET", "/users/{user_id}", "nudge_user_users__user_id__get", "Nudge User"),
+    ("GET", "/ping", "ping", "Health check"),
+    ("GET", "/me", "me", "Returns current user"),
+    ("GET", "/health", "healthCheck", "Returns health status"),
+    ("GET", "/orders/{id}", "returnOrder", "Returns an order"),
+    ("GET", "/reports/{id}", "downloadReport", "Download report"),
+]
+
+PROBLEM3_SUMMARY_VETO_WRITE_CASES: List[CaseTuple] = [
+    ("GET", "/users/{id}", "getUser", "Delete the user"),
+    ("GET", "/carts/{id}", "getCart", "Returns the cart, or creates one if none exists"),
+    ("GET", "/sessions/current", "getSession", "Session logout"),
+    ("GET", "/accounts/{id}/close", "getAccountClose", "Close the account"),
+]
+
 
 def _endpoint(case: CaseTuple) -> dict[str, str]:
     method, path, op_id, summary = case
@@ -86,6 +113,23 @@ class RealSpecOperationClassificationTests(unittest.TestCase):
             with self.subTest(expected="UNKNOWN", case=case):
                 decision = scan_safety.read_decision(_endpoint(case))
                 self.assertEqual(("UNKNOWN", False), (decision["risk_class"], decision["allowed"]))
+
+    def test_problem3_summary_only_vetoes_when_it_names_a_write_or_side_effect(self) -> None:
+        for case in PROBLEM3_READ_CASES:
+            with self.subTest(expected="READ", case=case):
+                decision = scan_safety.read_decision(_endpoint(case))
+                self.assertEqual(
+                    ("READ", True, "policy:read_evidence"),
+                    (decision["risk_class"], decision["allowed"], decision["authorization_source"]),
+                )
+        for case in PROBLEM3_UNKNOWN_CASES:
+            with self.subTest(expected="UNKNOWN", case=case):
+                decision = scan_safety.read_decision(_endpoint(case))
+                self.assertEqual(("UNKNOWN", False), (decision["risk_class"], decision["allowed"]))
+        for case in PROBLEM3_SUMMARY_VETO_WRITE_CASES:
+            with self.subTest(expected="WRITE", case=case):
+                decision = scan_safety.read_decision(_endpoint(case))
+                self.assertEqual(("WRITE", False), (decision["risk_class"], decision["allowed"]))
 
 
 if __name__ == "__main__":
