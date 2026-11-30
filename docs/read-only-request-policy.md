@@ -70,10 +70,15 @@ Each documented GET and HEAD operation, and each POST declared
 * **READ**: no write signal, and positive read evidence in the operationId. The
   method part of the operationId — read after its namespace (`repos/get`,
   `BillingService.getInvoice`, `Orders_GetById`, `VirtualMachines_Get`,
-  `UsersController_findOne`), keeping snake_case method names with uppercase
+  `UsersController_findOne`, a lowercase `__` namespace such as `users__get_user`,
+  and the `{tag}-{route name}` operationIds FastAPI recommends for client
+  generation such as `items-read_items`), keeping snake_case method names with uppercase
   suffixes intact (`get_order_byID`, `fetch_Order`), and stripping FastAPI-style
   lowercase HTTP method suffixes on all-lowercase snake_case identifiers
-  (`read_item_items__item_id__get`) — leads with a read verb. When a summary is present, it acts only as a veto: it contradicts read
+  (`read_item_items__item_id__get`) — leads with a read verb. The FastAPI tag is
+  split off only before a snake_case function name, and only when the whole
+  identifier does not already lead with a read verb: kebab-case names
+  (`get-user`, `list-for-org`) are read whole. When a summary is present, it acts only as a veto: it contradicts read
   evidence only when it matches an existing write or side-effect rule, so noun
   phrases ("User details", "Health check") and summaries starting with `return`,
   `returns` or `download` ("Returns a user") remain READ. The read verbs are the

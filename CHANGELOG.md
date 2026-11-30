@@ -351,6 +351,15 @@
   Previously the drafted cookie-only configuration failed validation ("no
   effective authentication material"), and an RBAC role probe on an operation
   that declares an authentication cookie failed with `KeyError`.
+- Two operationId namespaces are now read before the method part.
+  - FastAPI's recommended `{tag}-{route name}` operationIds for client
+    generation (`items-read_items`, `users-read_user_me`). Every GET named this
+    way was UNKNOWN, so a scan of such an API (full-stack-fastapi-template, for
+    example) sent none of its reads by default.
+  - Lowercase `__` namespaces (`users__get_user`).
+
+  Write signals still refuse, and kebab-case names (`get-user`) are read whole.
+  The real-specification snapshot is unchanged.
 
 ### Compatibility
 
