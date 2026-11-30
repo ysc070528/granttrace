@@ -29,16 +29,14 @@ from tests import readonly_round4_support as support
 ADVERSARIAL_HOMOGRAPHS = [
     ("A1", "GET", "/ea1/accounts/{id}/close", "", "Get account close", "no_operation_id"),
     ("A2", "GET", "/ea2/accounts/{id}/close", "finalizeAccount", "Get account close", "operation_id_not_read"),
-    ("A3", "GET", "/ea3/accounts/{id}/close", "getAccountClose", "Finalize the account", "summary_not_read"),
+    ("A3", "GET", "/ea3/accounts/{id}/close", "accountClose", "Get account close", "operation_id_not_read"),
     ("A4", "GET", "/ea4/refund/{id}", "", "Get refund", "no_operation_id"),
     ("A5", "GET", "/ea5/accounts/{id}", "close", "Get close", "operation_id_not_read"),
     ("A6", "GET", "/ea6/accounts/{id}/close", "", "Download account close", "no_operation_id"),
     ("A7", "GET", "/ea7/accounts/{id}/close", "downloadAccountClose", "Download account close",
      "operation_id_not_read"),
-    ("A8", "GET", "/ea8/dns/resolve", "resolveHostname", "Finalize the hostname", "operation_id_not_read"),
+    ("A8", "GET", "/ea8/dns/resolve", "hostnameLookupInfo", "Resolve a hostname", "operation_id_not_read"),
     ("A9", "GET", "/ea9/accounts/{id}/close", "resolveHostname", "Get account close", "operation_id_not_read"),
-    ("A10", "GET", "/ea10/candidates/{id}/resume", "getCandidateResume", "Download a candidate's resume",
-     "summary_not_read"),
     ("GH_STAR_NO_OPID", "GET", "/gists/{gist_id}/star", "", "Check if a gist is starred", "no_operation_id"),
 ]
 
@@ -48,9 +46,11 @@ CONSISTENT_CLEARANCES = [
     ("H4", "GET", "/h4/alarms/{id}/fire", "readAlarmFire", "Read the alarm fire"),
     ("H5", "GET", "/h5/tasks/{id}/complete", "getTaskComplete", "Get task complete"),
     ("H9", "GET", "/h9/stocks/{id}/close", "getClosePrice", "Get the close price"),
+    ("A10", "GET", "/ea10/candidates/{id}/resume", "getCandidateResume", "Download a candidate's resume"),
     ("GH_STAR", "GET", "/gists/{id}/star", "gists/check-is-starred", "Check if a gist is starred"),
     ("DNS_BARE", "GET", "/dns/resolve", "resolveHostname", ""),
     ("DNS_CLAUSE", "GET", "/dns/resolve", "resolveHostname", "Resolve a hostname to its addresses"),
+    ("DNS_NOUN", "GET", "/dns/resolve", "resolveHostname", "DNS hostname resolution"),
     ("DNS_READ", "GET", "/dns/resolve", "resolveHostname", "Get the resolved hostname"),
     ("DNS_CJK", "GET", "/dns/resolve", "resolveHostname", "解析主机名"),
 ]

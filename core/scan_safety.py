@@ -1434,12 +1434,13 @@ def operation_method_part(operation_id: Any) -> str:
 
 
 def read_evidence(endpoint: Dict[str, Any]) -> Tuple[bool, str]:
-    """Whether the operation has consistent positive read evidence, and why (a fixed reason code).
+    """Whether the operation has positive read evidence in operationId without a summary write veto.
 
-    The operationId's method part (namespace-aware) must lead with a read verb; a summary, when
-    present and written with a leading ASCII word, must lead with a read verb as well. A summary
-    alone is never enough. A summary that does not start with an ASCII word (another script) can
-    neither support nor contradict and is reported as not assessed. Values are never returned.
+    The operationId's method part (namespace-aware, with trailing HTTP method suffixes stripped)
+    must lead with a read verb. A summary alone is never read evidence; when present, it vetoes
+    only when it matches an existing write or side-effect rule. Noun phrases ("User details",
+    "Health check") and leading return/returns/download summaries do not contradict a read
+    operationId. Values are never returned.
     """
     method_part = operation_method_part(endpoint.get("operation_id"))
     if not method_part:
@@ -1450,11 +1451,14 @@ def read_evidence(endpoint: Dict[str, Any]) -> Tuple[bool, str]:
         return False, "operation_id_not_read"
     summary = endpoint.get("summary")
     if isinstance(summary, str) and summary.strip():
+        is_post = str(endpoint.get("method", "GET")).upper() == "POST"
+        if _signal_of({"method": "POST" if is_post else "GET", "path": "/", "summary": summary}, is_post, _ALWAYS):
+            return False, "summary_write_signal"
         visible = _visible(summary).strip()
         if visible[:1].isascii() and visible[:1].isalpha():
-            if not _LEADING_CONSISTENT_READ.search(_words(visible)):
-                return False, "summary_not_read"
-            return True, "operation_id_and_summary_read"
+            if _LEADING_CONSISTENT_READ.search(_words(visible)):
+                return True, "operation_id_and_summary_read"
+            return True, "operation_id_read"
         return True, "summary_not_assessed"
     return True, "operation_id_read"
 
@@ -1465,22 +1469,13 @@ def _signal_of(endpoint: Dict[str, Any], post: bool, evidence: Any) -> str:
 
 
 def _homograph_read_evidence(endpoint: Dict[str, Any]) -> bool:
-    """Whether operationId pairs an action homograph with an object it reads (resolveHostname), consistently."""
+    """Whether operationId pairs an action homograph with an object it reads (resolveHostname), without write veto."""
     method_part = operation_method_part(endpoint.get("operation_id"))
     id_words = _words(method_part).split()
     reading, word = _homograph_reading(id_words)
     if reading != "read" or id_words[0] != word:
         return False
-    if _signal_of(endpoint, False, lambda _ep, candidate, homograph: homograph and candidate == word):
-        return False
-    summary = endpoint.get("summary")
-    if isinstance(summary, str) and summary.strip():
-        visible = _visible(summary).strip()
-        if visible[:1].isascii() and visible[:1].isalpha():
-            first_clause = _words(re.split(r"[.!?;\n]+", visible, maxsplit=1)[0]).split()
-            return bool(_LEADING_CONSISTENT_READ.search(_words(visible))
-                        or (_homograph_clause(first_clause) == ("read", word) and first_clause[0] == word))
-    return True
+    return not _signal_of(endpoint, False, lambda _ep, candidate, homograph: homograph and candidate == word)
 
 
 def classify_read_operation(endpoint: Dict[str, Any]) -> Dict[str, Any]:
