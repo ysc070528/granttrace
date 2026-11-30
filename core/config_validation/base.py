@@ -76,6 +76,7 @@ class ValidatorBase:
         "bola",
         "bopla",
         "read_authorizations",
+        "identity_isolation",
     }
 
     KNOWN_IDENTITY_KEYS = {

@@ -575,6 +575,10 @@ A refusal is reported, never sent:
   RBAC role checks can still conclude SECURE, because they have no proof that
   the credential was accepted; object BOLA with a Visitor own-resource
   baseline is INCONCLUSIVE.
-* When Owner, Visitor and roles share a gateway key that Anonymous does not
-  carry, and the backend identifies callers by that key alone, BROKEN_AUTH can
-  conclude SECURE from the gateway's rejection of Anonymous.
+* Owner, Visitor and roles may share a gateway key that Anonymous does not
+  carry only when `identity_isolation.shared_gateway_headers` authorizes it;
+  otherwise the configuration is refused. If the backend then identifies callers
+  by that key alone, BROKEN_AUTH can conclude SECURE from the gateway's
+  rejection of Anonymous. The console, the reports and the dry-run plan mark
+  such a scan with `"backend_identity_binding": "unverified"` under
+  `identity_isolation`.
