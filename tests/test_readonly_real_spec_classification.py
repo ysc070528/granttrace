@@ -33,6 +33,21 @@ PROBLEM1_WRITE_CASES: List[CaseTuple] = [
     ("GET", "/payments/{id}/refund", "getPayment", "Get payment"),
 ]
 
+# Problem 2: trailing HTTP method suffixes (such as FastAPI's ...__get) are never read evidence;
+# the verb at the start of operationId decides.
+PROBLEM2_READ_CASES: List[CaseTuple] = [
+    ("GET", "/items/{item_id}", "read_item_items__item_id__get", "Read Item"),
+    ("GET", "/items/{item_id}", "read_item_items__item_id__get", None),
+]
+
+PROBLEM2_UNKNOWN_CASES: List[CaseTuple] = [
+    ("GET", "/users/{user_id}", "nudge_user_users__user_id__get", None),
+    ("GET", "/users/{user_id}", "nudge_user_users__user_id__get", "Nudge User"),
+    ("GET", "/ping", "ping", None),
+    ("GET", "/me", "me", None),
+    ("GET", "/health", "healthCheck", None),
+]
+
 
 def _endpoint(case: CaseTuple) -> dict[str, str]:
     method, path, op_id, summary = case
@@ -58,6 +73,19 @@ class RealSpecOperationClassificationTests(unittest.TestCase):
             with self.subTest(expected="WRITE", case=case):
                 decision = scan_safety.read_decision(_endpoint(case))
                 self.assertEqual(("WRITE", False), (decision["risk_class"], decision["allowed"]))
+
+    def test_problem2_fastapi_method_suffix_never_counts_as_read_evidence(self) -> None:
+        for case in PROBLEM2_READ_CASES:
+            with self.subTest(expected="READ", case=case):
+                decision = scan_safety.read_decision(_endpoint(case))
+                self.assertEqual(
+                    ("READ", True, "policy:read_evidence"),
+                    (decision["risk_class"], decision["allowed"], decision["authorization_source"]),
+                )
+        for case in PROBLEM2_UNKNOWN_CASES:
+            with self.subTest(expected="UNKNOWN", case=case):
+                decision = scan_safety.read_decision(_endpoint(case))
+                self.assertEqual(("UNKNOWN", False), (decision["risk_class"], decision["allowed"]))
 
 
 if __name__ == "__main__":
