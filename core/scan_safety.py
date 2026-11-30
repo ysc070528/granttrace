@@ -1168,8 +1168,10 @@ def _piece_kinds(patterns: _ActionPatterns, raw_pieces: List[str], word_pieces: 
 
 
 # Not "/": an operationId the parser synthesizes for an operation without one is "<method>_<path>",
-# and its path is checked, and reported, as the path.
-_NAMESPACE_SEPARATOR = re.compile(r"::|__|[.#]")
+# and its path is checked, and reported, as the path. "__" is not here: FastAPI turns "{id}/" +
+# "_get" into "__get", where the operation's verb is at the start, not after "__".
+_NAMESPACE_SEPARATOR = re.compile(r"::|[.#]")
+_HTTP_METHOD_SUFFIX = re.compile(r"_+(?:get|head|post|put|patch|delete|options|trace)$", re.IGNORECASE)
 
 
 def _split_underscore_namespace(part: str) -> List[str]:
@@ -1188,9 +1190,9 @@ def _split_underscore_namespace(part: str) -> List[str]:
 def _namespace_parts(raw: Any) -> List[str]:
     """The parts of a namespaced operationId (AuthController_logOut, BillingService.refundPayment).
 
-    Dots, ::, # and __ always separate; a single underscore separates only a leading prefix that
-    uses upper case (Payments_Refund, UsersController_findOne), keeping snake_case methods such as
-    get_order_byID or fetch_Order intact.
+    Dots, :: and # always separate; underscores separate only a leading prefix that uses upper case
+    (Payments_Refund, UsersController_findOne), keeping snake_case methods such as get_order_byID,
+    fetch_Order or read_item_items__item_id__get intact.
     """
     if not isinstance(raw, str):
         return []
@@ -1412,7 +1414,9 @@ def operation_method_part(operation_id: Any) -> str:
     """The method part of an operationId, read namespace-aware, or "" when there is no usable one.
 
     ``repos/get`` -> ``get``, ``BillingService.getInvoice`` -> ``getInvoice``,
-    ``Orders_GetById`` -> ``GetById``. A missing, blank or synthesized operationId (get_/x) is "".
+    ``Orders_GetById`` -> ``GetById``. A trailing HTTP method suffix after underscores (FastAPI's
+    ``nudge_user_users__user_id__get``) is stripped so it never supplies read evidence: the verb at
+    the start of the identifier decides. A missing, blank or synthesized operationId (get_/x) is "".
     """
     if not isinstance(operation_id, str) or not operation_id.strip():
         return ""
@@ -1422,6 +1426,9 @@ def operation_method_part(operation_id: Any) -> str:
     if not last:
         return ""
     method = last[-1]
+    if _HTTP_METHOD_SUFFIX.search(method):
+        stripped = _HTTP_METHOD_SUFFIX.sub("", method)
+        return stripped if re.search(r"[A-Za-z]", stripped) else ""
     parts = _namespace_parts(method)
     return parts[-1] if parts else method
 
