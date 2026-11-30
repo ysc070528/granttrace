@@ -1,0 +1,70 @@
+{
+ "source": {
+  "url": "https://raw.githubusercontent.com/swagger-api/swagger-petstore/master/src/main/resources/openapi.yaml",
+  "sha256": "65cfe2e8826c81db0eea34c51d18da3a305ae4840f1a778cd63b89d396efb687",
+  "retrieved": "2026-11-30",
+  "title": "Swagger Petstore - OpenAPI 3.0",
+  "version": "1.0.30-SNAPSHOT",
+  "license": "Apache-2.0",
+  "copyright": "swagger-api/swagger-petstore contributors (github.com/swagger-api/swagger-petstore)",
+  "extracted": "GET and HEAD operations only; fields: method, path, operation_id, summary, description"
+ },
+ "operations": [
+  {
+   "method": "GET",
+   "path": "/pet/findByStatus",
+   "operation_id": "findPetsByStatus",
+   "summary": "Finds Pets by status.",
+   "description": "Multiple status values can be provided with comma separated strings."
+  },
+  {
+   "method": "GET",
+   "path": "/pet/findByTags",
+   "operation_id": "findPetsByTags",
+   "summary": "Finds Pets by tags.",
+   "description": "Multiple tags can be provided with comma separated strings. Use tag1, tag2, tag3 for testing."
+  },
+  {
+   "method": "GET",
+   "path": "/pet/{petId}",
+   "operation_id": "getPetById",
+   "summary": "Find pet by ID.",
+   "description": "Returns a single pet."
+  },
+  {
+   "method": "GET",
+   "path": "/store/inventory",
+   "operation_id": "getInventory",
+   "summary": "Returns pet inventories by status.",
+   "description": "Returns a map of status codes to quantities."
+  },
+  {
+   "method": "GET",
+   "path": "/store/order/{orderId}",
+   "operation_id": "getOrderById",
+   "summary": "Find purchase order by ID.",
+   "description": "For valid response try integer IDs with value <= 5 or > 10. Other values will generate exceptions."
+  },
+  {
+   "method": "GET",
+   "path": "/user/login",
+   "operation_id": "loginUser",
+   "summary": "Logs user into the system.",
+   "description": "Log into the system."
+  },
+  {
+   "method": "GET",
+   "path": "/user/logout",
+   "operation_id": "logoutUser",
+   "summary": "Logs out current logged in user session.",
+   "description": "Log user out of the system."
+  },
+  {
+   "method": "GET",
+   "path": "/user/{username}",
+   "operation_id": "getUserByName",
+   "summary": "Get user by user name.",
+   "description": "Get user detail based on username."
+  }
+ ]
+}

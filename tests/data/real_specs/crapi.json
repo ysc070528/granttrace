@@ -1,0 +1,126 @@
+{
+ "source": {
+  "url": "https://raw.githubusercontent.com/OWASP/crAPI/develop/openapi-spec/crapi-openapi-spec.json",
+  "sha256": "9d57e0e76348a9a6bdff2c841ce791bb9de604a316b724074a998e3c484a4ace",
+  "retrieved": "2026-11-30",
+  "title": "OWASP crAPI API",
+  "version": "1-oas3",
+  "license": "Apache-2.0",
+  "copyright": "OWASP crAPI contributors (github.com/OWASP/crAPI)",
+  "extracted": "GET and HEAD operations only; fields: method, path, operation_id, summary, description"
+ },
+ "operations": [
+  {
+   "method": "GET",
+   "path": "/community/api/v2/community/posts/recent",
+   "operation_id": "get_recent_posts",
+   "summary": "Get Recent Posts",
+   "description": "Used to fetch the most recent posts in the forum."
+  },
+  {
+   "method": "GET",
+   "path": "/community/api/v2/community/posts/{postId}",
+   "operation_id": "get_post",
+   "summary": "Get Post",
+   "description": "Used to get a specific post in the forum"
+  },
+  {
+   "method": "GET",
+   "path": "/identity/api/v2/user/dashboard",
+   "operation_id": "get_dashboard",
+   "summary": "Get user dashboard data",
+   "description": ""
+  },
+  {
+   "method": "GET",
+   "path": "/identity/api/v2/user/videos/convert_video",
+   "operation_id": "convert_profile_video",
+   "summary": "Convert Profile Video",
+   "description": "Convert the format for the specified video."
+  },
+  {
+   "method": "GET",
+   "path": "/identity/api/v2/user/videos/{video_id}",
+   "operation_id": "get_profile_video",
+   "summary": "Get User Profile Video",
+   "description": "Get the video associated with the user's profile."
+  },
+  {
+   "method": "GET",
+   "path": "/identity/api/v2/vehicle/vehicles",
+   "operation_id": "get_vehicles",
+   "summary": "Get user vehicles",
+   "description": ""
+  },
+  {
+   "method": "GET",
+   "path": "/identity/api/v2/vehicle/{vehicleId}/location",
+   "operation_id": "get_location",
+   "summary": "Get Vehicle Location",
+   "description": "Get user's vehicle location"
+  },
+  {
+   "method": "GET",
+   "path": "/workshop/api/management/users/all",
+   "operation_id": "get_workshop_users_all",
+   "summary": "Get Workshop Users Detail",
+   "description": "Used to get all the users in the workshop database."
+  },
+  {
+   "method": "GET",
+   "path": "/workshop/api/mechanic/",
+   "operation_id": "get_mechanics",
+   "summary": "Get Mechanics",
+   "description": "Used to get all the available mechanics"
+  },
+  {
+   "method": "GET",
+   "path": "/workshop/api/mechanic/mechanic_report",
+   "operation_id": "get_report_byID",
+   "summary": "Get Service Report",
+   "description": "Used to get the service report specified by the report_id"
+  },
+  {
+   "method": "GET",
+   "path": "/workshop/api/mechanic/receive_report",
+   "operation_id": "create_service_report",
+   "summary": "Create and Assign a Service Report",
+   "description": "Used to create the service report and assign to the mechanic"
+  },
+  {
+   "method": "GET",
+   "path": "/workshop/api/mechanic/service_requests",
+   "operation_id": "get_service_requests_for_mechanic",
+   "summary": "Get Service Reports for a Mechanic",
+   "description": "Fetch all service requests assigned to this specific mechanic."
+  },
+  {
+   "method": "GET",
+   "path": "/workshop/api/shop/orders/all",
+   "operation_id": "get_orders",
+   "summary": "Get Orders",
+   "description": "Used to get user's past orders"
+  },
+  {
+   "method": "GET",
+   "path": "/workshop/api/shop/orders/{order_id}",
+   "operation_id": "get_order_byID",
+   "summary": "Get Order Based on ID",
+   "description": "Used to get the order details for order identified by order_id."
+  },
+  {
+   "method": "GET",
+   "path": "/workshop/api/shop/products",
+   "operation_id": "get_products",
+   "summary": "Get Products",
+   "description": "Used to get products for the shop"
+  },
+  {
+   "method": "GET",
+   "path": "/workshop/api/shop/return_qr_code",
+   "operation_id": "get_workshop_qr_code",
+   "summary": "Get Workshop",
+   "description": "Used to get the return qr code image for UPS shipments."
+  }
+ ]
+}
