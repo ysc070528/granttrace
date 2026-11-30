@@ -94,6 +94,17 @@ REGRESSION1_DOUBLE_UNDERSCORE_WRITE_CASES: List[CaseTuple] = [
     ("GET", "/users/{id}", "users__grant_user", None),
 ]
 
+REGRESSION2_AZURE_AND_FASTAPI_READ_CASES: List[CaseTuple] = [
+    ("GET", "/subscriptions/{subId}/virtualMachines/{vmName}", "VirtualMachines_Get", None),
+    ("GET", "/users/{id}", "Users_Get", None),
+    ("GET", "/subscriptions/{subId}/resourceGroups/{rg}/virtualMachines", "VirtualMachines_ListByResourceGroup", None),
+    ("GET", "/items/{item_id}", "read_item_items__item_id__get", None),
+]
+
+REGRESSION2_FASTAPI_UNKNOWN_CASES: List[CaseTuple] = [
+    ("GET", "/users/{user_id}", "nudge_user_users__user_id__get", None),
+]
+
 _DB1561E_REV = "db1561eb6ccf35a9877aee35b4203f7372e45ab2"
 _DB1561E_NS_SEP = re.compile(r"::|__|[.#]")
 
@@ -304,6 +315,19 @@ class RealSpecOperationClassificationTests(unittest.TestCase):
         self.assertEqual([], downgrades_by_mode[True])
         self.assertEqual([], refuse_to_allow_by_mode[False])
         self.assertEqual([], refuse_to_allow_by_mode[True])
+
+    def test_regression2_azure_pascal_get_kept_while_lowercase_fastapi_suffix_stripped(self) -> None:
+        for case in REGRESSION2_AZURE_AND_FASTAPI_READ_CASES:
+            with self.subTest(expected="READ", case=case):
+                decision = scan_safety.read_decision(_endpoint(case))
+                self.assertEqual(
+                    ("READ", True, "policy:read_evidence"),
+                    (decision["risk_class"], decision["allowed"], decision["authorization_source"]),
+                )
+        for case in REGRESSION2_FASTAPI_UNKNOWN_CASES:
+            with self.subTest(expected="UNKNOWN", case=case):
+                decision = scan_safety.read_decision(_endpoint(case))
+                self.assertEqual(("UNKNOWN", False), (decision["risk_class"], decision["allowed"]))
 
     def test_vampi_prepare_config_authorizes_unknown_case_study_reads(self) -> None:
         folder = Path(tempfile.mkdtemp(prefix="gt-vampi-prep-"))
