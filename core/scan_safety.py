@@ -1186,6 +1186,10 @@ _WRITE_NAMESPACE_SEPARATOR = re.compile(r"::|__|[.#]")
 _READ_NAMESPACE_SEPARATOR = re.compile(r"::|[.#]")
 _FASTAPI_METHOD_SUFFIX = re.compile(r"_+(?:get|head|post|put|patch|delete|options|trace)$")
 _LOWER_SNAKE_IDENTIFIER = re.compile(r"[a-z0-9_]+")
+_HTTP_METHOD_NAMES = frozenset({"get", "head", "post", "put", "patch", "delete", "options", "trace"})
+# A Python function name after FastAPI's "{tag}-" prefix: lowercase snake_case with at least one
+# underscore, so kebab-case operationIds (get-user, list-for-org) are not split.
+_ROUTE_NAME = re.compile(r"[a-z][a-z0-9]*(?:_[a-z0-9]+)+")
 
 
 def _split_underscore_namespace(part: str) -> List[str]:
@@ -1449,8 +1453,10 @@ def operation_method_part(operation_id: Any) -> str:
     ``Orders_GetById`` -> ``GetById``, ``VirtualMachines_Get`` -> ``Get``. On an all-lowercase
     snake_case identifier (no PascalCase namespace), a trailing HTTP method suffix after underscores
     (FastAPI's ``nudge_user_users__user_id__get``) is stripped so it never supplies read evidence:
-    the verb at the start of the identifier decides. A missing, blank or synthesized operationId
-    (get_/x) is "".
+    the verb at the start of the identifier decides. A lowercase ``__`` namespace
+    (``users__get_user`` -> ``get_user``) and the ``{tag}-{route name}`` operationIds FastAPI
+    recommends for client generation (``items-read_items`` -> ``read_items``) name their method
+    after the namespace. A missing, blank or synthesized operationId (get_/x) is "".
     """
     if not isinstance(operation_id, str) or not operation_id.strip():
         return ""
@@ -1463,6 +1469,17 @@ def operation_method_part(operation_id: Any) -> str:
     if _LOWER_SNAKE_IDENTIFIER.fullmatch(method) and _FASTAPI_METHOD_SUFFIX.search(method):
         stripped = _FASTAPI_METHOD_SUFFIX.sub("", method)
         return stripped if re.search(r"[A-Za-z]", stripped) else ""
+    tag, dash, route_name = method.rpartition("-")
+    # An identifier that already leads with a read verb (get-user_profile) keeps it: the prefix is
+    # then the verb of a kebab-case name, not a FastAPI tag.
+    if (dash and tag.strip() and _ROUTE_NAME.fullmatch(route_name)
+            and not _LEADING_CONSISTENT_READ.search(_words(method))):
+        return route_name
+    namespaces = [piece for piece in method.split("__") if piece]
+    if len(namespaces) > 1 and namespaces[-1].lower() not in _HTTP_METHOD_NAMES:
+        # users__get_user; a last piece that is an HTTP method (Users__id__get) is FastAPI's suffix,
+        # never the method part, so the identifier is then read whole.
+        method = namespaces[-1]
     parts = _read_namespace_parts(method)
     return parts[-1] if parts else method
 
