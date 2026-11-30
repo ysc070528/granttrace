@@ -342,6 +342,14 @@
 
 ### Fixed
 
+- A verb that ends, pauses, extends or takes over a session, followed by
+  `session` or `sessions`, is now read as an action, not as a noun compound.
+  Examples: `logout`, "log out", `kill`, `expire`, `refresh`, `renew`, `lock`.
+  Previously `GET /auth/logout-session` documented as `getLogoutSession` was
+  READ and sent by default, and an operationId such as `log-out-session` or
+  `logOutSession` was UNKNOWN, so `--authorize-unverified-reads` released it.
+  Both are WRITE now. `checkout-sessions` and `login-sessions` are still
+  read. The classification of the real-specification snapshot is unchanged.
 - Session cookie authentication works from the specification to the wire. An
   `apiKey` `in: cookie` scheme that a security requirement uses is drafted by
   `--init-config` for owner and visitor under `identities.*.parameters`;
