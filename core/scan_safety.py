@@ -342,6 +342,15 @@ _RECORD_OBJECT_ACTIONS = frozenset({"archive", "sync", "merge", "move"})
 # "Clear history", purge-logs and rotate-logs are actions.
 _CLEARING_ACTIONS = frozenset({"clear", "purge", "flush", "wipe", "truncate", "destroy", "drop", "rotate", "erase",
                                "nuke", "obliterate"})
+# Verbs whose object is a session: they end, pause, extend or take over one. After them "session"
+# and "sessions" are that object, not a noun compound (logout-session, kill-sessions,
+# refreshSession, /auth/log-out-session); checkout-sessions and login-sessions remain compounds.
+_SESSION_OBJECT_ACTIONS = frozenset({
+    "logout", "logoff", "signout", "signoff", "log out", "log off", "sign out", "sign off", "kill", "expire",
+    "kick", "kick out", "evict", "suspend", "pause", "lock", "unlock", "extend", "renew", "refresh",
+    "impersonate",
+})
+_SESSION_NOUNS = frozenset({"session", "sessions"})
 # Two-word noun compounds that begin with a vocabulary word: follow-ups, add-ons.
 _WORD_FOLLOWERS = {"follow": ("up", "ups"), "add": ("on", "ons")}
 
@@ -392,6 +401,8 @@ def _followers_of(base: str) -> frozenset:
     followers = _NOUN_FOLLOWER_SET | frozenset(_WORD_FOLLOWERS.get(base, ()))
     if base in _NOUN_HOMOGRAPHS and base not in _RECORD_OBJECT_ACTIONS:
         followers |= _RECORD_FOLLOWER_SET
+    if base in _SESSION_OBJECT_ACTIONS:
+        followers -= _SESSION_NOUNS
     return followers
 
 

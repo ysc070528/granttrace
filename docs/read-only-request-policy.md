@@ -262,7 +262,13 @@ POST may only be stricter.
   `archive-logs` or `merge-records`. After the clearing verbs `clear`, `purge`,
   `flush`, `wipe`, `truncate`, `destroy`, `drop`, `rotate`, `erase`, `nuke` and
   `obliterate` no noun makes a compound: "Clear state", "Clear history",
-  `purge-logs` and `rotate-logs` are refused. A path piece that is only such a noun-homograph word is named by the
+  `purge-logs` and `rotate-logs` are refused. After a verb that ends, pauses,
+  extends or takes over a session (`logout`, `logoff`, `signout`, `signoff`,
+  "log out", "log off", "sign out", "sign off", `kill`, `expire`, `kick`,
+  "kick out", `evict`, `suspend`, `pause`, `lock`, `unlock`, `extend`, `renew`,
+  `refresh`, `impersonate`), `session` and `sessions` are its object, not a
+  compound: `logout-session`, `kill-sessions` and `refreshSession` are refused,
+  while `checkout-sessions` and `login-sessions` are read. A path piece that is only such a noun-homograph word is named by the
   next piece: `/v1/checkout/sessions` is read, `/checkout` and
   `/checkout/{id}` are refused.
 * An action after a noun in a two- or three-word piece is refused
