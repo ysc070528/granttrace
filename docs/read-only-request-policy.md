@@ -126,6 +126,36 @@ write switch, a method override, an ambiguous path, or a write method. The
 validation report warns about an authorization that cannot take effect, and a
 POST is still sent only when `bola` declares it `read_only: true` with a body.
 
+### OperationIds generated from the HTTP method
+
+Some generators build every operationId from the path and the HTTP method
+alone, so it says nothing about what the operation does:
+
+* drf-spectacular (Django REST framework) names a GET `<path tokens>_list` or
+  `<path tokens>_retrieve` (`dcim_devices_list`, `dcim_devices_retrieve`).
+  The suffix is the HTTP method: `retrieve` stands for every non-list GET,
+  whatever the view does.
+* Some projects also generate descriptions from the same template. NetBox,
+  for example, describes its reads as "Get a list of … objects." and
+  "Get a … object."
+
+Such metadata is not read evidence, so these operations are UNKNOWN. In NetBox
+4.7.6, none of the 307 GET operations is READ by default. The console says so
+when no documented GET or HEAD operation is allowed, and the `--init-config`
+checklist adds `read_authorization_review.no_read_evidence`.
+
+To scan such an API:
+
+* Review the operations and list the ones that only read in
+  `read_authorizations`.
+* Or, against a test environment, pass `--authorize-unverified-reads`. It
+  releases every UNKNOWN GET and HEAD at once, still refuses every operation
+  with a write signal (a path such as `/payments/{id}/refund/` stays refused),
+  and lists each released operation in the plan and the report.
+
+Writing operationIds by hand (`@extend_schema(operation_id="getDevice")` in
+drf-spectacular) gives the operations read evidence of their own.
+
 ### Authorization source
 
 The dry-run plan gives every read operation its `risk_class` and, when the
@@ -503,6 +533,14 @@ A refusal is reported, never sent:
   separator look-alike (`½`). These are SKIPPED, never sent; authorize a
   confirmed read in `read_authorizations`, add read evidence to the operationId
   (without a write summary), or use `parameter_values` to select another value.
+* A read verb that a generator derives from the HTTP method and puts at the
+  start of the operationId counts as read evidence. Examples: drf-spectacular
+  with `OPERATION_ID_METHOD_POSITION = "PRE"` writes `list_<path tokens>` and
+  `retrieve_<path tokens>`. FastAPI's lowercase method suffix (`..._get`) is
+  stripped, and the default drf-spectacular suffix (`..._retrieve`) does not
+  lead the operationId, so neither counts. With the prefix form, a GET whose
+  path names an action outside the vocabulary (`retrieve_users_nudge` for
+  `GET /users/{id}/nudge/`) is READ.
 * Values in data positions are data, as query values are; a handler that
   dispatches on a parameter value is outside what a request check can see.
 * `HttpTransport` cannot see the operator's `read_only` declarations itself.

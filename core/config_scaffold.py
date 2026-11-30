@@ -268,9 +268,11 @@ def _read_authorization_review(endpoints: List[Dict[str, Any]]) -> Dict[str, Any
     """
     pending: List[Dict[str, Any]] = []
     hard: List[Dict[str, Any]] = []
+    reads = 0
     for endpoint in endpoints:
         if endpoint.get("method") not in ("GET", "HEAD") or endpoint.get("unresolved_schema_error"):
             continue
+        reads += 1
         decision = read_decision(endpoint)
         if decision["allowed"]:
             continue
@@ -279,7 +281,7 @@ def _read_authorization_review(endpoints: List[Dict[str, Any]]) -> Dict[str, Any
         item = {"operation": operation, "risk_class": decision["risk_class"],
                 "reason": decision["evidence"] if decision["risk_class"] == "UNKNOWN" else "safety_signal=" + signal}
         (pending if decision["operator_clearable"] else hard).append(item)
-    return {
+    review: Dict[str, Any] = {
         "status": "needs_user_input" if pending else "none",
         "instruction": ("These operations are refused by default. Add an operation key to read_authorizations only "
                         "after confirming that it has no side effects; each authorization is listed in the plan "
@@ -287,6 +289,15 @@ def _read_authorization_review(endpoints: List[Dict[str, Any]]) -> Dict[str, Any
         "pending": pending,
         "not_releasable": hard,
     }
+    if reads and len(pending) + len(hard) == reads and any(item["risk_class"] == "UNKNOWN" for item in pending):
+        # Every documented read is refused: typical of operationIds generated from the HTTP method.
+        review["no_read_evidence"] = (
+            "No documented GET or HEAD operation has read evidence, so a scan with this configuration tests none "
+            "of them. operationIds generated from the HTTP method, such as drf-spectacular's <resource>_list and "
+            "<resource>_retrieve (Django REST framework), carry none. Authorize the reviewed operations in "
+            "read_authorizations, or, against a test environment, pass --authorize-unverified-reads to release "
+            "every UNKNOWN GET/HEAD; neither releases an operation in not_releasable.")
+    return review
 
 
 def build_config_scaffold(spec_path: str) -> Tuple[Dict[str, Any], Dict[str, Any]]:

@@ -369,6 +369,22 @@
   The `granttrace demo` report is unchanged. `report_schema_version` is
   unchanged; consumers that ignore unknown keys need no change.
 
+### Changed
+
+- When UNKNOWN reads are refused, the console now says how to send them:
+  `read_authorizations`, or `--authorize-unverified-reads` for GET and HEAD,
+  neither of which releases a write signal. When no documented GET or HEAD
+  operation is allowed, the console warns that the scan tests none of them.
+  In that case the `--init-config` checklist adds
+  `read_authorization_review.no_read_evidence`. Both name the usual cause:
+  operationIds generated from the HTTP method, such as drf-spectacular's
+  `<resource>_list` and `<resource>_retrieve`. Read classification is
+  unchanged.
+- `docs/read-only-request-policy.md` documents operationIds generated from
+  the HTTP method (Django REST framework, NetBox), and lists one known limit:
+  a generated read-verb prefix (drf-spectacular's
+  `OPERATION_ID_METHOD_POSITION = "PRE"`) still counts as read evidence.
+
 ## 2.8.0 - 2026-11-15
 
 Adds an offline comparison of two scan reports and an optional security
