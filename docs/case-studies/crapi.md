@@ -17,6 +17,7 @@ found, what it missed and why, and where crAPI's own behavior got in the way.
 | Specification | crAPI's own `openapi-spec/crapi-openapi-spec.json`, unmodified (44 operations, 16 of them GET) |
 | Identities | Owner: crAPI's seeded administrator; Visitor: a new user; Anonymous |
 | Scan | read-only; 43 GET requests per scan, no other method |
+| Re-verified | 2026-11-30 with `main` at `ae7b18a` (after the read-only classification and shared-header changes), with the same six crAPI image digests (`postgres:14` had a newer build). Both scans gave the same 53 verdicts and sent 43 GET requests each. The gateway log recorded 0 requests during `--dry-run`. |
 
 ## Summary
 
@@ -192,8 +193,9 @@ check of that scan.
 ## Reproduce
 
 Run crAPI only on your own machine. You need Docker with Compose, about 3 GB
-for the images, and GrantTrace 2.6.0 or later (`pip install granttrace`). The
-helper files are in [`examples/crapi/`](../../examples/crapi/).
+for the images, and GrantTrace from the same checkout as the helper files
+(`pip install .` in this repository). The helper files are in
+[`examples/crapi/`](../../examples/crapi/).
 
 ```bash
 git clone https://github.com/OWASP/crAPI && git -C crAPI checkout v1.1.6
