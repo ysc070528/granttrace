@@ -1168,9 +1168,11 @@ def _piece_kinds(patterns: _ActionPatterns, raw_pieces: List[str], word_pieces: 
 
 
 # Not "/": an operationId the parser synthesizes for an operation without one is "<method>_<path>",
-# and its path is checked, and reported, as the path. "__" is not here: FastAPI turns "{id}/" +
-# "_get" into "__get", where the operation's verb is at the start, not after "__".
-_NAMESPACE_SEPARATOR = re.compile(r"::|[.#]")
+# and its path is checked, and reported, as the path. Write-signal detection keeps "__" as a
+# namespace separator (users__add_user); read-method extraction omits "__" so FastAPI's "{id}/" +
+# "_get" ("__get") never hides the verb at the start of the identifier.
+_WRITE_NAMESPACE_SEPARATOR = re.compile(r"::|__|[.#]")
+_READ_NAMESPACE_SEPARATOR = re.compile(r"::|[.#]")
 _HTTP_METHOD_SUFFIX = re.compile(r"_+(?:get|head|post|put|patch|delete|options|trace)$", re.IGNORECASE)
 
 
@@ -1187,18 +1189,36 @@ def _split_underscore_namespace(part: str) -> List[str]:
     return pieces[:idx] + ["_".join(pieces[idx:])]
 
 
-def _namespace_parts(raw: Any) -> List[str]:
-    """The parts of a namespaced operationId (AuthController_logOut, BillingService.refundPayment).
+def _read_namespace_parts(raw: Any) -> List[str]:
+    """Namespace parts for read-evidence extraction (operation_method_part)."""
+    if not isinstance(raw, str):
+        return []
+    parts = [piece for part in _READ_NAMESPACE_SEPARATOR.split(raw) for piece in _split_underscore_namespace(part)]
+    parts = [part for part in parts if re.search(r"[A-Za-z]", part)]
+    return parts if len(parts) > 1 else []
 
-    Dots, :: and # always separate; underscores separate only a leading prefix that uses upper case
-    (Payments_Refund, UsersController_findOne), keeping snake_case methods such as get_order_byID,
-    fetch_Order or read_item_items__item_id__get intact.
+
+def _namespace_parts(raw: Any) -> List[str]:
+    """The parts of a namespaced operationId for write-signal detection (_mutation_signal).
+
+    Takes the ordered union of the legacy separator split (dots, ::, #, __, plus _ when uppercase is
+    present, so users__add_user and Payments_Refund stay WRITE) and _read_namespace_parts.
     """
     if not isinstance(raw, str):
         return []
-    parts = [piece for part in _NAMESPACE_SEPARATOR.split(raw) for piece in _split_underscore_namespace(part)]
-    parts = [part for part in parts if re.search(r"[A-Za-z]", part)]
-    return parts if len(parts) > 1 else []
+    legacy = _WRITE_NAMESPACE_SEPARATOR.split(raw)
+    if any(char.isupper() for char in raw):
+        legacy = [piece for part in legacy for piece in part.split("_")]
+    legacy = [part for part in legacy if re.search(r"[A-Za-z]", part)]
+    legacy_out = legacy if len(legacy) > 1 else []
+    read_out = _read_namespace_parts(raw)
+    seen = set()
+    merged: List[str] = []
+    for item in legacy_out + read_out:
+        if item not in seen:
+            seen.add(item)
+            merged.append(item)
+    return merged
 
 
 def _mutation_signal(endpoint: Dict[str, Any], patterns: _ActionPatterns, post: bool = False,
@@ -1429,7 +1449,7 @@ def operation_method_part(operation_id: Any) -> str:
     if _HTTP_METHOD_SUFFIX.search(method):
         stripped = _HTTP_METHOD_SUFFIX.sub("", method)
         return stripped if re.search(r"[A-Za-z]", stripped) else ""
-    parts = _namespace_parts(method)
+    parts = _read_namespace_parts(method)
     return parts[-1] if parts else method
 
 
