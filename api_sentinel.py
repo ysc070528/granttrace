@@ -738,9 +738,9 @@ def _print_read_authorizations(auditor: APISentinelAuditor) -> None:
     refused_reads = [item for item in refused if _operation_method(item["endpoint"]) in ("GET", "HEAD")]
     if reads and not any(item["allowed"] for item in reads):
         print(f"[WARN] None of the {len(reads)} documented GET/HEAD operation(s) is allowed, so this scan tests "
-              "none of them. operationIds generated from the HTTP method, such as drf-spectacular's "
-              "<resource>_list and <resource>_retrieve (Django REST framework), carry no read evidence; "
-              "see docs/read-only-request-policy.md", file=sys.stderr)
+              "none of them. Operations without an operationId, or with one generated from the HTTP method "
+              "(such as drf-spectacular's <resource>_list and <resource>_retrieve in Django REST framework), "
+              "have no read evidence; see docs/read-only-request-policy.md", file=sys.stderr)
     if refused_reads:
         print("[INFO] To send them: list each operation you have confirmed only reads in read_authorizations "
               "(\"GET /path\"), or, against a test environment, pass --authorize-unverified-reads to release "

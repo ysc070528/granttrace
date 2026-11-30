@@ -57,6 +57,10 @@ ALL_READ = {
 ONLY_WRITE = {
     "/api/payments/{id}/refund/": {"get": _get("payments_refund_retrieve")},
 }
+# No operationId at all: just as UNKNOWN, and the warning names this cause too.
+NO_OPERATION_IDS: Dict[str, Dict[str, object]] = {
+    "/api/users/{id}/": {"get": {"summary": "Get a user", "responses": {"200": {"description": "OK"}}}},
+}
 
 
 def _dry_run(paths: Dict[str, Dict[str, object]], *extra: str) -> Tuple[int, str]:
@@ -75,6 +79,12 @@ class ConsoleGuidanceTests(unittest.TestCase):
         self.assertIn("read_authorizations", err)
         self.assertIn(_HOW_TO_SEND, err)
         self.assertIn("neither releases an operation with a write signal", err)
+
+    def test_missing_operation_ids_get_the_same_warning(self) -> None:
+        _, err = _dry_run(NO_OPERATION_IDS)
+        self.assertIn("[WARN] None of the 1 " + _NO_READS, err)
+        self.assertIn("Operations without an operationId", err)
+        self.assertIn(_HOW_TO_SEND, err)
 
     def test_some_reads_allowed_gives_guidance_without_the_warning(self) -> None:
         _, err = _dry_run(MIXED)
@@ -112,6 +122,7 @@ class ChecklistGuidanceTests(unittest.TestCase):
         self.assertIn("--authorize-unverified-reads", note)
         self.assertIn("not_releasable", note)
         self.assertEqual(["GET /api/payments/{id}/refund/"], [item["operation"] for item in review["not_releasable"]])
+        self.assertIn("without an operationId", self.review(NO_OPERATION_IDS).get("no_read_evidence", ""))
 
     def test_no_note_when_a_read_is_allowed_or_nothing_is_unknown(self) -> None:
         for paths in (MIXED, ALL_READ, ONLY_WRITE):

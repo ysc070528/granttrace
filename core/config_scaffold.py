@@ -293,8 +293,9 @@ def _read_authorization_review(endpoints: List[Dict[str, Any]]) -> Dict[str, Any
         # Every documented read is refused: typical of operationIds generated from the HTTP method.
         review["no_read_evidence"] = (
             "No documented GET or HEAD operation has read evidence, so a scan with this configuration tests none "
-            "of them. operationIds generated from the HTTP method, such as drf-spectacular's <resource>_list and "
-            "<resource>_retrieve (Django REST framework), carry none. Authorize the reviewed operations in "
+            "of them. Operations without an operationId, or with one generated from the HTTP method (such as "
+            "drf-spectacular's <resource>_list and <resource>_retrieve in Django REST framework), have none. "
+            "Authorize the reviewed operations in "
             "read_authorizations, or, against a test environment, pass --authorize-unverified-reads to release "
             "every UNKNOWN GET/HEAD; neither releases an operation in not_releasable.")
     return review

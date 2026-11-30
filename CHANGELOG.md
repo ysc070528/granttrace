@@ -376,10 +376,10 @@
   neither of which releases a write signal. When no documented GET or HEAD
   operation is allowed, the console warns that the scan tests none of them.
   In that case the `--init-config` checklist adds
-  `read_authorization_review.no_read_evidence`. Both name the usual cause:
-  operationIds generated from the HTTP method, such as drf-spectacular's
-  `<resource>_list` and `<resource>_retrieve`. Read classification is
-  unchanged.
+  `read_authorization_review.no_read_evidence`. Both name the usual causes:
+  no operationId, or one generated from the HTTP method, such as
+  drf-spectacular's `<resource>_list` and `<resource>_retrieve`. Read
+  classification is unchanged.
 - `docs/read-only-request-policy.md` documents operationIds generated from
   the HTTP method (Django REST framework, NetBox), and lists one known limit:
   a generated read-verb prefix (drf-spectacular's
