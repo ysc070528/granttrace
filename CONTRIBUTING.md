@@ -85,6 +85,18 @@ change to what a scan reports fails them on purpose:
   python scripts/verify_examples.py --update-examples
   ```
 
+- `tests/test_real_spec_snapshot.py` pins the read-only policy's class
+  (`READ`, `UNKNOWN`, `WRITE`) for every GET and HEAD operation of six public
+  specifications in `tests/data/real_specs/` (crAPI, VAmPI, Petstore, GitHub,
+  Stripe, NetBox). A change to the classification rules that moves any of them
+  fails it, and a `WRITE` that becomes `READ` or `UNKNOWN` is listed first.
+  When the move is intended, rewrite the snapshot and review every moved
+  operation in its diff:
+
+  ```bash
+  python scripts/update_real_spec_snapshot.py
+  ```
+
 - `scripts/verify_pr43_integration.py` pins the source of seven write-safety
   methods in `core/auditor.py`, listed in its `PR42_METHOD_SHA256`; changing
   any of them fails CI. `tests/test_module_boundaries.py` fails when production
