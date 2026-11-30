@@ -86,9 +86,9 @@ change to what a scan reports fails them on purpose:
   ```
 
 - `tests/test_real_spec_snapshot.py` pins the read-only policy's class
-  (`READ`, `UNKNOWN`, `WRITE`) for every GET and HEAD operation of six public
+  (`READ`, `UNKNOWN`, `WRITE`) for every GET and HEAD operation of eight public
   specifications in `tests/data/real_specs/` (crAPI, VAmPI, Petstore, GitHub,
-  Stripe, NetBox). A change to the classification rules that moves any of them
+  Stripe, NetBox, Azure Compute, Azure Storage). A change to the classification rules that moves any of them
   fails it, and a `WRITE` that becomes `READ` or `UNKNOWN` is listed first.
   When the move is intended, rewrite the snapshot and review every moved
   operation in its diff:
