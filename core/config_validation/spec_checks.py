@@ -202,15 +202,19 @@ class SpecChecks(ValidatorBase):
                 risk = concrete_path_risk(method, path, read_clearances=clearances)
                 if risk is not None:
                     reported.add(operation)
+                    def probe_single(candidate: str) -> str:
+                        def fill_one(match: "re.Match[str]") -> str:
+                            if match.group(1) == candidate:
+                                return quote(str(values[candidate]), safe="")
+                            return "0"
+
+                        return re.sub(r"\{([^}]+)\}", fill_one, raw_path)
+
                     culprits = [
                         name for name in used
                         if concrete_path_risk(
                             method,
-                            re.sub(
-                                r"\{([^}]+)\}",
-                                lambda m, n=name: quote(str(values[n]), safe="") if m.group(1) == n else "0",
-                                raw_path,
-                            ),
+                            probe_single(name),
                             read_clearances=clearances,
                         ) is not None
                     ]

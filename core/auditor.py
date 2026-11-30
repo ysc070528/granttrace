@@ -56,7 +56,6 @@ from core.scan_safety import (
     read_authorization_key,
     read_decision,
     read_only_body_risk,
-    read_only_risk,
     read_clearance,
     read_path_risk,
     relative_request_path,
