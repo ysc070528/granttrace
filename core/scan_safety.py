@@ -1172,17 +1172,29 @@ def _piece_kinds(patterns: _ActionPatterns, raw_pieces: List[str], word_pieces: 
 _NAMESPACE_SEPARATOR = re.compile(r"::|__|[.#]")
 
 
+def _split_underscore_namespace(part: str) -> List[str]:
+    """Peel leading PascalCase/camelCase namespace prefixes before ``_`` without splitting snake_case methods."""
+    if "_" not in part or not any(char.isupper() for char in part) or not any(char.islower() for char in part):
+        return [part]
+    pieces = [piece for piece in part.split("_") if piece]
+    idx = 0
+    while idx < len(pieces) - 1 and any(char.isupper() for char in pieces[idx]):
+        idx += 1
+    if idx == 0:
+        return [part]
+    return pieces[:idx] + ["_".join(pieces[idx:])]
+
+
 def _namespace_parts(raw: Any) -> List[str]:
     """The parts of a namespaced operationId (AuthController_logOut, BillingService.refundPayment).
 
-    Dots, ::, # and __ always separate; a single underscore separates only in an identifier that
-    also uses upper case (Payments_Refund), since in snake_case it is the word separator.
+    Dots, ::, # and __ always separate; a single underscore separates only a leading prefix that
+    uses upper case (Payments_Refund, UsersController_findOne), keeping snake_case methods such as
+    get_order_byID or fetch_Order intact.
     """
     if not isinstance(raw, str):
         return []
-    parts = _NAMESPACE_SEPARATOR.split(raw)
-    if any(char.isupper() for char in raw):
-        parts = [piece for part in parts for piece in part.split("_")]
+    parts = [piece for part in _NAMESPACE_SEPARATOR.split(raw) for piece in _split_underscore_namespace(part)]
     parts = [part for part in parts if re.search(r"[A-Za-z]", part)]
     return parts if len(parts) > 1 else []
 
