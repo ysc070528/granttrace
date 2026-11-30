@@ -22,12 +22,22 @@ to route the way common frameworks do, including permissive behaviour:
 case-insensitive routing, method-override parameters and headers, matrix
 parameters handed to handlers, and lenient request-line parsing.
 
-The policy holds for the CLI and for the supported Python extension points
-(constructor arguments, `request_guard`, the documented auditor overrides
-`_http_request` and `_authoritative_patch_state`). A program that drives
-`APISentinelAuditor` or `HttpTransport` directly gets the same refusals as a
-CLI scan, including for writes (see Writes). It is not a sandbox against code
-running in the same Python process.
+The full specification-aware policy holds for the CLI, for `APISentinelAuditor`,
+and for the supported auditor extension points (constructor arguments,
+`request_guard`, and the documented auditor overrides `_http_request` and
+`_authoritative_patch_state`). A program that drives `APISentinelAuditor`
+(including its configured internal transport) gets the same target-scope,
+route-ownership, `READ`/`UNKNOWN`/`WRITE` classification, POST declaration and
+write refusals as a CLI scan (see Writes). A standalone `HttpTransport`
+constructed directly without `APISentinelAuditor` enforces the transport base
+and request layers only (method token, `WriteAuthorization` for non-read
+methods, method-override headers/query/body, `GET`/`HEAD` body refusal, path
+ambiguity, concrete path action rules below `base_url`, and action `base_url`
+refusal); without an auditor or caller-supplied `read_guard`, `post_guard` and
+`request_guard`, it has no OpenAPI specification, no target-scope route
+ownership, no `READ`/`UNKNOWN` classification and no POST `read_only`
+declaration check (see Known limits). Neither class is a sandbox against
+arbitrary code running in the same Python process.
 
 ## Layers
 
@@ -318,7 +328,9 @@ POST may only be stricter.
 
 ## Writes
 
-`HttpTransport` sends GET, HEAD and POST under the read-only rules. Every other
+`HttpTransport` sends GET, HEAD and POST under its base request and
+concrete-path rules (plus any `read_guard`, `post_guard` and `request_guard`
+configured on the instance; `APISentinelAuditor` installs all three). Every other
 valid method is refused (`safety_signal: write_authorization`,
 `policy_layer: transport_base`) unless `send()` receives a
 `WriteAuthorization(method, url)` that names exactly the canonical method and

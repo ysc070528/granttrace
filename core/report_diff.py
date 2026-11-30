@@ -78,9 +78,10 @@ from urllib.parse import unquote, unquote_plus, urlsplit
 from core import __version__
 from core.evidence import is_credential_parameter, sanitize_operation_key
 from core.models import parse_operation_key
+from core.scan_safety import AUTHORIZATION_SOURCES, read_authorization_key, read_decision
 
 COMPARISON_SCHEMA_VERSION = 1
-CONTEXT_VERSION = 2
+CONTEXT_VERSION = 3
 CONTEXT_ALGORITHM = "pbkdf2-sha256-200000/hmac-sha256"
 COMPARISON_KEY_ENV = "GRANTTRACE_COMPARISON_KEY"
 MIN_COMPARISON_KEY_LENGTH = 32
@@ -100,6 +101,8 @@ NOT_VERIFIED = ("report_integrity", "server_side_test_data")
 
 # Scan reports record requests_attempted on every result since this release.
 REQUEST_COUNTS_SINCE = (2, 5, 3)
+# Scan reports record top-level read_authorization since this release.
+READ_AUTHORIZATION_SINCE = (2, 8, 0)
 
 _KEY_SALT = b"granttrace/comparison-key/v2"
 _KEY_ITERATIONS = 200_000
@@ -277,6 +280,8 @@ def build_comparison_context(
     bopla_config: Any = None,
     readback_config: Any = None,
     write_allowlist: Iterable[Any] = (),
+    read_authorizations: Iterable[Any] = (),
+    authorize_unverified_reads: bool = False,
     secret_values: Iterable[str] = (),
     volatile_operations: Iterable[Any] = (),
 ) -> Dict[str, Any]:
@@ -433,6 +438,11 @@ def build_comparison_context(
     bopla = _by_operation(bopla_config)
     readbacks = _by_operation(readback_config)
     allowlisted = {operation for operation in map(_canonical_operation, write_allowlist or ()) if operation}
+    authorized_reads = {
+        parsed for parsed in (read_authorization_key(entry) for entry in (read_authorizations or ()))
+        if parsed is not None
+    }
+    blanket_reads = bool(authorize_unverified_reads)
     volatile = {operation for operation in map(_canonical_operation, volatile_operations or ()) if operation}
     raw_operations = sorted(set(definitions) | set(parameters) | set(bola) | set(bopla) | set(readbacks) | allowlisted)
     grouped_operations: Dict[str, List[str]] = {}
@@ -441,6 +451,24 @@ def build_comparison_context(
         if safe_op is not None:
             grouped_operations.setdefault(safe_op, []).append(raw_op)
 
+    def effective_read_auth(op_key: str) -> Optional[Dict[str, Any]]:
+        method, _, op_path = op_key.partition(" ")
+        bola_entry = bola.get(op_key)
+        if method not in ("GET", "HEAD") and not (
+            method == "POST" and isinstance(bola_entry, Mapping) and bola_entry.get("read_only") is True
+        ):
+            return None
+        ep_meta = definitions.get(op_key)
+        ep_dict: Dict[str, Any] = {"method": method, "path": op_path}
+        if isinstance(ep_meta, Mapping):
+            ep_dict.update(ep_meta)
+        dec = read_decision(ep_dict, authorized=op_key in authorized_reads, blanket=blanket_reads)
+        allowed = bool(dec["allowed"])
+        return {
+            "allowed": allowed,
+            "authorization_source": dec["authorization_source"] if allowed else None,
+        }
+
     operations: Dict[str, Dict[str, Optional[str]]] = {}
     for safe_op, matching_raw_ops in sorted(grouped_operations.items()):
         if len(matching_raw_ops) != 1:
@@ -448,12 +476,36 @@ def build_comparison_context(
             continue
         operation = matching_raw_ops[0]
         try:
+            rb_entry = readbacks.get(operation)
+            rb_read_auth: Optional[Dict[str, Any]] = None
+            if (isinstance(rb_entry, Mapping) and isinstance(rb_entry.get("path"), str)
+                    and rb_entry["path"].startswith("/")):
+                rb_method = str(rb_entry.get("method", "GET")).strip().upper()
+                if rb_method in ("GET", "HEAD"):
+                    rb_key = _canonical_operation(f"{rb_method} {rb_entry['path']}")
+                    if rb_key is not None:
+                        rb_ep: Dict[str, Any] = {"method": rb_method, "path": rb_entry["path"]}
+                        if rb_key in definitions and isinstance(definitions[rb_key], Mapping):
+                            rb_ep.update(definitions[rb_key])
+                        rb_dec = read_decision(rb_ep, authorized=rb_key in authorized_reads, blanket=blanket_reads)
+                        rb_allowed = bool(rb_dec["allowed"])
+                        rb_read_auth = {
+                            "allowed": rb_allowed,
+                            "authorization_source": rb_dec["authorization_source"] if rb_allowed else None,
+                        }
+            policy_material: Dict[str, Any] = {
+                "bola": bola.get(operation),
+                "bopla": bopla.get(operation),
+                "read_authorization": effective_read_auth(operation),
+                "readback": rb_entry,
+                "write_allowlisted": operation in allowlisted,
+            }
+            if rb_read_auth is not None:
+                policy_material["readback_read_authorization"] = rb_read_auth
             material = {
                 "definition": _mask({"endpoint": definitions.get(operation), "security_schemes": security_schemes},
                                     secrets),
-                "policy": _mask({"bola": bola.get(operation), "bopla": bopla.get(operation),
-                                 "readback": readbacks.get(operation),
-                                 "write_allowlisted": operation in allowlisted}, secrets),
+                "policy": _mask(policy_material, secrets),
                 "resources": mask_operation_params(parameters.get(operation)),
             }
         except RecursionError:
@@ -1094,6 +1146,42 @@ def _declared_operation_changes(contexts: Tuple[Mapping[str, Any], Mapping[str, 
     return changes
 
 
+def _predates_read_authorization(version: Any) -> bool:
+    """Whether ``version`` is an earlier release (< 2.8.0) before reports carried read_authorization."""
+    release = _RELEASE.match(_version(version) or "")
+    return release is not None and tuple(int(part) for part in release.groups()) < READ_AUTHORIZATION_SINCE
+
+
+def _report_read_authorizations(
+    report: Mapping[str, Any],
+) -> Tuple[str, Dict[str, Tuple[bool, Optional[str]]]]:
+    """Return ('absent' | 'invalid' | 'present', {operation: (allowed, authorization_source)})."""
+    if "read_authorization" not in report or report.get("read_authorization") is None:
+        return "absent", {}
+    record = report.get("read_authorization")
+    if not isinstance(record, Mapping) or not isinstance(record.get("operations"), list):
+        return "invalid", {}
+    valid_sources = set(AUTHORIZATION_SOURCES)
+    extracted: Dict[str, Tuple[bool, Optional[str]]] = {}
+    for item in record["operations"]:
+        if not isinstance(item, Mapping) or type(item.get("allowed")) is not bool:
+            return "invalid", {}
+        op = _canonical_operation(item.get("endpoint"))
+        if op is None or op in extracted:
+            return "invalid", {}
+        allowed = item["allowed"]
+        source = item.get("authorization_source")
+        if allowed:
+            if not isinstance(source, str) or source not in valid_sources:
+                return "invalid", {}
+            extracted[op] = (True, source)
+        else:
+            if source is not None:
+                return "invalid", {}
+            extracted[op] = (False, None)
+    return "present", extracted
+
+
 def compare_reports(baseline: Mapping[str, Any], current: Mapping[str, Any], *,
                     assume_same_target: bool = False, assume_same_identities: bool = False,
                     assume_same_configuration: bool = False) -> Dict[str, Any]:
@@ -1195,14 +1283,37 @@ def compare_reports(baseline: Mapping[str, Any], current: Mapping[str, Any], *,
     if removed:
         changes.append({"kind": "operations_removed", "count": len(removed), "blocking": False})
 
+    old_ra_state, old_ra = _report_read_authorizations(baseline)
+    new_ra_state, new_ra = _report_read_authorizations(current)
+    ra_unverified = False
+    if "invalid" in (old_ra_state, new_ra_state):
+        notes.add("read_authorization_invalid")
+        ra_unverified = True
+    elif (old_ra_state != new_ra_state
+          or (contexts is None and (
+              (old_ra_state == "absent" and _predates_read_authorization(baseline.get("tool_version")))
+              or (new_ra_state == "absent" and _predates_read_authorization(current.get("tool_version")))
+          ))):
+        notes.add("read_authorization_missing")
+        ra_unverified = True
+    ra_changed = {
+        op for op in (set(old_ra) & set(new_ra))
+        if old_ra[op] != new_ra[op]
+    }
+
     # Operations in only one report are already reported as added or removed.
-    declared_changes = (_declared_operation_changes(contexts, old.operations & new.operations)
+    common_ops = (old.operations & new.operations) | (set(old_ra) & set(new_ra))
+    declared_changes = (_declared_operation_changes(contexts, common_ops)
                         if contexts is not None else {})
     operation_changes: Dict[str, Set[str]] = {operation: set(reasons)
                                               for operation, reasons in declared_changes.items()}
+    for op in ra_changed:
+        operation_changes.setdefault(op, set()).add("policy_changed")
 
     def scope_reasons(key: Key, left: _Entry, right: _Entry) -> List[str]:
         local = set(declared_changes.get(key[1], ()))
+        if key[1] in ra_changed:
+            local.add("policy_changed")
         # The evidence is compared on either basis: it also shows what no fingerprint covers.
         if left.resources and right.resources:
             scope_issue = _compare_resource_scope_sets(left.resources, right.resources, declared=declared)
@@ -1308,7 +1419,8 @@ def compare_reports(baseline: Mapping[str, Any], current: Mapping[str, Any], *,
             # id), specification, policy and resources, the same tool version produced both reports,
             # every result could be read and nothing was assumed.
             "fully_comparable": (declared and not blocking and not assumptions and not operation_changes
-                                 and same_version and not old.unreadable and not new.unreadable),
+                                 and same_version and not old.unreadable and not new.unreadable
+                                 and not ra_unverified),
             "blocking": blocking,
             "assumptions": assumptions,
             "operation_changes": [{"operation": operation, "reasons": sorted(reasons)}
@@ -1369,6 +1481,9 @@ _NOTE_TEXT = {
     "comparison_context_invalid": "a comparison context is malformed or from an unsupported version and "
                                   "was not used",
     "unreadable_results_ignored": "some result records could not be read and were ignored",
+    "read_authorization_missing": "a report has no read_authorization record; per-operation read "
+                                  "authorization could not be verified from report evidence",
+    "read_authorization_invalid": "a read_authorization record is malformed and could not be used",
 }
 _BLOCKING_HINT = {
     "target_changed": "the targets differ (scheme, host, port or base path). If both scans tested the same "

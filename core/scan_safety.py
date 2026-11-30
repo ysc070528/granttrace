@@ -1498,9 +1498,19 @@ def classify_read_operation(endpoint: Dict[str, Any]) -> Dict[str, Any]:
             # read-only POST rule has always given.
             unknown["risk"] = dict(risk)
             return unknown
+        path_only = {"method": method, "path": endpoint.get("path", "")}
+        hard_path_risk = read_only_risk(path_only) if post else None
+        if not post and _signal_of(path_only, False, _ALWAYS) == "path":
+            hard_path_risk = read_only_risk(path_only)
+        if hard_path_risk is not None and hard_path_risk.get("safety_signal") != "post_read_intent":
+            return {"risk_class": "WRITE", "risk": dict(hard_path_risk), "hard": True,
+                    "operator_clearable": False, "clearance": None, "authorization_source": None,
+                    "evidence": "write_signal"}
         clearance = None
         if signal in _METADATA_SIGNALS:
             clearable = True
+            if not post and _signal_of(path_only, False, _NEVER) == "path":
+                clearance = str(endpoint.get("path", ""))
         elif not post and signal == "path":
             # A path finding is releasable only when read evidence could clear every one of them
             # (an action homograph); a vocabulary action in the path is hard.

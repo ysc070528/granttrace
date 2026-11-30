@@ -185,14 +185,14 @@ export GRANTTRACE_COMPARISON_KEY="$(python -c 'import secrets; print(secrets.tok
 
 三个假设参数必须完整拼写，只解除各自对应的条件，不会覆盖任何已检测到的变化（包括证据中能看到的请求路径和判定依据的变化）。使用后会以 `same_target`、`same_identities`、`same_configuration` 记录在 `comparability.assumptions`，每一条依赖它的结论也带有 `assumptions` 字段，终端输出标注 `[assumed: ...]`，并且整次比较不会被标为完全可比。只在你确实知道时使用。
 
-`comparability.notes` 还可能给出三种说明：`comparison_keys_differ`（两份报告的密钥不同，指纹未被采用）、`comparison_context_invalid`（上下文格式不合法、被截断或版本不受支持，未被采用）、`unreadable_results_ignored`（有无法解析、但不可能是确认漏洞的记录被忽略）。
+`comparability.notes` 还可能给出说明：`comparison_keys_differ`（两份报告的密钥不同，指纹未被采用）、`comparison_context_invalid`（上下文格式不合法、被截断或版本不受支持，未被采用）、`unreadable_results_ignored`（有无法解析、但不可能是确认漏洞的记录被忽略）、`read_authorization_missing`（旧报告或输入报告缺少 `read_authorization` 记录，无法从报告证据核对逐操作有效读授权）以及 `read_authorization_invalid`（`read_authorization` 结构不合法而未被采用）。
 
 ### 只影响单个操作的变化
 
 | 原因代码 | 含义 |
 |---|---|
 | `spec_changed` | 该操作在 OpenAPI 规范中的定义或安全方案变化 |
-| `policy_changed` | 该操作的 `bola`、`bopla`、`readbacks` 配置或写允许清单变化，或证据显示判定依据（是否要求认证、是否公开、预期访问）不同 |
+| `policy_changed` | 该操作的 `bola`、`bopla`、`readbacks` 配置、写允许清单或有效读授权状态（`read_authorizations` / `--authorize-unverified-reads` 导致的放行或授权来源变化）变化，或证据显示判定依据（是否要求认证、是否公开、预期访问）不同 |
 | `resources_changed` | 该操作的 `parameter_values` 变化，或证据中的请求路径、查询参数不同 |
 | `scope_unknown` | 没有密钥时，报告缺少可用来确认范围的请求路径；或者脱敏后的请求路径（两侧都有脱敏标记、标记之间的文字不同）、超过证据上限被截断的查询参数无法说明是否为同一资源，此时有密钥也同样不可比较 |
 | `context_incomplete` | `comparison_context` 缺少该操作的指纹；或者扫描给没有配置值的参数生成了每次扫描都不同的值（随机 UUID、当前日期或时间），两次请求无法证明相同。需要比较时，在 `parameter_values` 中固定这些参数的值 |

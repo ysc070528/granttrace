@@ -176,6 +176,8 @@ class APISentinelAuditor(RequestBuilderMixin, ResultRecorderMixin):
         self.max_workers = max(1, int(max_workers))
         self._read_safety_cache_lock = threading.Lock()
         self._read_policy = self._read_policy_from(read_authorizations, authorize_unverified_reads)
+        self.read_authorizations: FrozenSet[str] = self._read_policy.keys
+        self.authorize_unverified_reads: bool = self._read_policy.blanket
         self._read_safety_cache = self._build_read_safety_cache(self.parser, self._read_policy)
         self._transport = HttpTransport(
             request_delay=max(0.0, float(request_delay)),
@@ -671,22 +673,41 @@ class APISentinelAuditor(RequestBuilderMixin, ResultRecorderMixin):
         """
         return APISentinelAuditor._read_request_risk(self, method, url)
 
+    @staticmethod
+    def _route_specificity(path_template: str) -> Tuple[int, int, str]:
+        params = len(re.findall(r"\{[^}]+\}", path_template))
+        literals = len(re.sub(r"\{[^}]+\}", "", path_template))
+        return params, -literals, path_template
+
     def _operation_key_for(self, method: str, url: str) -> Optional[str]:
         """The documented operation a sent request routes to (for the per-operation send record), or None."""
         path = APISentinelAuditor._target_path(self, url)
         if path is None:
             return None
+        try:
+            decoded = urllib.parse.unquote(path, errors="strict")
+        except (TypeError, ValueError):
+            decoded = path
+        readings = (path,) if decoded == path else (path, decoded)
         if method in READ_METHODS:
             snapshot = self._read_safety_snapshot()
             for candidate in (method, "GET") if method == "HEAD" else (method,):
-                for pattern, _, route_method, key in snapshot.routes:
-                    if route_method == candidate and pattern.fullmatch(path):
-                        return key
+                matched_reads = [
+                    (APISentinelAuditor._route_specificity(key.partition(" ")[2]), key)
+                    for pattern, _, route_method, key in snapshot.routes
+                    if route_method == candidate and any(pattern.fullmatch(reading) for reading in readings)
+                ]
+                if matched_reads:
+                    return min(matched_reads)[1]
             return None
         if method == "POST":
-            for pattern, endpoint, _, _ in self._method_routes().posts:
-                if pattern.fullmatch(path):
-                    return f"POST {endpoint['path']}"
+            matched_posts = [
+                (APISentinelAuditor._route_specificity(str(endpoint["path"])), f"POST {endpoint['path']}")
+                for pattern, endpoint, _, _ in self._method_routes().posts
+                if any(pattern.fullmatch(reading) for reading in readings)
+            ]
+            if matched_posts:
+                return min(matched_posts)[1]
         return None
 
     def _note_operation_send(self, method: str, url: str) -> None:
@@ -800,9 +821,15 @@ class APISentinelAuditor(RequestBuilderMixin, ResultRecorderMixin):
             ambiguity = read_path_risk(url)
             if ambiguity:
                 return ambiguity
-            request_path = self._relative_request_path(url)
+            fallback_path = self._relative_request_path(url)
         except (AttributeError, TypeError, ValueError):
             return unparseable_request_risk()
+        request_path = APISentinelAuditor._target_path(self, url)
+        if request_path is None:
+            return concrete_path_risk(method, fallback_path) or {
+                "safety_reason": _UNDOCUMENTED_READ_REASON,
+                "safety_signal": "undocumented_read",
+            }
         request_paths = {request_path, urllib.parse.unquote(request_path)}
         # Some routers ignore trailing slashes or matrix suffixes. These
         # candidates can add a risky template match, never certify a request.
@@ -921,8 +948,6 @@ class APISentinelAuditor(RequestBuilderMixin, ResultRecorderMixin):
                     # The transport refused what this check allowed: the same policy, a later layer.
                     self._note_policy_refusal(result.refusal)
                     return result
-                if method in READ_METHODS or method == "POST":
-                    self._note_operation_send(method, url)
                 wait = (self._transport.rate_limit_wait(method, result, attempt)
                         if attempt < self._transport.RATE_LIMIT_RETRIES else None)
                 if wait is None:
@@ -963,17 +988,23 @@ class APISentinelAuditor(RequestBuilderMixin, ResultRecorderMixin):
             request_headers = headers if headers is not None else self.identity_headers(identity_name)
         except Exception as exc:
             return HTTPResult(status=0, body="", error=f"{type(exc).__name__}: {exc}")
+
+        def record_attempt() -> None:
+            self._count_transport_attempt()
+            if method in READ_METHODS or method == "POST":
+                self._note_operation_send(method, url)
+
         authorization = getattr(self._request_accounting, "write_authorization", None)
         if isinstance(authorization, WriteAuthorization) and (authorization.method, authorization.url) == (
                 method, url):
             return self._transport.send(
                 method, url, request_headers, data, content_type,
-                on_attempt=self._count_transport_attempt, on_response=self._count_request_sent,
+                on_attempt=record_attempt, on_response=self._count_request_sent,
                 write_authorization=authorization,
             )
         return self._transport.send(
             method, url, request_headers, data, content_type,
-            on_attempt=self._count_transport_attempt, on_response=self._count_request_sent,
+            on_attempt=record_attempt, on_response=self._count_request_sent,
         )
 
     def _count_transport_attempt(self) -> None:
