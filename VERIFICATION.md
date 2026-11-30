@@ -3,7 +3,76 @@
 Detailed historical release verification records are archived in
 [release verification history](docs/history/release-verification-history.md).
 
-## v2.8.0 pre-release acceptance - 2026-11-15
+## v2.8.0 pre-release acceptance - 2026-11-30
+
+Status: **accepted for release; v2.8.0 is not published.** Release candidate:
+commit `4914f03` on `release/v2.8.0`. It is main `ae7b18a`, the merge of #116,
+plus `4914f03`, which folds the Unreleased notes into the 2.8.0 section of the
+changelog. The commit after it adds only this record. The first 2.8.0
+candidate of 2026-11-15 (below) was never tagged. PyPI's latest is still
+2.7.1, and there is no `v2.8.0` tag or Release.
+
+This candidate adds to that one:
+
+- The read-only request policy with `WRITE` / `READ` / `UNKNOWN` read
+  classification and operator authorizations (#107, #108, #113, #115).
+- Session cookie authentication and identity isolation (#101, #116).
+- Report comparison fixes (#102).
+- The UNKNOWN-read guidance (#112).
+- The real-specification snapshot of eight public specifications (#111, #114).
+
+Environment: Linux x86_64 container with 4 cores.
+
+- CPython **3.9.25**, **3.10.20** and **3.14.6** (uv standalone builds), and
+  **3.11.18**, **3.12.3** and **3.13.18**.
+- PyYAML **6.0.3**; pytest **9.2.0** (**8.4.2** on 3.9); coverage **7.18.0**
+  (**7.16.2** on 3.10, **7.10.7** on 3.9).
+- Ruff **0.17.6**, Mypy **2.3.1**, build **1.6.1**, Twine **7.0.0**,
+  pip-audit **2.10.1**.
+
+Each interpreter ran in its own clean worktree of `4914f03`. No Windows host was
+used locally.
+
+| Check | Result |
+|---|---|
+| Full regression suite | pytest: the full suite passed on all six interpreters. Full unittest (1,984 tests) passed on all six |
+| Branch-aware coverage | 92.33% on 3.9, 92.44% on 3.10 and 92.45% on 3.11 to 3.14 (unittest under coverage); required minimum 80% |
+| Mypy / Ruff | No Mypy issues in 35 source files; Ruff passed |
+| Acceptance scripts | On each of the six interpreters, every script exited 0: `verify_pr42_adversarial.py`, `verify_pr43_integration.py`, `verify_authorization_coverage.py` (authoritative and `--generic-http`), `verify_business_scenarios.py`, `verify_examples.py` and `verify_ci_gate.py` |
+| Real specifications | `tests/test_real_spec_snapshot.py`: the read classification of all 1,421 GET/HEAD operations of eight public specifications (crAPI, VAmPI, Swagger Petstore, GitHub, Stripe, NetBox, Azure Compute and Storage) matches the committed snapshot |
+| Case studies, live | Rerun on `ae7b18a` by their own Reproduce steps on 127.0.0.1 (#117). **VAmPI** `f16052d`, both modes: the same 17 verdicts, 14 GET requests per mode by VAmPI's access log, and the debug field rule `CONFIRMED` for the Visitor and Anonymous. **crAPI** v1.1.6 with the six recorded image digests: the same 53 verdicts in the standard and field-rule scans, and 43 GET requests each by GrantTrace's User-Agent in the gateway log (one more line there was Docker's health check). `--dry-run` sent nothing to either target. With the published 2.7.1, the configuration the current VAmPI helper writes fails validation (unknown key `read_authorizations`); the Reproduce sections now say to install GrantTrace from the same checkout |
+| Runtime dependency audit | `pip-audit --strict` on the runtime requirement (`PyYAML>=6.0`): no known vulnerabilities |
+| Generated examples | `verify_examples.py` passed on all six interpreters: the committed demo reports still match a fresh `granttrace demo` run |
+| 2.7.1 compatibility | The 2.7.1 wheel from PyPI and the 2.8.0 candidate wheel ran the demo, active and `--read-only`, without `GRANTTRACE_COMPARISON_KEY`. After normalising version, port and times, the results and the HTML report rows are identical record for record. The read-only JSON lists two results in another order. Scans differ from 2.7.1 as the changelog's compatibility notes describe |
+| Wheel / sdist | Isolated `python -m build` from `git archive` of `4914f03`; `twine check --strict` passed for both. **Wheel:** 46 files (2.7.1: 43); the new ones are `core/identity_auth.py`, `core/report_diff.py` and `core/report_gate.py`; no tests, caches or local configurations. **Sdist:** 248 files (2.7.1: 181), 67 added and none removed. Beyond tests and test data, the additions are those three modules, the diff, gate and read-only policy docs, the PR96 audit, `examples/github-actions/` and `examples/shared-gateway-key/`, and `scripts/benchmark_request_policy.py`, `scripts/update_real_spec_snapshot.py` and `scripts/verify_ci_gate.py`; no `.local.json` or caches. **Metadata:** `Version: 2.8.0`, the unchanged `Summary`, `Requires-Python: >=3.9`, `Requires-Dist: PyYAML>=6.0`, `License-Expression: Apache-2.0` |
+| Clean installations | `scripts/verify_install.py --wheel` with the built wheel, outside the checkout, passed on 3.9.25, 3.10.20, 3.11.18, 3.12.3, 3.13.18 and 3.14.6; the installed command, package metadata and runtime all report 2.8.0 |
+| Publishing workflow | `release.yml` lists v2.8.0 for manual runs and defaults to it. It runs only on `release: published` and manual dispatch, so merging does not publish |
+| Version consistency | `pyproject.toml`, `core.__version__`, the CLI, the installed metadata and `scripts/source_version.py` say 2.8.0. The Windows workflow derives the ZIP and artifact names (`GrantTrace-v2.8.0-Windows-x64`) from it |
+| Windows x64 portable | Built and verified by the Windows workflow on this pull request's head; see its CI. The ZIP for the Release comes from the run on the release commit |
+| Secrets | A pattern scan of the 157 files changed since v2.7.1, the real-specification fixtures included, found no keys, tokens or JWTs |
+| Documentation | 33 Markdown files: 122 relative links and anchors and 22 same-repository links, 0 problems |
+
+Local candidate hashes, built from `4914f03` in the container:
+
+```text
+de57785f47e352149dbf04dfcca6c879126adc2dfff185f8071da6cec595a8bc  granttrace-2.8.0-py3-none-any.whl
+c310f830479a522525ef3916117e89909e2f95a35dd5174a0c46880e9a712d12  granttrace-2.8.0.tar.gz
+```
+
+The publishing workflow builds the uploaded distributions from the tag. The
+Release's Windows ZIP and `SHA256SUMS.txt` come from the Windows workflow run on
+the release commit itself.
+
+Still to do, in the [release checklist](docs/release-checklist.md):
+
+1. CI on the release commit.
+2. The `v2.8.0` tag and the GitHub Release with the Windows assets.
+3. PyPI publishing.
+4. The post-release checks, including a clean Windows machine.
+
+## v2.8.0 pre-release acceptance, first candidate - 2026-11-15 (superseded)
+
+Superseded by the 2026-11-30 acceptance above; this candidate was never tagged.
 
 Status: **accepted for release; v2.8.0 is not published.** Release candidate:
 commit `1908513` (head of PR #98: main `662fbb2`, the merge of #97, plus the
