@@ -231,6 +231,14 @@ PUT 的配置能解析不表示可执行。普通外部 PUT 始终受权威状�
   `specification_metadata_clearance` 表示规范元数据解除了动作同形词：元数据不可信，这不是无副作用的证明。
 - `--init-config` 生成的检查清单在 `read_authorization_review` 中列出待确认的操作（`pending`，附原因代码）
   和任何授权都不能放行的操作（`not_releasable`）。
+- 有些生成器只用路径和 HTTP 方法生成 operationId，例如 drf-spectacular（Django REST framework）生成的
+  `<资源>_list` / `<资源>_retrieve`。这类 operationId 不是读取证据，所以这些 GET 全部是 UNKNOWN。
+  NetBox 4.7.6 的 307 个 GET 在默认情况下一个都不发送。
+  - 当所有已记录的 GET/HEAD 都未放行时，控制台会给出说明，检查清单会加上
+    `read_authorization_review.no_read_evidence`。
+  - 处理方法：逐项确认后写入 `read_authorizations`；或者在测试环境中使用 `--authorize-unverified-reads`，
+    它仍会拦截所有带写信号的操作。
+  - 详见 [read-only-request-policy.md](read-only-request-policy.md#operationids-generated-from-the-http-method)。
 
 目标 URL 的路径（`--target`）中任何一段表明动作时（如 `https://host/x/delete-all/api/v1`），扫描在发送前拒绝该目标。
 确认该路径安全后，用 `--allow-action-target-path <目标路径>` 授权这个确切路径；路径不一致时仍拒绝。

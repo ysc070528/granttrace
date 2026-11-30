@@ -729,10 +729,30 @@ def _print_read_authorizations(auditor: APISentinelAuditor) -> None:
     for item in record["unverified_authorized"]:
         print(f"[WARN] Read authorized without read evidence: {item['endpoint']} "
               f"(authorization_source={item['authorization_source']})", file=sys.stderr)
-    refused = sum(1 for item in record["operations"] if item["risk_class"] == "UNKNOWN" and not item["allowed"])
-    if refused:
-        print(f"[INFO] {refused} read operation(s) have no consistent read evidence (UNKNOWN) and are refused; "
-              "see read_authorization in --dry-run", file=sys.stderr)
+    refused = [item for item in record["operations"] if item["risk_class"] == "UNKNOWN" and not item["allowed"]]
+    if not refused:
+        return
+    print(f"[INFO] {len(refused)} read operation(s) have no consistent read evidence (UNKNOWN) and are refused; "
+          "see read_authorization in --dry-run", file=sys.stderr)
+    reads = [item for item in record["operations"] if _operation_method(item["endpoint"]) in ("GET", "HEAD")]
+    refused_reads = [item for item in refused if _operation_method(item["endpoint"]) in ("GET", "HEAD")]
+    if reads and not any(item["allowed"] for item in reads):
+        print(f"[WARN] None of the {len(reads)} documented GET/HEAD operation(s) is allowed, so this scan tests "
+              "none of them. Operations without an operationId, or with one generated from the HTTP method "
+              "(such as drf-spectacular's <resource>_list and <resource>_retrieve in Django REST framework), "
+              "have no read evidence; see docs/read-only-request-policy.md", file=sys.stderr)
+    if refused_reads:
+        print("[INFO] To send them: list each operation you have confirmed only reads in read_authorizations "
+              "(\"GET /path\"), or, against a test environment, pass --authorize-unverified-reads to release "
+              "every UNKNOWN GET/HEAD; neither releases an operation with a write signal", file=sys.stderr)
+    else:
+        print("[INFO] To send them: list each operation you have confirmed only reads in read_authorizations "
+              "(\"POST /path\"); --authorize-unverified-reads never releases a POST", file=sys.stderr)
+
+
+def _operation_method(endpoint: str) -> str:
+    """The method of a ``METHOD /path`` operation key."""
+    return endpoint.split(" ", 1)[0]
 
 
 def _print_dry_run(args: argparse.Namespace, auditor: APISentinelAuditor, spec_path: str,
