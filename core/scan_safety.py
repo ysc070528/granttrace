@@ -1173,7 +1173,8 @@ def _piece_kinds(patterns: _ActionPatterns, raw_pieces: List[str], word_pieces: 
 # "_get" ("__get") never hides the verb at the start of the identifier.
 _WRITE_NAMESPACE_SEPARATOR = re.compile(r"::|__|[.#]")
 _READ_NAMESPACE_SEPARATOR = re.compile(r"::|[.#]")
-_HTTP_METHOD_SUFFIX = re.compile(r"_+(?:get|head|post|put|patch|delete|options|trace)$", re.IGNORECASE)
+_FASTAPI_METHOD_SUFFIX = re.compile(r"_+(?:get|head|post|put|patch|delete|options|trace)$")
+_LOWER_SNAKE_IDENTIFIER = re.compile(r"[a-z0-9_]+")
 
 
 def _split_underscore_namespace(part: str) -> List[str]:
@@ -1434,9 +1435,11 @@ def operation_method_part(operation_id: Any) -> str:
     """The method part of an operationId, read namespace-aware, or "" when there is no usable one.
 
     ``repos/get`` -> ``get``, ``BillingService.getInvoice`` -> ``getInvoice``,
-    ``Orders_GetById`` -> ``GetById``. A trailing HTTP method suffix after underscores (FastAPI's
-    ``nudge_user_users__user_id__get``) is stripped so it never supplies read evidence: the verb at
-    the start of the identifier decides. A missing, blank or synthesized operationId (get_/x) is "".
+    ``Orders_GetById`` -> ``GetById``, ``VirtualMachines_Get`` -> ``Get``. On an all-lowercase
+    snake_case identifier (no PascalCase namespace), a trailing HTTP method suffix after underscores
+    (FastAPI's ``nudge_user_users__user_id__get``) is stripped so it never supplies read evidence:
+    the verb at the start of the identifier decides. A missing, blank or synthesized operationId
+    (get_/x) is "".
     """
     if not isinstance(operation_id, str) or not operation_id.strip():
         return ""
@@ -1446,8 +1449,8 @@ def operation_method_part(operation_id: Any) -> str:
     if not last:
         return ""
     method = last[-1]
-    if _HTTP_METHOD_SUFFIX.search(method):
-        stripped = _HTTP_METHOD_SUFFIX.sub("", method)
+    if _LOWER_SNAKE_IDENTIFIER.fullmatch(method) and _FASTAPI_METHOD_SUFFIX.search(method):
+        stripped = _FASTAPI_METHOD_SUFFIX.sub("", method)
         return stripped if re.search(r"[A-Za-z]", stripped) else ""
     parts = _read_namespace_parts(method)
     return parts[-1] if parts else method

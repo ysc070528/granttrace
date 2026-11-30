@@ -9,9 +9,10 @@
   positive read evidence without a write veto: the operationId's method part
   (read after `/`, `\`, `::`, `.`, `#`, or a leading uppercase-containing
   `Controller_` / `Resource_` prefix such as `repos/get`, `Svc.getX`,
-  `Ctrl_GetX` and `UsersController_findOne`, while keeping snake_case methods
-  with uppercase suffixes such as `get_order_byID` and `fetch_Order` intact, and
-  stripping trailing HTTP method suffixes such as FastAPI's `...__get` so an
+  `Ctrl_GetX`, `VirtualMachines_Get` and `UsersController_findOne`, while keeping
+  snake_case methods with uppercase suffixes such as `get_order_byID` and
+  `fetch_Order` intact, and stripping FastAPI-style lowercase HTTP method
+  suffixes on all-lowercase snake_case identifiers such as `...__get` so an
   HTTP method suffix never supplies read evidence) leads with a read verb, or
   pairs an action homograph with an object it reads (`resolveHostname`), and any
   summary does not match an existing write or side-effect rule (noun phrases

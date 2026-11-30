@@ -69,11 +69,11 @@ Each documented GET and HEAD operation, and each POST declared
   summary or description (`read_only_risk`, the same rules as before).
 * **READ**: no write signal, and positive read evidence in the operationId. The
   method part of the operationId — read after its namespace (`repos/get`,
-  `BillingService.getInvoice`, `Orders_GetById`, `UsersController_findOne`),
-  keeping snake_case method names with uppercase suffixes intact
-  (`get_order_byID`, `fetch_Order`), and stripping any trailing HTTP method
-  suffix such as FastAPI's (`read_item_items__item_id__get`) — leads with a read
-  verb. When a summary is present, it acts only as a veto: it contradicts read
+  `BillingService.getInvoice`, `Orders_GetById`, `VirtualMachines_Get`,
+  `UsersController_findOne`), keeping snake_case method names with uppercase
+  suffixes intact (`get_order_byID`, `fetch_Order`), and stripping FastAPI-style
+  lowercase HTTP method suffixes on all-lowercase snake_case identifiers
+  (`read_item_items__item_id__get`) — leads with a read verb. When a summary is present, it acts only as a veto: it contradicts read
   evidence only when it matches an existing write or side-effect rule, so noun
   phrases ("User details", "Health check") and summaries starting with `return`,
   `returns` or `download` ("Returns a user") remain READ. The read verbs are the
