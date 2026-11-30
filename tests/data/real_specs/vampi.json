@@ -1,0 +1,70 @@
+{
+ "source": {
+  "url": "https://raw.githubusercontent.com/erev0s/VAmPI/master/openapi_specs/openapi3.yml",
+  "sha256": "35200f354f9c9968182fc19458295ed45bb4c368150348c46d5146a7e40a61c9",
+  "retrieved": "2026-11-30",
+  "title": "VAmPI",
+  "version": "0.1",
+  "license": "MIT",
+  "copyright": "Copyright (c) 2020 erev0s",
+  "extracted": "GET and HEAD operations only; fields: method, path, operation_id, summary, description"
+ },
+ "operations": [
+  {
+   "method": "GET",
+   "path": "/",
+   "operation_id": "api_views.main.basic",
+   "summary": "VAmPI home",
+   "description": "VAmPI is a vulnerable on purpose API. It was created in order to evaluate the efficiency of third party tools in identifying vulnerabilities in APIs but it can also be used in learning/teaching purposes."
+  },
+  {
+   "method": "GET",
+   "path": "/books/v1",
+   "operation_id": "api_views.books.get_all_books",
+   "summary": "Retrieves all books",
+   "description": "Retrieves all books"
+  },
+  {
+   "method": "GET",
+   "path": "/books/v1/{book_title}",
+   "operation_id": "api_views.books.get_by_title",
+   "summary": "Retrieves book by title along with secret",
+   "description": "Retrieves book by title along with secret. Only the owner may retrieve it"
+  },
+  {
+   "method": "GET",
+   "path": "/createdb",
+   "operation_id": "api_views.main.populate_db",
+   "summary": "Creates and populates the database with dummy data",
+   "description": "Creates and populates the database with dummy data"
+  },
+  {
+   "method": "GET",
+   "path": "/me",
+   "operation_id": "api_views.users.me",
+   "summary": "Retrieves currently logged in user",
+   "description": "Displays information about the currently authenticated user"
+  },
+  {
+   "method": "GET",
+   "path": "/users/v1",
+   "operation_id": "api_views.users.get_all_users",
+   "summary": "Retrieves all users",
+   "description": "Displays all users with basic information"
+  },
+  {
+   "method": "GET",
+   "path": "/users/v1/_debug",
+   "operation_id": "api_views.users.debug",
+   "summary": "Retrieves all details for all users",
+   "description": "Displays all details for all users"
+  },
+  {
+   "method": "GET",
+   "path": "/users/v1/{username}",
+   "operation_id": "api_views.users.get_by_username",
+   "summary": "Retrieves user by username",
+   "description": "Displays user by username"
+  }
+ ]
+}
