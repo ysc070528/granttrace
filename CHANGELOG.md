@@ -6,12 +6,20 @@
 
 - Every documented GET and HEAD operation, and every POST declared
   `read_only: true`, is classified WRITE, READ or UNKNOWN. READ needs
-  consistent read evidence: the operationId's method part (read after its
-  namespace: `repos/get`, `Svc.getX`, `Ctrl_GetX`) leads with a read verb and a
-  summary, if present, agrees (or pairs an action homograph with an object it
-  reads, such as `resolveHostname`); a summary alone is never evidence,
-  including for homograph metadata clearances. An UNKNOWN
-  operation (no operationId, or one such as `completeCart` or `payrent`) is
+  positive read evidence without a write veto: the operationId's method part
+  (read after `/`, `\`, `::`, `.`, `#`, or a leading uppercase-containing
+  `Controller_` / `Resource_` prefix such as `repos/get`, `Svc.getX`,
+  `Ctrl_GetX` and `UsersController_findOne`, while keeping snake_case methods
+  with uppercase suffixes such as `get_order_byID` and `fetch_Order` intact, and
+  stripping trailing HTTP method suffixes such as FastAPI's `...__get` so an
+  HTTP method suffix never supplies read evidence) leads with a read verb, or
+  pairs an action homograph with an object it reads (`resolveHostname`), and any
+  summary does not match an existing write or side-effect rule (noun phrases
+  such as `"User details"` or summaries starting with `"Returns ..."` /
+  `"Download ..."` do not contradict a read operationId). A summary alone is
+  never evidence, including for homograph metadata clearances. An UNKNOWN
+  operation (no operationId, or one such as `completeCart`, `payrent` or
+  `nudge_user_users__user_id__get`) is
   refused by default (`safety_signal: unverified_read`). A GET or HEAD is sent
   only when it routes to a documented operation the policy allows (a HEAD may
   route to a documented GET, and when both GET and HEAD are documented on the

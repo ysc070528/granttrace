@@ -67,6 +67,9 @@ def main(base: str, draft_path: str, output_path: str, debug_field_rule: bool = 
     }
     config["readbacks"] = {}        # first scan is read-only: no PUT readbacks
     config["write_allowlist"] = []
+    # VAmPI names these operationIds api_views.users.me and api_views.users.debug (no read verb),
+    # so the default read-only policy classifies them UNKNOWN until authorized explicitly.
+    config["read_authorizations"] = ["GET /me", "GET /users/v1/_debug"]
     config["bola"] = {
         # VAmPI: only the owner of a book may see its secret. In secure mode it looks books up by
         # title and owner, so another user's book is "Book not found!" (404): read that as a denial.

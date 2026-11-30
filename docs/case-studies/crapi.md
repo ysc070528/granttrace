@@ -172,9 +172,12 @@ check of that scan.
 
 - `GET /workshop/api/mechanic/receive_report` ("Create and Assign a Service
   Report") and `GET /identity/api/v2/user/videos/convert_video` ("Convert
-  Profile Video") were skipped before any request because their descriptions
-  state a change of state. In crAPI, `receive_report` does create a service
-  request.
+  Profile Video") were skipped before any request because their metadata and
+  path state a change of state (`WRITE`). In crAPI, `receive_report` does create
+  a service request. Under 2.8.0's `WRITE` / `READ` / `UNKNOWN` classification,
+  all 14 remaining GET operations lead with `get_` (including `get_order_byID`
+  and `get_report_byID`) and are classified `READ` by default, so all four
+  `CONFIRMED` findings reproduce without `read_authorizations`.
 - `--dry-run` sent no requests: the gateway log has no GrantTrace request for
   it.
 - Each scan sent exactly 43 requests, all GET, according to the gateway log

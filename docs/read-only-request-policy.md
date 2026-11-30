@@ -67,19 +67,25 @@ Each documented GET and HEAD operation, and each POST declared
 * **WRITE**: a write signal. The path rules and vocabulary below, a query or
   body write switch, a method override, or write wording in the operationId,
   summary or description (`read_only_risk`, the same rules as before).
-* **READ**: no write signal, and consistent read evidence. The method part of
-  the operationId, read after its namespace (`repos/get`,
-  `BillingService.getInvoice`, `Orders_GetById`), leads with a read verb, and
-  the summary, when it begins with an ASCII word, leads with one too. The read
-  verbs are the words both existing read lists share (`get`, `list`, `read`,
-  `fetch`, `find`, `search`, `query`, `show`, `view`, `describe`, `retrieve`,
-  `lookup` and "look up", `browse`, `check`, `count`, `inspect`); no word was
-  added for this rule. A summary alone is never read evidence, nor is a
-  synthesized operationId (`get_/x`); a summary written in another script is
-  not assessed either way.
-* **UNKNOWN**: neither. No operationId, an operationId that leads with another
-  word (`completeCart`, `payrent`, `cartHead`), or a summary that does not
-  lead with a read verb (`getCart` with "Cart resource").
+* **READ**: no write signal, and positive read evidence in the operationId. The
+  method part of the operationId — read after its namespace (`repos/get`,
+  `BillingService.getInvoice`, `Orders_GetById`, `UsersController_findOne`),
+  keeping snake_case method names with uppercase suffixes intact
+  (`get_order_byID`, `fetch_Order`), and stripping any trailing HTTP method
+  suffix such as FastAPI's (`read_item_items__item_id__get`) — leads with a read
+  verb. When a summary is present, it acts only as a veto: it contradicts read
+  evidence only when it matches an existing write or side-effect rule, so noun
+  phrases ("User details", "Health check") and summaries starting with `return`,
+  `returns` or `download` ("Returns a user") remain READ. The read verbs are the
+  words both existing read lists share (`get`, `list`, `read`, `fetch`, `find`,
+  `search`, `query`, `show`, `view`, `describe`, `retrieve`, `lookup` and
+  "look up", `browse`, `check`, `count`, `inspect`); no word was added for this
+  rule. A summary alone is never read evidence, nor is a trailing HTTP method
+  suffix (`nudge_user_users__user_id__get`) or a synthesized operationId
+  (`get_/x`).
+* **UNKNOWN**: neither. No operationId, or an operationId whose method part does
+  not lead with a read verb (`completeCart`, `payrent`, `cartHead`, `ping`,
+  `me`, `healthCheck`, `nudge_user_users__user_id__get`).
 
 A READ is sent, a WRITE is refused, and an **UNKNOWN operation is refused by
 default** (`safety_signal: unverified_read`, `reason_category:
@@ -127,7 +133,7 @@ policy allows it, its `authorization_source`:
 
 | `authorization_source` | Meaning |
 | --- | --- |
-| `policy:read_evidence` | consistent read evidence in the operationId (and summary) |
+| `policy:read_evidence` | positive read evidence in the operationId (with no write veto in the summary) |
 | `specification_metadata_clearance` | specification metadata cleared an action homograph; untrusted semantic evidence, not a verified proof that the operation has no side effects |
 | `operator_authorization` | a `read_authorizations` entry |
 | `operator_blanket` | `--authorize-unverified-reads` |
@@ -277,10 +283,10 @@ POST may only be stricter.
   word (`readAppsV1NamespacedDeploymentScale`, "Check if a gist is starred",
   `getCandidateResume`) or pairs it with an object it reads
   (`resolveHostname`). Under `classify_read_operation()`, such a metadata
-  clearance (`specification_metadata_clearance`) still requires consistent read
-  evidence in the operationId itself (and an agreeing summary, when present, or
-  an operationId that pairs the word with an object it reads); a summary alone
-  leaves the operation UNKNOWN. A plural, a noun compound, or a read action,
+  clearance (`specification_metadata_clearance`) still requires read evidence in
+  the operationId itself (with no write veto in the summary, or an operationId
+  that pairs the word with an object it reads); a summary alone leaves the
+  operation UNKNOWN. A plural, a noun compound, or a read action,
   test, timing word or number before it make it a read (`/posts/{id}`,
   `closePrice`, `test-results`, `leave-requests`, `get-post-comments`,
   "100% complete").
@@ -478,9 +484,9 @@ A refusal is reported, never sent:
   is refused (SKIPPED with `reason_category: safety_policy`); its camelCase
   spelling is read.
 * Conservative readings refuse some read endpoints. An action homograph in a
-  path's last segment or the one before it, without consistent read evidence in
-  the operationId (and an agreeing summary, when present) that names the word
-  or pairs it with an object it reads: `GET /gists/{id}/star`,
+  path's last segment or the one before it, without read evidence in the
+  operationId (and no write veto in the summary) that names the word or pairs it
+  with an object it reads: `GET /gists/{id}/star`,
   `GET /dns/resolve`, `GET /candidates/{id}/resume`, `GET /geocode/reverse`,
   `GET /employees/{id}/leave`, `GET /quotes/{id}/close`, Slack `auth.test`,
   `/api/test`, `/post/{id}`; a transport built without the specification
@@ -495,9 +501,8 @@ A refusal is reported, never sent:
   `/drop-zones`); `/reports/report-withdraw` and a value such as `fun-run`
   (an action after a noun); and a path character that NFKC expands into a
   separator look-alike (`½`). These are SKIPPED, never sent; authorize a
-  confirmed read in `read_authorizations`, add consistent read evidence to the
-  operationId (with an agreeing summary), or use `parameter_values` to select
-  another value.
+  confirmed read in `read_authorizations`, add read evidence to the operationId
+  (without a write summary), or use `parameter_values` to select another value.
 * Values in data positions are data, as query values are; a handler that
   dispatches on a parameter value is outside what a request check can see.
 * `HttpTransport` cannot see the operator's `read_only` declarations itself.

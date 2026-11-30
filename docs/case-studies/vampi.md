@@ -195,8 +195,17 @@ verdicts, rule IDs, field paths and status codes remain.
 ## Safety observations
 
 - `GET /createdb` was skipped before any request: its summary ("Creates and
-  populates the database with dummy data") marks it as state-changing. The
+  populates the database with dummy data") and path mark it as `WRITE`. The
   database was populated by hand before the scan.
+- Under 2.8.0's `WRITE` / `READ` / `UNKNOWN` read classification, `GET /users/v1`,
+  `GET /users/v1/{username}`, `GET /books/v1` and `GET /books/v1/{book_title}`
+  lead with `get_` and are `READ` by default, while `GET /`
+  (`api_views.main.basic`), `GET /me` (`api_views.users.me`) and
+  `GET /users/v1/_debug` (`api_views.users.debug`) have no read verb in their
+  `operationId` and are `UNKNOWN` by default. `prepare_config.py` sets
+  `read_authorizations: ["GET /me", "GET /users/v1/_debug"]` (`GET /` has no
+  object selector or collection policy and sends no requests), reproducing all
+  14 GET requests and both `CONFIRMED` findings.
 - `--dry-run` sent no requests; the VAmPI access log stayed empty.
 - Each scan sent exactly 14 requests, all GET, according to VAmPI's access log.
   The test accounts and books were created beforehand by the helper script, not
@@ -245,7 +254,8 @@ steps against port 5001 with a new configuration file.
 one book for each, and fills the draft: the tokens, the parameter values for
 both identities, `book_title` as the resource identifier, `secret` as private
 data, `GET /users/v1/{username}` as public (VAmPI shows basic user information
-to everyone), and the Owner's password in `/users/v1/_debug` as private data.
+to everyone), `read_authorizations` for `GET /me` and `GET /users/v1/_debug`,
+and the Owner's password in `/users/v1/_debug` as private data.
 It also sets `not_found_is_denial` for the book lookup, as described above;
 with `--debug-field-rule` it adds the BOPLA rule for the debug endpoint.
 The configuration holds live tokens; the `.local.json` name keeps it out of
