@@ -41,7 +41,9 @@ read the upgrade and compatibility notes before upgrading from 2.7.1.
   Visitor's or the role's request was answered with 401, or with the denial
   Anonymous received (apart from per-request tracing members such as
   `request_id` or `timestamp`), and no Visitor own-resource baseline in the same batch shows
-  that its credential was accepted; and BROKEN_AUTH and the Anonymous BOPLA
+  that its credential was accepted; object BOLA, BFLA on an object operation
+  and the Visitor's field rules there when the Visitor's cross-resource request
+  was answered with 401, whatever its own-resource baseline shows; and BROKEN_AUTH and the Anonymous BOPLA
   field rules where the Owner sends an authorized shared gateway header that
   Anonymous does not. Compared with an earlier report, these checks are no
   longer conclusive.
@@ -551,8 +553,15 @@ read the upgrade and compatibility notes before upgrading from 2.7.1.
   (`timestamp`, `request_id`, `trace_id` and their spellings), which
   frameworks and gateways add to every response. An
   API that gives Anonymous and a forbidden identity the same denial now gets
-  INCONCLUSIVE there; object BOLA and field rules with a Visitor own-resource
-  baseline are unchanged.
+  INCONCLUSIVE there. A valid Visitor own-resource baseline (object BOLA, BFLA
+  on an object operation and the Visitor's field rules there) still excuses the
+  denial Anonymous received, but a Visitor request answered with 401 is
+  INCONCLUSIVE whatever its own-resource baseline shows: the auditor sends the
+  cross-resource request before that baseline, and the baseline does not show
+  that the credential was accepted for it (an own-resource endpoint that checks
+  no credential, a token not yet valid when the cross-resource request was
+  sent). 2.7.1 reported these checks SECURE, also for an API that answers
+  another user's object with 401 instead of 403 or 404.
 - `charge` and `payout` are payment actions like `refund`: the base form in a
   GET or HEAD path piece or identifier (`GET /payments/{id}/charge`,
   `chargeCard`, `payoutAccount`) and an imperative or third-person summary

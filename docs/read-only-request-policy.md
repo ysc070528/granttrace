@@ -581,12 +581,23 @@ A refusal is reported, never sent:
   status and body, apart from per-request tracing members such as
   `request_id`, `trace_id` or `timestamp` in a clean JSON denial or RFC 9457
   problem body), is INCONCLUSIVE (`subject_denied_with_401`,
-  `subject_denial_same_as_anonymous`). A rejected credential answered with any
-  other denial (for example a 403 whose body differs from the 401 Anonymous
-  receives), or one that expires after its own-resource baseline, can still
-  read as an authorization decision. An API that gives Anonymous and a
-  forbidden, authenticated identity the same denial leaves those checks
-  INCONCLUSIVE.
+  `subject_denial_same_as_anonymous`). Where such a baseline is valid (object
+  BOLA, BFLA on an object operation and the Visitor's field rules there), it
+  excuses the denial Anonymous received, but a Visitor request answered with
+  401 is INCONCLUSIVE whatever its own-resource baseline shows
+  (`subject_denied_with_401`). The auditor sends a batch in the order Owner,
+  the Visitor's cross-resource request, Anonymous, the Visitor's own-resource
+  baseline: a credential that expires between the two Visitor requests fails
+  the baseline and leaves the check INCONCLUSIVE. A valid baseline shows only
+  that the credential was accepted for that later request, not for the
+  cross-resource one, for example when the own-resource endpoint checks no
+  credential or the token was not yet valid when the cross-resource request was
+  sent. A rejected credential answered with a denial that is not a 401 and not
+  the one Anonymous received (for example a 403 whose body differs from the 401
+  Anonymous receives), or with any denial that is not a 401 when such an
+  own-resource baseline is valid, can therefore still read as an authorization
+  decision. An API that gives Anonymous and a forbidden, authenticated identity
+  the same denial leaves the checks without that baseline INCONCLUSIVE.
 * Owner, Visitor and roles may share a gateway key that Anonymous does not
   carry only when `identity_isolation.shared_gateway_headers` authorizes it;
   otherwise the configuration is refused. The gateway can reject Anonymous for

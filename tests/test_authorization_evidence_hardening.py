@@ -22,6 +22,18 @@ class AuthenticationDenialSemanticTests(unittest.TestCase):
             visitor_self=self.visitor_self,
         )
 
+    def assert_clean_denial_decision(self, result, status):
+        """The body is read as a clean denial; a 401 never concludes, whatever the own-resource baseline shows."""
+        self.assertTrue(result["evidence"]["visitor_denial_body_clean"])
+        self.assertFalse(result["evidence"]["denial_body_conflict"])
+        if status == 401:
+            self.assertEqual("INCONCLUSIVE", result["verdict"])
+            self.assertIs(result["evidence"]["subject_denied_with_401"], True)
+            self.assertIn("accepted_credential_baseline", result["evidence"]["missing_evidence"])
+        else:
+            self.assertEqual("SECURE_ENFORCED", result["verdict"])
+            self.assertNotIn("subject_denied_with_401", result["evidence"])
+
     def test_authentication_message_variants_are_clean_full_responses(self):
         messages = (
             "JWT Token required!", "  jwt   token is required. ",
@@ -38,8 +50,7 @@ class AuthenticationDenialSemanticTests(unittest.TestCase):
             for message in messages:
                 with self.subTest(status=status, message=message):
                     result = self.evaluate_denial(response(status, {"message": message}))
-                    self.assertEqual("SECURE_ENFORCED", result["verdict"])
-                    self.assertFalse(result["evidence"]["denial_body_conflict"])
+                    self.assert_clean_denial_decision(result, status)
 
     def test_semantic_messages_also_classify_soft_auth_denials(self):
         for message in ("JWT Token required!", "Token has expired.", "Invalid access token"):
@@ -49,9 +60,10 @@ class AuthenticationDenialSemanticTests(unittest.TestCase):
                 self.assertEqual("AUTH_DENIED", result["evidence"]["responses"]["visitor_cross"]["kind"])
 
     def test_plain_text_and_json_string_denials_use_same_full_match(self):
-        for denial in ((401, "JWT Token required!"), response(403, "Token has expired.")):
+        for denial in ((401, "JWT Token required!"), response(403, "Token has expired."),
+                       (403, "JWT Token required!"), response(401, "Token has expired.")):
             with self.subTest(denial=denial):
-                self.assertEqual("SECURE_ENFORCED", self.evaluate_denial(denial)["verdict"])
+                self.assert_clean_denial_decision(self.evaluate_denial(denial), denial[0])
 
     def test_http_success_json_string_denial_cannot_establish_owner_baseline(self):
         denial = response(200, "JWT Token required!")
@@ -121,12 +133,14 @@ class AuthenticationDenialSemanticTests(unittest.TestCase):
                 self.assertTrue(result["evidence"]["denial_body_conflict"])
 
     def test_nested_denial_with_scalar_tracing_metadata_is_clean(self):
-        result = self.evaluate_denial(response(401, {
-            "error": {"message": "JWT Token required!", "code": 401},
-            "meta": {"request_id": "synthetic-request", "timestamp": 1},
-            "data": None,
-        }))
-        self.assertEqual("SECURE_ENFORCED", result["verdict"])
+        for status in (401, 403):
+            with self.subTest(status=status):
+                result = self.evaluate_denial(response(status, {
+                    "error": {"message": "JWT Token required!", "code": status},
+                    "meta": {"request_id": "synthetic-request", "timestamp": 1},
+                    "data": None,
+                }))
+                self.assert_clean_denial_decision(result, status)
 
     def test_tracing_metadata_cannot_exempt_credentials_or_business_text(self):
         values = (
@@ -153,10 +167,11 @@ class AuthenticationDenialSemanticTests(unittest.TestCase):
             {"timestamp": "2026-10-08T12:34:56+08:00"},
             {"timestamp": 1}, {"timestamp": 1.25},
         )
-        for metadata in cases:
-            with self.subTest(metadata=metadata):
-                result = self.evaluate_denial(response(401, {"message": "JWT Token required!", **metadata}))
-                self.assertEqual("SECURE_ENFORCED", result["verdict"])
+        for status in (401, 403):
+            for metadata in cases:
+                with self.subTest(status=status, metadata=metadata):
+                    result = self.evaluate_denial(response(status, {"message": "JWT Token required!", **metadata}))
+                    self.assert_clean_denial_decision(result, status)
 
     def test_historical_token_errors_are_not_current_denials(self):
         owner = {"id": "owner-object", "name": "Owner fixture"}

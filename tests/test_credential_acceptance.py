@@ -5,9 +5,11 @@ malformed), and a response identical to the one Anonymous receives does not show
 was accepted either (for example a session that expired behind an API that answers unauthenticated
 requests with 403). Collection BOLA, BFLA, RBAC and the Visitor's BOPLA field rules have no Visitor
 own-resource baseline in the same batch, so such a denial is INCONCLUSIVE there instead of SECURE.
-Object BOLA and BOPLA rules that do have a valid Visitor own-resource baseline keep their verdicts:
-that baseline shows the credential was accepted. A forbidden Visitor whose denial differs from the
-Anonymous one still concludes SECURE.
+Where a valid Visitor own-resource baseline is in the batch (object BOLA, BFLA on an object operation,
+the Visitor's field rules there), it shows the credential was accepted for that request only: it
+excuses a non-401 denial identical to Anonymous's, never a 401 to the cross-resource request, which is
+sent first (an own-resource endpoint that checks no credential, or a token not yet valid then). A
+forbidden Visitor whose denial differs from the Anonymous one still concludes SECURE.
 
 Frameworks and gateways add per-request tracing members (request_id, trace_id, timestamp; the
 ResponseDiffEngine.TRACING_KEYS a clean denial may carry) to every denial, so a rejected credential's
@@ -29,6 +31,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 import api_sentinel
 from core.authorization import CREDENTIAL_NOT_SHOWN_REASON, AuthorizationEvidence
 from core.bopla import BOPLAEvidence
+from core.diff import ResponseDiffEngine
 from core.models import HTTPResult, Verdict
 
 TOKENS = {
@@ -300,17 +303,37 @@ class AcceptedCredentialTests(CredentialScan):
         for check, endpoint in CREDENTIAL_DEPENDENT:
             self.assertEqual(verdicts[(check, endpoint, None)], "SECURE", (check, endpoint))
 
-    def test_own_resource_baseline_shows_the_credential_was_accepted(self) -> None:
-        # The API answers a request for another account's object with 401, but serves the Visitor's own.
-        self.forbidden_answer = NOT_YOURS_401
-        code, output, report = self.scan(bopla=True)
-        self.assertIn(code, (0, 1), output)
-        verdicts = self.verdicts(report)
-        self.assertEqual(verdicts[("BOLA", "GET /users/{id}", None)], "SECURE")
-        self.assertEqual(verdicts[("BOPLA", "GET /users/{id}", "visitor")], "SECURE")
-        self.assertEqual(verdicts[("BFLA", "GET /accounts/{id}/audit", None)], "SECURE")
-        # Without that baseline the same 401 is not an authorization decision.
-        self.assert_no_credential_dependent_secure(report)
+    def test_a_401_is_inconclusive_whatever_the_own_resource_baseline_shows(self) -> None:
+        # The Visitor's own object is served, but its request for another account's object gets 401: an API
+        # answering authorization denials with 401, a token rejected only for that request (not yet valid when
+        # the cross-resource request was sent first), or an own-resource endpoint that checks no credential.
+        cases = {"401 for another account's object": NOT_YOURS_401, "token expired": TOKEN_EXPIRED,
+                 "unauthorized": UNAUTHORIZED}
+        own_baseline_records = {("BOLA", "GET /users/{id}", None), ("BOLA", "GET /accounts/{id}/audit", None),
+                                ("BFLA", "GET /accounts/{id}/audit", None)}
+        for label, answer in cases.items():
+            for bopla in (False, True):
+                with self.subTest(case=label, bopla=bopla):
+                    self.forbidden_answer = answer
+                    code, output, report = self.scan(bopla=bopla)
+                    self.assertIn(code, (0, 1), output)
+                    self.assert_no_credential_dependent_secure(report)
+                    expected = own_baseline_records | ({("BOPLA", "GET /users/{id}", "visitor")} if bopla else set())
+                    found = set()
+                    for record in report["results"]:
+                        decision = (record.get("evidence") or {}).get("decision_evidence") or {}
+                        key = (record["check"], record["endpoint"], decision.get("subject_identity"))
+                        if key not in expected:
+                            continue
+                        found.add(key)
+                        with self.subTest(record=key):
+                            self.assertEqual(record["verdict"], "INCONCLUSIVE", record["reason"])
+                            self.assertIs(decision["subject_denied_with_401"], True)
+                            self.assertIn("accepted_credential_baseline", decision["missing_evidence"])
+                            self.assertEqual(record["evidence"]["reason_category"], "missing_baseline")
+                            if not bopla:  # the property privacy boundary omits reasons from the report
+                                self.assertIn("401", record["reason"])
+                    self.assertEqual(found, expected)
 
     def test_identical_generic_denials_are_inconclusive(self) -> None:
         # Anonymous and a forbidden Visitor receive the same 403: the Visitor's credential is not shown accepted.
@@ -325,6 +348,63 @@ class AcceptedCredentialTests(CredentialScan):
         # The Visitor's own audit log in the same batch shows its credential was accepted.
         self.assertEqual(verdicts[("BOLA", "GET /accounts/{id}/audit", None)], "SECURE")
         self.assertEqual(verdicts[("BFLA", "GET /accounts/{id}/audit", None)], "SECURE")
+
+
+class RequestOrderTests(CredentialScan):
+    """F-03: in a batch the Visitor's cross-resource request precedes its own-resource baseline."""
+
+    def test_the_cross_resource_request_is_sent_before_the_own_resource_baseline(self) -> None:
+        bola = {"GET /users/{id}": BOLA["GET /users/{id}"]}
+        code, output, report = self.scan(bola=bola)
+        self.assertEqual(code, 0, output)
+        names = {token: name for name, token in TOKENS.items()}
+        batch = [(names.get(item["auth"], "anonymous") if item["auth"] else "anonymous", item["path"])
+                 for item in self.seen if item["path"].startswith("/users/")]
+        self.assertEqual(batch[:4], [("owner", "/users/1001"), ("visitor", "/users/1001"),
+                                     ("anonymous", "/users/1001"), ("visitor", "/users/1002")])
+
+    def test_a_credential_expiring_between_the_two_visitor_requests_is_inconclusive(self) -> None:
+        # Accepted (and forbidden) for the cross-resource request, rejected for the own-resource baseline after it.
+        bola = {"GET /users/{id}": BOLA["GET /users/{id}"]}
+        visitor_requests = []
+        answer = self.answer
+
+        def expiring(path: str, auth: Optional[str]) -> Tuple[int, Dict[str, Any]]:
+            if auth == TOKENS["visitor"] and path.startswith("/users/"):
+                visitor_requests.append(path)
+                if len(visitor_requests) > 1:
+                    return TOKEN_EXPIRED
+            return answer(path, auth)
+
+        self.answer = expiring  # type: ignore[method-assign]
+        code, output, report = self.scan(bola=bola)
+        self.assertIn(code, (0, 1), output)
+        self.assertEqual(visitor_requests[:2], ["/users/1001", "/users/1002"])
+        record = next(r for r in report["results"] if (r["check"], r["endpoint"]) == ("BOLA", "GET /users/{id}"))
+        self.assertEqual(record["verdict"], "INCONCLUSIVE", record["reason"])
+        self.assertIn("visitor_self_baseline", record["evidence"]["decision_evidence"]["missing_evidence"])
+
+
+class RequestOrderDocumentationTests(unittest.TestCase):
+    """The documents state the order the auditor sends a batch in and that a 401 is never excused."""
+
+    @staticmethod
+    def read(name: str) -> str:
+        return " ".join((Path(__file__).resolve().parents[1] / name).read_text(encoding="utf-8").split())
+
+    def test_the_documents_match_the_request_order_and_the_401_rule(self) -> None:
+        configuration = self.read("docs/configuration.md")
+        policy = self.read("docs/read-only-request-policy.md")
+        changelog = self.read("CHANGELOG.md").split("## 2.7.1")[0]
+        self.assertNotIn("自有资源基线之后才失效", configuration)
+        self.assertNotIn("expires after its own-resource baseline", policy)
+        self.assertIn("Owner、Visitor 跨资源请求、Anonymous、Visitor 自有资源基线", configuration)
+        self.assertIn("Owner, the Visitor's cross-resource request, Anonymous, the Visitor's own-resource baseline",
+                      policy)
+        self.assertIn("跨资源请求得到 401 时，无论自有资源基线如何都记为 `INCONCLUSIVE`", configuration)
+        self.assertIn("answered with 401 is INCONCLUSIVE whatever its own-resource baseline shows", policy)
+        self.assertNotIn("object BOLA and field rules with a Visitor own-resource baseline are unchanged", changelog)
+        self.assertIn("answered with 401 is INCONCLUSIVE whatever its own-resource baseline shows", changelog)
 
 
 class PerRequestTracingTests(CredentialScan):
@@ -481,6 +561,55 @@ class EvaluatorTests(unittest.TestCase):
         self.assertEqual(same["verdict"], Verdict.INCONCLUSIVE)
         self.assertIs(same["evidence"]["subject_denial_same_as_anonymous"], True)
 
+    def test_an_accepted_credential_excuses_only_a_denial_that_is_not_401(self) -> None:
+        owner = self.result((200, PAYROLL))
+        role_policy = {"required_role": "administrator", "owner_role": "administrator", "visitor_role": "user"}
+        cases = {
+            "401": (UNAUTHORIZED, UNAUTHORIZED, Verdict.INCONCLUSIVE),
+            "401 with its own body": (TOKEN_EXPIRED, UNAUTHORIZED, Verdict.INCONCLUSIVE),
+            "401 to the cross-resource request only": (NOT_YOURS_401, FORBIDDEN, Verdict.INCONCLUSIVE),
+            "the same 403 as Anonymous": (FORBIDDEN, FORBIDDEN, Verdict.SECURE),
+        }
+        for label, (answer, anonymous_answer, expected) in cases.items():
+            with self.subTest(case=label):
+                anonymous = self.result(anonymous_answer)
+                decisions = [
+                    AuthorizationEvidence.evaluate_collection(owner, self.result(answer), anonymous,
+                                                              policy={"private_data_paths": ["ssn"]},
+                                                              credential_accepted=True),
+                    AuthorizationEvidence.evaluate_bfla(owner, self.result(answer), anonymous, role_policy=role_policy,
+                                                        private_data_paths=["ssn"], credential_accepted=True),
+                ]
+                for decision in decisions:
+                    self.assertEqual(decision["verdict"], expected, decision["reason"])
+                    if expected == Verdict.INCONCLUSIVE:
+                        self.assertIs(decision["evidence"]["subject_denied_with_401"], True)
+                        self.assertNotIn("subject_denial_same_as_anonymous", decision["evidence"])
+                self.assertEqual(
+                    AuthorizationEvidence.unaccepted_credential(self.result(answer), anonymous, credential_accepted=True)
+                    is None, expected == Verdict.SECURE)
+
+    def test_object_bola_with_a_valid_own_resource_baseline(self) -> None:
+        owner, own = (200, json.dumps(OWNER_DATA)), (200, json.dumps(VISITOR_DATA))
+        for label, answer, anonymous_answer, expected in (
+            ("401 to the cross-resource request", NOT_YOURS_401, UNAUTHORIZED, "INCONCLUSIVE"),
+            ("token expired for the cross-resource request", TOKEN_EXPIRED, UNAUTHORIZED, "INCONCLUSIVE"),
+            ("forbidden", FORBIDDEN, UNAUTHORIZED, "SECURE_ENFORCED"),
+            ("the same 403 as Anonymous", FORBIDDEN, FORBIDDEN, "SECURE_ENFORCED"),
+        ):
+            with self.subTest(case=label):
+                decision = ResponseDiffEngine.evaluate_bola(
+                    owner, (answer[0], json.dumps(answer[1])), (anonymous_answer[0], json.dumps(anonymous_answer[1])),
+                    visitor_self=own, requires_auth=True, resource_id_paths=["id"])
+                self.assertEqual(decision["verdict"], expected, decision["reason"])
+                evidence = decision["evidence"]
+                if expected == "INCONCLUSIVE":
+                    self.assertIs(evidence["subject_denied_with_401"], True)
+                    self.assertIn("accepted_credential_baseline", evidence["missing_evidence"])
+                    self.assertIn("401", decision["reason"])
+                else:
+                    self.assertNotIn("subject_denied_with_401", evidence)
+
     def test_exposure_is_still_confirmed(self) -> None:
         owner, anonymous = self.result((200, PAYROLL)), self.result(UNAUTHORIZED)
         decision = AuthorizationEvidence.evaluate_collection(owner, self.result((200, PAYROLL)), anonymous,
@@ -501,7 +630,16 @@ class EvaluatorTests(unittest.TestCase):
         self.assertEqual(evaluate(UNAUTHORIZED)["verdict"], Verdict.INCONCLUSIVE)
         self.assertEqual(evaluate(TOKEN_EXPIRED)["verdict"], Verdict.INCONCLUSIVE)
         own = self.result((200, {"id": "1002", "ssn": "ssn-visitor-payroll-1002"}))
-        self.assertEqual(evaluate(NOT_YOURS_401, visitor_self=own)["verdict"], Verdict.SECURE)
+        # A valid own-resource baseline does not excuse a 401 to the request for the Owner's field.
+        for answer in (NOT_YOURS_401, TOKEN_EXPIRED):
+            decision = evaluate(answer, visitor_self=own)
+            self.assertEqual(decision["verdict"], Verdict.INCONCLUSIVE, decision["reason"])
+            self.assertIs(decision["evidence"]["subject_denied_with_401"], True)
+        self.assertEqual(evaluate(FORBIDDEN, visitor_self=own)["verdict"], Verdict.SECURE)
+        # It does excuse the denial Anonymous received when that denial is not a 401.
+        same = BOPLAEvidence.evaluate(owner, self.result(FORBIDDEN), policy=policy, field=field, identity="visitor",
+                                      visitor_self=own, anonymous=self.result(FORBIDDEN))
+        self.assertEqual(same["verdict"], Verdict.SECURE, same["reason"])
 
 
 if __name__ == "__main__":

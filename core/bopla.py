@@ -225,9 +225,10 @@ class BOPLAEvidence:
         Anonymous does not send with the same value; an Anonymous denial can then be the gateway's
         and does not conclude SECURE (core.authorization.AuthorizationEvidence.evaluate_auth).
 
-        ``anonymous``: the Anonymous observation of the same batch. A Visitor denial without a valid
-        Visitor own-resource baseline concludes SECURE only when it shows that the Visitor's credential
-        was accepted (AuthorizationEvidence.unaccepted_credential).
+        ``anonymous``: the Anonymous observation of the same batch. A Visitor denial concludes SECURE
+        only when it shows that the Visitor's credential was accepted: never when it is a 401, and,
+        without a valid Visitor own-resource baseline, not when it is the denial Anonymous received
+        (AuthorizationEvidence.unaccepted_credential).
         """
         def assess(result: HTTPResult) -> Dict[str, Any]:
             if assessments is None:
@@ -295,9 +296,11 @@ class BOPLAEvidence:
                 if identity == "anonymous" and anonymous_without_shared_gateway_header:
                     evidence["anonymous_without_shared_gateway_header"] = True
                     return result(Verdict.INCONCLUSIVE, GATEWAY_ANONYMOUS_DENIAL_REASON, "application_anonymous_denial")
-                if identity == "visitor" and visitor_self is None:
-                    # A valid own-resource baseline (checked above when present) shows the credential was accepted.
-                    unaccepted = AuthorizationEvidence.unaccepted_credential(other, anonymous)
+                if identity == "visitor":
+                    # A valid own-resource baseline (checked above when present) shows the credential was accepted,
+                    # but not for a request the server answered with 401.
+                    unaccepted = AuthorizationEvidence.unaccepted_credential(
+                        other, anonymous, credential_accepted=visitor_self is not None)
                     if unaccepted is not None:
                         evidence[unaccepted[0]] = True
                         return result(Verdict.INCONCLUSIVE, unaccepted[1], "accepted_credential_baseline")

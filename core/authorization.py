@@ -82,26 +82,33 @@ class AuthorizationEvidence:
         return json_values_equal(stripped[0], stripped[1])
 
     @classmethod
-    def unaccepted_credential(cls, subject: HTTPResult, anonymous: Optional[HTTPResult]) -> Optional[Tuple[str, str]]:
+    def unaccepted_credential(
+        cls, subject: HTTPResult, anonymous: Optional[HTTPResult], *, credential_accepted: bool = False,
+    ) -> Optional[Tuple[str, str]]:
         """Why a denial of an authenticated identity's request is no authorization evidence, or None.
 
         Returns the decision-evidence flag and the reason. 401 Unauthorized says the server did not
-        accept the credential; the denial Anonymous received (same_denial: the same status and body,
-        apart from per-request tracing members) does not show that it was accepted. A caller that has
-        other proof in the same batch (a valid own-resource baseline of that identity) does not ask.
+        accept the credential for this request, whatever else the batch shows. The denial Anonymous
+        received (same_denial: the same status and body, apart from per-request tracing members) does
+        not show that it was accepted either, unless ``credential_accepted``: a valid own-resource
+        baseline of that identity in the same batch shows it was. That baseline excuses only such a
+        non-401 denial: the auditor sends the cross-resource request before it, and an own-resource
+        endpoint that checks no credential, or a token not yet valid for the earlier request, can serve
+        the baseline although the server rejected the credential for the request under test.
         """
         if subject.status == 401:
             return "subject_denied_with_401", CREDENTIAL_NOT_ACCEPTED_REASON
-        if anonymous is not None and cls.same_denial(subject, anonymous):
+        if not credential_accepted and anonymous is not None and cls.same_denial(subject, anonymous):
             return "subject_denial_same_as_anonymous", CREDENTIAL_NOT_SHOWN_REASON
         return None
 
     @classmethod
     def _unaccepted_result(
-        cls, subject: HTTPResult, anonymous: Optional[HTTPResult], evidence: Dict[str, Any],
+        cls, subject: HTTPResult, anonymous: Optional[HTTPResult], evidence: Dict[str, Any], *,
+        credential_accepted: bool = False,
     ) -> Optional[Dict[str, Any]]:
         """The INCONCLUSIVE result replacing a SECURE that rests on an unaccepted credential, or None."""
-        unaccepted = cls.unaccepted_credential(subject, anonymous)
+        unaccepted = cls.unaccepted_credential(subject, anonymous, credential_accepted=credential_accepted)
         if unaccepted is None:
             return None
         flag, reason = unaccepted
@@ -232,8 +239,9 @@ class AuthorizationEvidence:
         """Decide BFLA (and an RBAC role probe, passed as ``visitor``) on one batch of observations.
 
         ``credential_accepted``: the same batch shows that the server accepted the tested identity's
-        credential (a valid own-resource baseline). Without it, a denial with 401 or one identical to
-        Anonymous's is not an authorization decision and does not conclude SECURE.
+        credential (a valid own-resource baseline). Without it, a denial with 401 or the denial Anonymous
+        received is not an authorization decision and does not conclude SECURE; with it, a 401 still is not
+        (unaccepted_credential).
         """
         own, vis, anon, evidence = cls._evidence(
             owner, visitor, anonymous, private_data_paths, "visitor", role_policy.get("not_found_is_denial") is True)
@@ -257,7 +265,7 @@ class AuthorizationEvidence:
                 return cls._result(Verdict.AUTHORIZED, "Configured Visitor has the required role and accesses matching protected baseline data", evidence)
             return cls._result(Verdict.INCONCLUSIVE, "Visitor is configured with the required role, but authorized access lacks positive data evidence", evidence)
         if cls.clean_denial(vis, visitor):
-            unproven = None if credential_accepted else cls._unaccepted_result(visitor, anonymous, evidence)
+            unproven = cls._unaccepted_result(visitor, anonymous, evidence, credential_accepted=credential_accepted)
             if unproven is not None:
                 return unproven
             return cls._result(Verdict.SECURE, "Visitor lacks the required role and received a clean denial with a valid privileged baseline", evidence)
@@ -299,7 +307,7 @@ class AuthorizationEvidence:
         if cls.clean_denial(vis, visitor):
             if expected_access == "allow":
                 return cls._result(Verdict.INCONCLUSIVE, "Visitor was denied although the configured pair should have access", evidence)
-            unproven = None if credential_accepted else cls._unaccepted_result(visitor, anonymous, evidence)
+            unproven = cls._unaccepted_result(visitor, anonymous, evidence, credential_accepted=credential_accepted)
             if unproven is not None:
                 return unproven
             return cls._result(Verdict.SECURE, "Visitor collection access was cleanly denied with a valid Owner baseline", evidence)

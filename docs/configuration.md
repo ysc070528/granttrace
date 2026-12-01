@@ -73,7 +73,7 @@ OpenAPI 描述接口合同；validator 检查配置结构及支持的语义。�
 - 404 正文为空，或只是“未找到”类拒绝：`{"detail": "Not found."}`、`{"status": "fail", "message": "Book not found!"}`、`{"code": 404, "message": "Resource not found"}`、Problem Details（`title: "Not Found"`、`status: 404`）等，消息须完整匹配 “not found / does not exist / no such …” 等语法，最多含一个表示资源类型的单词；
 - 正文中没有任何 Owner 响应里的值（例如 `"alice not found"` 在 Owner 名为 alice 时不算）。
 
-不满足时 404 保持默认含义。满足时 BOLA 可得出 `SECURE`（置信度 0.95，低于明确的 401/403），匿名 404 也可作为 BOLA 确认和认证检查所需的干净拒绝基线；同一操作的 Broken Authentication、BFLA 和集合检查一并适用，BOPLA 字段规则不受影响。证据中记录 `not_found_is_denial: true`，被采纳的 404 显示为 `AUTH_DENIED`，理由写明该设置。
+不满足时 404 保持默认含义。满足时 BOLA 可得出 `SECURE`（置信度 0.95，低于明确的 403），匿名 404 也可作为 BOLA 确认和认证检查所需的干净拒绝基线；同一操作的 Broken Authentication、BFLA 和集合检查一并适用，BOPLA 字段规则不受影响。证据中记录 `not_found_is_denial: true`，被采纳的 404 显示为 `AUTH_DENIED`，理由写明该设置。
 
 ## 新增只读检测的证据策略
 
@@ -316,8 +316,9 @@ PUT 的配置能解析不表示可执行。普通外部 PUT 始终受权威状�
 - 名称不像凭据、但后端用来识别调用者的请求头（例如自定义的 `X-Account`）不在默认拒绝范围内；如有此类请求头，请为每个身份配置不同的值，或把它列入 `auth_header_names`。
 - 两份不同的凭据可能属于同一账户。对已正确授权的 API，Visitor 自有资源基线会失败，BOLA 记为 `INCONCLUSIVE`；角色探测没有这种基线，低权限角色若实际是特权账户，会被确认为 RBAC 违规。
 - 拒绝只有在服务端接受了该身份凭据时才是授权证据。集合 BOLA、BFLA、RBAC 角色探测和 Visitor 的 BOPLA 字段规则在同一批次中没有有效的 Visitor 自有资源基线；这时 Visitor 或角色的请求若得到 401（服务端未接受凭据：失效、被撤销或格式错误），或得到与 Anonymous 相同的拒绝（状态码相同，响应体除 `request_id`、`trace_id`、`timestamp` 等逐请求追踪字段外也相同；
-  这类字段只在干净的 JSON 拒绝体或 RFC 9457 问题详情中忽略），记为 `INCONCLUSIVE`（`reason_category: missing_baseline`，`decision_evidence.subject_denied_with_401` 或 `subject_denial_same_as_anonymous`），不记为 `SECURE`。对象级 BOLA 和带自有资源基线的字段规则由该基线证明凭据有效。
-- 仍然存在的限制：服务端对失效凭据的拒绝如果既不是 401、又与 Anonymous 收到的响应不同（例如 Anonymous 得到 401，失效凭据得到内容不同的 403），仍会被当作授权拒绝。凭据若在同一批次的自有资源基线之后才失效，同样如此。API 若对 Anonymous 和无权限的有效身份返回相同的拒绝，上述检查只能记为 `INCONCLUSIVE`。
+  这类字段只在干净的 JSON 拒绝体或 RFC 9457 问题详情中忽略），记为 `INCONCLUSIVE`（`reason_category: missing_baseline`，`decision_evidence.subject_denied_with_401` 或 `subject_denial_same_as_anonymous`），不记为 `SECURE`。对象级 BOLA、对象操作上的 BFLA 和带自有资源基线的字段规则由有效的自有资源基线证明凭据被接受，可豁免与 Anonymous 相同的非 401 拒绝；但跨资源请求得到 401 时，无论自有资源基线如何都记为 `INCONCLUSIVE`（`subject_denied_with_401`）。
+- 同一批次的请求按 Owner、Visitor 跨资源请求、Anonymous、Visitor 自有资源基线的顺序发送：凭据若在两次 Visitor 请求之间失效，自有资源基线随之失败，检查记为 `INCONCLUSIVE`。有效的自有资源基线只说明凭据在那次较晚的请求中被接受，不能说明跨资源请求时也被接受，例如自有资源端点本身不校验凭据（无需认证即可读取），或令牌在跨资源请求发送时尚未生效。
+- 仍然存在的限制：服务端对失效凭据的拒绝如果既不是 401、又与 Anonymous 收到的拒绝不同（例如 Anonymous 得到 401，失效凭据得到内容不同的 403），仍会被当作授权拒绝；同一批次有有效的自有资源基线时，任何非 401 的拒绝同样如此。API 若对 Anonymous 和无权限的有效身份返回相同的拒绝，没有自有资源基线的上述检查只能记为 `INCONCLUSIVE`。
 
 ## 配置语义校验与 IDE Schema 支持
 
