@@ -262,6 +262,26 @@ class BearerBoundBackendTests(LoopbackScan):
         self.assertEqual(verdicts[("BOPLA", "GET /users/{id}", "visitor")], "SECURE")
 
 
+class PrivacyBoundaryTests(LoopbackScan):
+    """The property privacy boundary omits reasons and responses, never the decision's boolean flags."""
+
+    def test_sanitized_records_keep_the_gateway_flag(self) -> None:
+        self.mode = "bearer"
+        config = {"identities": identities(), "identity_isolation": OPT_IN, **POLICY}
+        code, output, report = self.scan(config, make_spec())
+        self.assertEqual(code, 0, output)
+        sanitized = [r for r in self.anonymous_records(report) if r["endpoint"] == "GET /users/{id}"]
+        self.assertEqual({r["check"] for r in sanitized}, set(ANONYMOUS_DEPENDENT))
+        for record in sanitized:
+            with self.subTest(check=record["check"]):
+                # GET /users/{id} has a property policy: its records cross the privacy boundary.
+                self.assertEqual(record["reason"], "Property privacy boundary: response details omitted")
+                self.assertEqual(record["verdict"], "INCONCLUSIVE")
+                decision = record["evidence"]["decision_evidence"]
+                self.assertIs(decision["anonymous_without_shared_gateway_header"], True)
+                self.assertIn("application_anonymous_denial", decision["missing_evidence"])
+
+
 class NoSharedHeaderTests(LoopbackScan):
     """Without a shared header, a clean Anonymous denial still concludes SECURE (no change)."""
 
@@ -297,12 +317,19 @@ class HeaderComparisonTests(unittest.TestCase):
         cases = {
             "anonymous without the header": ({}, True),
             "anonymous with the same value": ({"x-api-key": GATEWAY_KEY}, False),
+            # Header names are case-insensitive: the same value under another spelling is the same header.
+            "anonymous with the same value, upper case name": ({"X-API-KEY": GATEWAY_KEY}, False),
+            "anonymous with the same value, mixed case name": ({"x-ApI-kEy": GATEWAY_KEY}, False),
             "anonymous with another value": ({"X-API-Key": GATEWAY_KEY + "-other"}, True),
+            "anonymous with another value, upper case name": ({"X-API-KEY": GATEWAY_KEY + "-other"}, True),
             "anonymous with an empty value": ({"X-API-Key": ""}, True),
         }
         for label, (anonymous, expected) in cases.items():
             with self.subTest(case=label):
                 self.assertIs(auditor._anonymous_lacks_shared_gateway_header(owner, anonymous), expected)
+        lower_owner = {"authorization": TOKENS["owner"], "x-api-key": GATEWAY_KEY}
+        self.assertIs(auditor._anonymous_lacks_shared_gateway_header(lower_owner, {"X-Api-Key": GATEWAY_KEY}), False)
+        self.assertIs(auditor._anonymous_lacks_shared_gateway_header(lower_owner, {}), True)
         # An operation whose Owner request does not send the header has nothing for the gateway to miss.
         self.assertIs(auditor._anonymous_lacks_shared_gateway_header({"Authorization": TOKENS["owner"]}, {}), False)
 

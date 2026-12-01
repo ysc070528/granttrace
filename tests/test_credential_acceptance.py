@@ -407,6 +407,44 @@ class RequestOrderDocumentationTests(unittest.TestCase):
         self.assertIn("answered with 401 is INCONCLUSIVE whatever its own-resource baseline shows", changelog)
 
 
+class PrivacyBoundaryTests(CredentialScan):
+    """The property privacy boundary omits reasons and responses, never the credential flags."""
+
+    def sanitized_payroll_records(self, report: Dict[str, Any]) -> List[Dict[str, Any]]:
+        # GET /team/payroll has a property policy and no Visitor own-resource baseline.
+        records = [r for r in report["results"] if r["endpoint"] == "GET /team/payroll"
+                   and (r["check"] == "BOLA" or ((r["evidence"].get("decision_evidence") or {})
+                                                 .get("subject_identity") == "visitor"))]
+        self.assertEqual({r["check"] for r in records}, {"BOLA", "BOPLA"})
+        for record in records:
+            self.assertEqual(record["reason"], "Property privacy boundary: response details omitted")
+            self.assertEqual(record["verdict"], "INCONCLUSIVE")
+        return records
+
+    def test_sanitized_records_keep_the_401_flag(self) -> None:
+        self.rejected = {"visitor": TOKEN_EXPIRED, "viewer": TOKEN_EXPIRED}
+        code, output, report = self.scan(bopla=True)
+        self.assertIn(code, (0, 1), output)
+        for record in self.sanitized_payroll_records(report):
+            with self.subTest(check=record["check"]):
+                decision = record["evidence"]["decision_evidence"]
+                self.assertIs(decision["subject_denied_with_401"], True)
+                self.assertNotIn("subject_denial_same_as_anonymous", decision)
+                self.assertIn("accepted_credential_baseline", decision["missing_evidence"])
+
+    def test_sanitized_records_keep_the_same_denial_flag(self) -> None:
+        self.anonymous_answer = DRF_NOT_AUTHENTICATED
+        self.rejected = {"visitor": DRF_NOT_AUTHENTICATED, "viewer": DRF_NOT_AUTHENTICATED}
+        code, output, report = self.scan(bopla=True)
+        self.assertIn(code, (0, 1), output)
+        for record in self.sanitized_payroll_records(report):
+            with self.subTest(check=record["check"]):
+                decision = record["evidence"]["decision_evidence"]
+                self.assertIs(decision["subject_denial_same_as_anonymous"], True)
+                self.assertNotIn("subject_denied_with_401", decision)
+                self.assertIn("accepted_credential_baseline", decision["missing_evidence"])
+
+
 class PerRequestTracingTests(CredentialScan):
     """F-02: a denial that differs from Anonymous's only in per-request tracing members is the same denial."""
 
