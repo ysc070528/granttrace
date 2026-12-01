@@ -158,8 +158,13 @@ class AuthorizationEvidenceTests(unittest.TestCase):
         self.assertEqual(Verdict.INCONCLUSIVE, self.bfla(private_data_paths=[])["verdict"])
 
     def test_bfla_clean_denial_requires_valid_privileged_and_anonymous_baselines(self):
-        self.assertEqual(Verdict.SECURE, self.bfla(self.denied)["verdict"])
-        self.assertEqual(Verdict.INCONCLUSIVE, self.bfla(self.denied, owner=response([]))["verdict"])
+        # A Visitor denial that differs from the Anonymous one shows an authorization decision.
+        unauthenticated = response({"error": "Unauthorized"}, 401)
+        self.assertEqual(Verdict.SECURE, self.bfla(self.denied, anonymous=unauthenticated)["verdict"])
+        # The same response for both does not show that the Visitor's credential was accepted (IND-05).
+        self.assertEqual(Verdict.INCONCLUSIVE, self.bfla(self.denied)["verdict"])
+        self.assertEqual(Verdict.INCONCLUSIVE,
+                         self.bfla(self.denied, owner=response([]), anonymous=unauthenticated)["verdict"])
         self.assertEqual(Verdict.INCONCLUSIVE, self.bfla(self.denied, anonymous=self.owner)["verdict"])
 
     def test_bfla_dirty_denial_cannot_prove_role_enforcement(self):
@@ -191,9 +196,14 @@ class AuthorizationEvidenceTests(unittest.TestCase):
         self.assertEqual(Verdict.INCONCLUSIVE, self.collection(policy={})["verdict"])
 
     def test_collection_clean_denial_is_secure_only_for_denied_policy(self):
-        self.assertEqual(Verdict.SECURE, self.collection(self.denied)["verdict"])
+        # A Visitor denial that differs from the Anonymous one shows an authorization decision.
+        unauthenticated = response({"error": "Unauthorized"}, 401)
+        self.assertEqual(Verdict.SECURE, self.collection(self.denied, anonymous=unauthenticated)["verdict"])
+        # The same response for both does not show that the Visitor's credential was accepted (IND-05).
+        self.assertEqual(Verdict.INCONCLUSIVE, self.collection(self.denied)["verdict"])
         self.assertEqual(Verdict.INCONCLUSIVE,
-                         self.collection(self.denied, policy={"expected_visitor_access": "allow"})["verdict"])
+                         self.collection(self.denied, anonymous=unauthenticated,
+                                         policy={"expected_visitor_access": "allow"})["verdict"])
 
     def test_collection_explicit_sharing_needs_private_data_and_clean_anonymous_denial(self):
         policy = {"private_data_paths": self.paths, "expected_visitor_access": "allow"}

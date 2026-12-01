@@ -61,7 +61,8 @@ class LocalReadServer:
                 if identity == "owner":
                     status, data = 200, {"id": "resource-x", "confidential": secret}
                 elif state.mode == "deny":
-                    status, data = 403, {"error": "Forbidden"}
+                    # Anonymous is unauthenticated (401); the Visitor is authenticated and forbidden (403).
+                    status, data = (401, {"error": "Unauthorized"}) if identity == "anonymous" else (403, {"error": "Forbidden"})
                 elif state.mode == "error-data":
                     status, data = 500, {"id": "resource-x", "confidential": OWNER_SECRET}
                 else:

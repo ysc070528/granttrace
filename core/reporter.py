@@ -159,6 +159,8 @@ class SecurityReportGenerator:
                 "configured_owner_private_data": "操作员明确指定且实际存在的 Owner 私有数据",
                 "owner_private_data_match": "响应中的 Owner 私有值匹配",
                 "explicit_privilege_boundary": "明确的操作所需角色与两个身份角色",
+                "accepted_credential_baseline": "本批次中服务端已接受被测身份凭据的证据（如有效的自有资源基线）",
+                "application_anonymous_denial": "可归因于应用而非网关的匿名拒绝",
             }
             missing = decision.get("missing_evidence")
             if verdict in {"SUSPICIOUS", "INCONCLUSIVE"} and isinstance(missing, list):
@@ -460,8 +462,8 @@ class SecurityReportGenerator:
             "CONFIRMED 或 SUSPICIOUS 结论可能来自服务端把多个身份当成同一调用者，需人工确认。"
             "Owner 发送这些请求头而 Anonymous 未以相同值发送时，网关可能因缺少请求头拒绝 Anonymous，"
             "因此这些操作上的 BROKEN_AUTH 和 Anonymous 的 BOPLA 字段规则记为 INCONCLUSIVE，不记为 SECURE。"
-            "其他 SECURE 结论要求发送相同共享请求头的身份得到不同的授权结果；"
-            "Visitor 或角色凭据失效、被拒绝时仍可能产生这类结论（见已知限制）。</li>"
+            "其他 SECURE 结论要求发送相同共享请求头的身份得到不同的授权结果，"
+            "仅按共享请求头识别调用者的服务端不会产生这种结果。</li>"
             "</ul></div>"
         )
 

@@ -41,7 +41,9 @@ read the upgrade and compatibility notes before upgrading from 2.7.1.
   each plan operation's `risk_class` and, when allowed, `authorization_source`.
   A BROKEN_AUTH or BOPLA record whose Anonymous request lacked an authorized
   shared gateway header carries
-  `decision_evidence.anonymous_without_shared_gateway_header: true`.
+  `decision_evidence.anonymous_without_shared_gateway_header: true`, and a
+  record whose Visitor or role credential was not shown accepted carries
+  `subject_denied_with_401` or `subject_denial_same_as_anonymous`.
   The `granttrace demo` report is unchanged. `report_schema_version` is
   unchanged; consumers that ignore unknown keys need no change.
 - Without `GRANTTRACE_COMPARISON_KEY`, the demo produces the same console,
@@ -248,8 +250,8 @@ read the upgrade and compatibility notes before upgrading from 2.7.1.
   BROKEN_AUTH, BFLA, BOPLA, BOPLA_EXPOSURE and the RBAC records), not only the
   first; a record of that batch whose decision does not use the refused
   observation keeps its verdict and is marked `shared_observation_refused`.
-  A 401 for an expired or rejected credential is a response, not a refusal,
-  and is not covered (see `docs/read-only-request-policy.md`, Known limits).
+  A 401 for an expired or rejected credential is a response, not a refusal;
+  the entry on rejected credentials below describes how it is decided.
 - GET and HEAD read the base form of every word of the declared read-only
   POST vocabulary as an action, so the two methods share one vocabulary and
   differ only where POST is stricter (it also refuses the plural, third-person
@@ -524,6 +526,18 @@ read the upgrade and compatibility notes before upgrading from 2.7.1.
   identifies every holder of the key as the Owner was reported with SECURE
   authentication; 2.7.1, which accepted such a shared key without any opt-in,
   reports it the same way.
+- A denial of the Visitor's or a role's request concludes SECURE only when it
+  shows an authorization decision. Without a valid Visitor own-resource
+  baseline in the same batch (collection BOLA, BFLA, the RBAC role probes and
+  the Visitor's BOPLA field rules), a request answered with 401 Unauthorized,
+  whose credential the server did not accept, or with exactly the response
+  Anonymous received, is INCONCLUSIVE (`reason_category: missing_baseline`;
+  `decision_evidence.subject_denied_with_401` or
+  `subject_denial_same_as_anonymous`). Previously, and in 2.7.1, an expired,
+  revoked or ignored Visitor or role credential made these checks SECURE. An
+  API that gives Anonymous and a forbidden identity the same denial now gets
+  INCONCLUSIVE there; object BOLA and field rules with a Visitor own-resource
+  baseline are unchanged.
 - Terminal output of `granttrace diff` escapes the markers a CI runner reads
   as workflow commands in every mode: the bracket of `##[` is printed as
   `\u005b` and the first colon of a leading `::` as `\u003a`. A role or

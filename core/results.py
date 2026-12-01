@@ -189,7 +189,8 @@ class ResultRecorderMixin:
             else:
                 missing = evidence.get("decision_evidence", {}).get("missing_evidence", [])
                 category = "missing_baseline" if not attempted or any(
-                    item in missing for item in ("owner_baseline", "visitor_self_baseline", "distinct_visitor_self_resource")
+                    item in missing for item in ("owner_baseline", "visitor_self_baseline", "distinct_visitor_self_resource",
+                                                 "accepted_credential_baseline")
                 ) else "insufficient_evidence"
             evidence["reason_category"] = category
         if primary:

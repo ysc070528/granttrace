@@ -212,7 +212,7 @@ class BOPLAEvidence:
         cls, owner: HTTPResult, other: HTTPResult, *, policy: Mapping[str, Any],
         field: Mapping[str, Any], identity: str, visitor_self: Optional[HTTPResult] = None,
         assessments: Optional[Dict[int, Tuple[HTTPResult, Dict[str, Any]]]] = None,
-        anonymous_without_shared_gateway_header: bool = False,
+        anonymous_without_shared_gateway_header: bool = False, anonymous: Optional[HTTPResult] = None,
     ) -> Dict[str, Any]:
         """Compare one explicitly selected field and identity, with no inference.
 
@@ -224,6 +224,10 @@ class BOPLAEvidence:
         ``anonymous_without_shared_gateway_header``: the Owner sends a shared gateway header that
         Anonymous does not send with the same value; an Anonymous denial can then be the gateway's
         and does not conclude SECURE (core.authorization.AuthorizationEvidence.evaluate_auth).
+
+        ``anonymous``: the Anonymous observation of the same batch. A Visitor denial without a valid
+        Visitor own-resource baseline concludes SECURE only when it shows that the Visitor's credential
+        was accepted (AuthorizationEvidence.unaccepted_credential).
         """
         def assess(result: HTTPResult) -> Dict[str, Any]:
             if assessments is None:
@@ -291,6 +295,12 @@ class BOPLAEvidence:
                 if identity == "anonymous" and anonymous_without_shared_gateway_header:
                     evidence["anonymous_without_shared_gateway_header"] = True
                     return result(Verdict.INCONCLUSIVE, GATEWAY_ANONYMOUS_DENIAL_REASON, "application_anonymous_denial")
+                if identity == "visitor" and visitor_self is None:
+                    # A valid own-resource baseline (checked above when present) shows the credential was accepted.
+                    unaccepted = AuthorizationEvidence.unaccepted_credential(other, anonymous)
+                    if unaccepted is not None:
+                        evidence[unaccepted[0]] = True
+                        return result(Verdict.INCONCLUSIVE, unaccepted[1], "accepted_credential_baseline")
                 return result(Verdict.SECURE, "This exact field rule, identity and selected resource received a clean denial")
             return result(Verdict.INCONCLUSIVE, "Field access was denied despite an explicit allow rule", "positive_allowed_field_access")
         other_values = AuthorizationEvidence.private_values(low["data"], (path,))

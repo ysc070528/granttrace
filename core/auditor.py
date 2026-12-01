@@ -1158,6 +1158,7 @@ class APISentinelAuditor(RequestBuilderMixin, ResultRecorderMixin):
                         visitor_self=visitor_self,
                         assessments=assessments,
                         anonymous_without_shared_gateway_header=anonymous_gateway,
+                        anonymous=observations[(url, "anonymous")],
                     )
                     evidence = {"observation_group": key + ":read", "shared_observations": True,
                                 "target_url": url, "requests_attempted": len(observations),
@@ -1755,6 +1756,9 @@ class APISentinelAuditor(RequestBuilderMixin, ResultRecorderMixin):
         batch: Dict[str, Optional[HTTPResult]] = {"owner": owner, "visitor_cross": visitor, "anonymous": anonymous}
         if visitor_self is not None:
             batch["visitor_self"] = visitor_self
+        # A valid Visitor own-resource baseline in this batch shows the server accepted the Visitor's credential;
+        # without it a Visitor denial with 401, or one identical to Anonymous's, concludes nothing.
+        visitor_accepted = visitor_self is not None and AuthorizationEvidence.valid(AuthorizationEvidence.assess(visitor_self))
         uses = {"BOLA": ("owner", "visitor_cross", "anonymous"), "BROKEN_AUTH": ("owner", "anonymous"),
                 "BFLA": ("owner", "visitor_cross", "anonymous")}
         security = ep.get("security", [])
@@ -1766,7 +1770,8 @@ class APISentinelAuditor(RequestBuilderMixin, ResultRecorderMixin):
         if collection:
             collection_policy = dict(policy, expected_public=expected_public)
             decisions.append(("BOLA", "CWE-639", AuthorizationEvidence.evaluate_collection(
-                owner, visitor, anonymous, policy=collection_policy, requires_auth=requires_auth)))
+                owner, visitor, anonymous, policy=collection_policy, requires_auth=requires_auth,
+                credential_accepted=visitor_accepted)))
         if requires_auth or private_paths:
             decisions.append(("BROKEN_AUTH", "CWE-306", AuthorizationEvidence.evaluate_auth(
                 owner, anonymous, requires_auth=requires_auth, expected_public=expected_public,
@@ -1776,7 +1781,7 @@ class APISentinelAuditor(RequestBuilderMixin, ResultRecorderMixin):
         if candidate or policy.get("required_role"):
             decisions.append(("BFLA", "CWE-285", AuthorizationEvidence.evaluate_bfla(
                 owner, visitor, anonymous, role_policy=dict(policy, expected_public=expected_public), private_data_paths=private_paths,
-                candidate=candidate)))
+                candidate=candidate, credential_accepted=visitor_accepted)))
         # All results describe the same observations, not additional HTTP traffic.
         group_id = self._operation_key(ep) + ":read"
         for check, cwe, decision in decisions:

@@ -70,8 +70,8 @@ UNVERIFIED_BINDING_NOTICE = (
     "identities as one caller. Where the Owner sends one of these headers and Anonymous does not send the same "
     "value, the gateway can reject Anonymous for the missing header, so BROKEN_AUTH and the Anonymous BOPLA "
     "field rules are INCONCLUSIVE there instead of SECURE. The other SECURE results need different authorization "
-    "outcomes for identities that send the same shared header; an expired or rejected Visitor or role "
-    "credential can still produce them (see the known limits)."
+    "outcomes for identities that send the same shared header, which a server that identifies callers by that "
+    "header alone does not produce."
 )
 
 

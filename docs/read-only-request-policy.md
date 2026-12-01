@@ -570,11 +570,18 @@ A refusal is reported, never sent:
   no READ/UNKNOWN decision unless a `read_guard` is supplied, and a path
   homograph is refused unless `read_clearances` name it. The read-only
   guarantees above are those of the CLI and of `APISentinelAuditor`.
-* Authentication failures are not policy refusals. When the Visitor's or a
-  role's credential has expired or is rejected (401), collection BOLA and the
-  RBAC role checks can still conclude SECURE, because they have no proof that
-  the credential was accepted; object BOLA with a Visitor own-resource
-  baseline is INCONCLUSIVE.
+* Authentication failures are not policy refusals, and a denial is evidence of
+  authorization only when the server accepted the credential. Without a valid
+  Visitor own-resource baseline in the same batch (collection BOLA, BFLA, the
+  RBAC role probes and the Visitor's BOPLA field rules), a Visitor or role
+  request answered with 401, or with exactly the response Anonymous received,
+  is INCONCLUSIVE (`subject_denied_with_401`,
+  `subject_denial_same_as_anonymous`). A rejected credential answered with any
+  other denial (for example a 403 whose body differs from the 401 Anonymous
+  receives), or one that expires after its own-resource baseline, can still
+  read as an authorization decision. An API that gives Anonymous and a
+  forbidden, authenticated identity the same denial leaves those checks
+  INCONCLUSIVE.
 * Owner, Visitor and roles may share a gateway key that Anonymous does not
   carry only when `identity_isolation.shared_gateway_headers` authorizes it;
   otherwise the configuration is refused. The gateway can reject Anonymous for

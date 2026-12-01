@@ -1,0 +1,339 @@
+"""A denial of the Visitor's or a role's request is authorization evidence only when its credential was accepted.
+
+401 Unauthorized says the server did not accept the request's credential (expired, revoked or
+malformed), and a response identical to the one Anonymous receives does not show that the credential
+was accepted either (for example a session that expired behind an API that answers unauthenticated
+requests with 403). Collection BOLA, BFLA, RBAC and the Visitor's BOPLA field rules have no Visitor
+own-resource baseline in the same batch, so such a denial is INCONCLUSIVE there instead of SECURE.
+Object BOLA and BOPLA rules that do have a valid Visitor own-resource baseline keep their verdicts:
+that baseline shows the credential was accepted. A forbidden Visitor whose denial differs from the
+Anonymous one still concludes SECURE.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import io
+import json
+import tempfile
+import threading
+import unittest
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Tuple
+
+import api_sentinel
+from core.authorization import AuthorizationEvidence
+from core.bopla import BOPLAEvidence
+from core.models import HTTPResult, Verdict
+
+TOKENS = {
+    "owner": "Bearer ownerJwt-cred-1111aaaa",
+    "visitor": "Bearer visitorJwt-cred-2222bbbb",
+    "admin": "Bearer adminJwt-cred-3333cccc",
+    "viewer": "Bearer viewerJwt-cred-4444dddd",
+}
+SECRETS = tuple(token.split()[1] for token in TOKENS.values())
+UNAUTHORIZED = (401, {"error": "Unauthorized"})
+FORBIDDEN = (403, {"error": "Forbidden"})
+DRF_NOT_AUTHENTICATED = (403, {"detail": "Authentication credentials were not provided."})
+TOKEN_EXPIRED = (401, {"error": "Token expired"})
+NOT_YOURS_401 = (401, {"error": "Forbidden"})  # an API that answers authorization denials with 401
+OWNER_DATA = {"id": "1001", "email": "owner-cred@example.test", "ssn": "ssn-owner-1001"}
+VISITOR_DATA = {"id": "1002", "email": "visitor-cred@example.test", "ssn": "ssn-visitor-1002"}
+PAYROLL = {"id": "1001", "ssn": "ssn-owner-payroll-1001"}
+SETTINGS = {"signing_key": "admin-only-signing-key-77"}
+
+SPEC = {
+    "openapi": "3.0.3",
+    "info": {"title": "Credential acceptance", "version": "1.0"},
+    "components": {"securitySchemes": {"BearerAuth": {"type": "http", "scheme": "bearer"}}},
+    "security": [{"BearerAuth": []}],
+    "paths": {
+        "/users/{id}": {"get": {"operationId": "getUser", "responses": {"200": {"description": "OK"}},
+                                "parameters": [{"name": "id", "in": "path", "required": True,
+                                                "schema": {"type": "string"}}]}},
+        "/team/payroll": {"get": {"operationId": "getTeamPayroll", "responses": {"200": {"description": "OK"}}}},
+        "/admin/settings": {"get": {"operationId": "getAdminSettings", "responses": {"200": {"description": "OK"}}}},
+        "/accounts/{id}/audit": {"get": {"operationId": "getAccountAudit", "responses": {"200": {"description": "OK"}},
+                                         "parameters": [{"name": "id", "in": "path", "required": True,
+                                                         "schema": {"type": "string"}}]}},
+    },
+}
+IDENTITIES = {
+    "owner": {"id": "1001", "token": TOKENS["owner"], "parameters": {"id": "1001"}},
+    "visitor": {"id": "1002", "token": TOKENS["visitor"], "parameters": {"id": "1002"}},
+    "anonymous": {},
+    "roles": {"admin": {"role": "administrator", "token": TOKENS["admin"]},
+              "viewer": {"role": "viewer", "token": TOKENS["viewer"]}},
+}
+BOLA = {
+    "GET /users/{id}": {"resource_id_paths": ["id"], "private_data_paths": ["ssn"]},
+    "GET /team/payroll": {"private_data_paths": ["ssn"]},
+    "GET /admin/settings": {"required_role": "administrator", "owner_role": "administrator",
+                            "visitor_role": "user", "private_data_paths": ["signing_key"]},
+    # BFLA on an object operation: the Visitor's own audit log is the own-resource baseline.
+    "GET /accounts/{id}/audit": {"resource_id_paths": ["id"], "required_role": "administrator",
+                                 "owner_role": "administrator", "visitor_role": "user",
+                                 "private_data_paths": ["audit"]},
+}
+BOPLA = {
+    "GET /users/{id}": {
+        "policy_id": "user_email", "context_id": "user_detail", "resource_binding": {"id": "1001"},
+        "fields": [{"rule_id": "email_rule", "path": "email", "baseline_representation": "full_private_value",
+                    "value_is_resource_specific": True,
+                    "access": {"owner": "allow", "visitor": "deny", "anonymous": "deny"}}],
+    },
+    "GET /team/payroll": {
+        "policy_id": "payroll_ssn", "context_id": "team_payroll", "resource_binding": {"id": "1001"},
+        "fields": [{"rule_id": "ssn_rule", "path": "ssn", "baseline_representation": "full_private_value",
+                    "value_is_resource_specific": True,
+                    "access": {"owner": "allow", "visitor": "deny", "anonymous": "deny"}}],
+    },
+}
+# Records decided on a denial of the Visitor's or a role's request (no own-resource baseline in the batch).
+CREDENTIAL_DEPENDENT = {("BOLA", "GET /team/payroll"), ("BOLA", "GET /admin/settings"),
+                        ("BFLA", "GET /admin/settings"), ("RBAC", "GET /admin/settings")}
+
+
+class CredentialScan(unittest.TestCase):
+    """A loopback Bearer API whose answers to the Visitor and the viewer role are configurable."""
+
+    def setUp(self) -> None:
+        self.folder = Path(tempfile.mkdtemp(prefix="gt-credential-"))
+        self.anonymous_answer: Tuple[int, Dict[str, Any]] = UNAUTHORIZED
+        self.forbidden_answer: Tuple[int, Dict[str, Any]] = FORBIDDEN
+        # Identities whose credential the server no longer accepts, and its answer to them.
+        self.rejected: Dict[str, Tuple[int, Dict[str, Any]]] = {}
+        self.seen: List[Dict[str, Any]] = []
+        outer = self
+
+        class Api(BaseHTTPRequestHandler):
+            def do_GET(self) -> None:
+                auth = self.headers.get("Authorization")
+                outer.seen.append({"path": self.path, "auth": auth})
+                status, body = outer.answer(self.path.split("?")[0], auth)
+                raw = json.dumps(body).encode("utf-8")
+                self.send_response(status)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(raw)))
+                self.end_headers()
+                self.wfile.write(raw)
+
+            def log_message(self, *args: Any) -> None:
+                return
+
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Api)
+        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self.thread.start()
+        self.target = f"http://127.0.0.1:{self.server.server_port}"
+
+    def tearDown(self) -> None:
+        self.server.shutdown()
+        self.server.server_close()
+        self.thread.join(timeout=2)
+
+    def answer(self, path: str, auth: Optional[str]) -> Tuple[int, Dict[str, Any]]:
+        if not auth:
+            return self.anonymous_answer
+        caller = next((name for name, token in TOKENS.items() if token == auth), None)
+        if caller is None:
+            return UNAUTHORIZED
+        if caller in self.rejected:
+            return self.rejected[caller]
+        allowed = {"/users/1001": ("owner", "admin"), "/users/1002": ("visitor", "admin"),
+                   "/team/payroll": ("owner", "admin"), "/admin/settings": ("owner", "admin"),
+                   "/accounts/1001/audit": ("owner", "admin"), "/accounts/1002/audit": ("visitor", "admin")}
+        bodies = {"/users/1001": OWNER_DATA, "/users/1002": VISITOR_DATA, "/team/payroll": PAYROLL,
+                  "/admin/settings": SETTINGS, "/accounts/1001/audit": {"id": "1001", "audit": "owner-audit-trail-1001"},
+                  "/accounts/1002/audit": {"id": "1002", "audit": "visitor-audit-trail-1002"}}
+        if path not in allowed:
+            return 404, {"error": "Not found"}
+        if caller in allowed[path]:
+            return 200, bodies[path]
+        return self.forbidden_answer
+
+    def scan(self, *, bopla: bool = False) -> Tuple[int, str, Dict[str, Any]]:
+        config: Dict[str, Any] = {"identities": IDENTITIES, "bola": BOLA}
+        if bopla:
+            config["bopla"] = BOPLA
+        spec_path, config_path = self.folder / "spec.json", self.folder / "config.json"
+        spec_path.write_text(json.dumps(SPEC), encoding="utf-8")
+        config_path.write_text(json.dumps(config), encoding="utf-8")
+        report = self.folder / "report.json"
+        args = ["--spec", str(spec_path), "--config", str(config_path), "--target", self.target, "--delay", "0",
+                "--export-json", str(report), "--output", str(self.folder / "report.html")]
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = api_sentinel.main(args)
+        output = out.getvalue() + err.getvalue()
+        payload = json.loads(report.read_text(encoding="utf-8"))
+        for secret in SECRETS:
+            self.assertNotIn(secret, output)
+            self.assertNotIn(secret, json.dumps(payload))
+        return code, output, payload
+
+    @staticmethod
+    def verdicts(report: Dict[str, Any]) -> Dict[Tuple[str, str, Optional[str]], str]:
+        return {(r["check"], r["endpoint"],
+                 ((r.get("evidence") or {}).get("decision_evidence") or {}).get("subject_identity")): r["verdict"]
+                for r in report["results"]}
+
+    def assert_no_credential_dependent_secure(self, report: Dict[str, Any]) -> None:
+        for record in report["results"]:
+            key = (record["check"], record["endpoint"])
+            subject = ((record.get("evidence") or {}).get("decision_evidence") or {}).get("subject_identity")
+            # The Visitor's BOPLA rule on /users/{id} has a Visitor own-resource baseline; on /team/payroll it has none.
+            if key in CREDENTIAL_DEPENDENT or (key == ("BOPLA", "GET /team/payroll") and subject == "visitor"):
+                with self.subTest(record=key, subject=subject):
+                    self.assertNotIn(record["verdict"], ("SECURE", "PUBLIC", "AUTHORIZED"), record["reason"])
+
+
+class RejectedCredentialTests(CredentialScan):
+    """IND-05: expired, revoked or ignored Visitor and role credentials never yield SECURE."""
+
+    def test_rejected_credentials_never_conclude_secure(self) -> None:
+        cases = {
+            "401 like Anonymous": (UNAUTHORIZED, UNAUTHORIZED),
+            "401 with its own body": (UNAUTHORIZED, TOKEN_EXPIRED),
+            "403 like Anonymous (session not recognised)": (DRF_NOT_AUTHENTICATED, DRF_NOT_AUTHENTICATED),
+        }
+        for label, (anonymous, rejected) in cases.items():
+            for bopla in (False, True):
+                with self.subTest(case=label, bopla=bopla):
+                    self.anonymous_answer = anonymous
+                    self.rejected = {"visitor": rejected, "viewer": rejected}
+                    code, output, report = self.scan(bopla=bopla)
+                    self.assertIn(code, (0, 1), output)
+                    self.assert_no_credential_dependent_secure(report)
+                    verdicts = self.verdicts(report)
+                    # Nothing the credential cannot show is concluded; the Owner/Anonymous boundary still is.
+                    self.assertNotEqual(verdicts[("BOLA", "GET /users/{id}", None)], "SECURE")
+                    self.assertNotEqual(verdicts[("BFLA", "GET /accounts/{id}/audit", None)], "SECURE")
+                    self.assertEqual(verdicts[("BROKEN_AUTH", "GET /team/payroll", None)], "SECURE")
+
+    def test_records_say_the_credential_was_not_shown_accepted(self) -> None:
+        self.rejected = {"visitor": UNAUTHORIZED, "viewer": UNAUTHORIZED}
+        code, output, report = self.scan()
+        self.assertIn(code, (0, 1), output)
+        dependent = [r for r in report["results"] if (r["check"], r["endpoint"]) in CREDENTIAL_DEPENDENT]
+        self.assertEqual({(r["check"], r["endpoint"]) for r in dependent}, CREDENTIAL_DEPENDENT)
+        for record in dependent:
+            with self.subTest(record=(record["check"], record["endpoint"])):
+                self.assertEqual(record["verdict"], "INCONCLUSIVE")
+                self.assertEqual(record["evidence"]["reason_category"], "missing_baseline")
+                decision = record["evidence"]["decision_evidence"]
+                self.assertIs(decision["subject_denied_with_401"], True)
+                self.assertIn("accepted_credential_baseline", decision["missing_evidence"])
+                self.assertIn("401", record["reason"])
+
+
+class AcceptedCredentialTests(CredentialScan):
+    """No change where the denial shows an authorization decision."""
+
+    def test_forbidden_visitor_and_role_still_conclude_secure(self) -> None:
+        for bopla in (False, True):
+            with self.subTest(bopla=bopla):
+                code, output, report = self.scan(bopla=bopla)
+                self.assertEqual(code, 0, output)
+                verdicts = self.verdicts(report)
+                for check, endpoint in CREDENTIAL_DEPENDENT:
+                    self.assertEqual(verdicts[(check, endpoint, None)], "SECURE", (check, endpoint))
+                self.assertEqual(verdicts[("BOLA", "GET /users/{id}", None)], "SECURE")
+                if bopla:
+                    self.assertEqual(verdicts[("BOPLA", "GET /users/{id}", "visitor")], "SECURE")
+                    self.assertEqual(verdicts[("BOPLA", "GET /team/payroll", "visitor")], "SECURE")
+
+    def test_different_denials_with_the_same_status_still_conclude_secure(self) -> None:
+        # Both receive 403, but the forbidden Visitor's denial differs from Anonymous's "not authenticated".
+        self.anonymous_answer = DRF_NOT_AUTHENTICATED
+        self.forbidden_answer = FORBIDDEN
+        code, output, report = self.scan()
+        self.assertEqual(code, 0, output)
+        verdicts = self.verdicts(report)
+        for check, endpoint in CREDENTIAL_DEPENDENT:
+            self.assertEqual(verdicts[(check, endpoint, None)], "SECURE", (check, endpoint))
+
+    def test_own_resource_baseline_shows_the_credential_was_accepted(self) -> None:
+        # The API answers a request for another account's object with 401, but serves the Visitor's own.
+        self.forbidden_answer = NOT_YOURS_401
+        code, output, report = self.scan(bopla=True)
+        self.assertIn(code, (0, 1), output)
+        verdicts = self.verdicts(report)
+        self.assertEqual(verdicts[("BOLA", "GET /users/{id}", None)], "SECURE")
+        self.assertEqual(verdicts[("BOPLA", "GET /users/{id}", "visitor")], "SECURE")
+        self.assertEqual(verdicts[("BFLA", "GET /accounts/{id}/audit", None)], "SECURE")
+        # Without that baseline the same 401 is not an authorization decision.
+        self.assert_no_credential_dependent_secure(report)
+
+    def test_identical_generic_denials_are_inconclusive(self) -> None:
+        # Anonymous and a forbidden Visitor receive the same 403: the Visitor's credential is not shown accepted.
+        self.anonymous_answer = FORBIDDEN
+        code, output, report = self.scan()
+        self.assertIn(code, (0, 1), output)
+        self.assert_no_credential_dependent_secure(report)
+        record = next(r for r in report["results"] if (r["check"], r["endpoint"]) == ("BOLA", "GET /team/payroll"))
+        self.assertIs(record["evidence"]["decision_evidence"]["subject_denial_same_as_anonymous"], True)
+        verdicts = self.verdicts(report)
+        self.assertEqual(verdicts[("BOLA", "GET /users/{id}", None)], "SECURE")
+        # The Visitor's own audit log in the same batch shows its credential was accepted.
+        self.assertEqual(verdicts[("BOLA", "GET /accounts/{id}/audit", None)], "SECURE")
+        self.assertEqual(verdicts[("BFLA", "GET /accounts/{id}/audit", None)], "SECURE")
+
+
+class EvaluatorTests(unittest.TestCase):
+    @staticmethod
+    def result(answer: Tuple[int, Dict[str, Any]]) -> HTTPResult:
+        return HTTPResult(status=answer[0], body=json.dumps(answer[1]), headers={"Content-Type": "application/json"})
+
+    def test_collection_and_function_level_decisions(self) -> None:
+        owner, anonymous = self.result((200, PAYROLL)), self.result(UNAUTHORIZED)
+        role_policy = {"required_role": "administrator", "owner_role": "administrator", "visitor_role": "user"}
+        cases = {
+            "forbidden": (FORBIDDEN, Verdict.SECURE, None),
+            "401": (UNAUTHORIZED, Verdict.INCONCLUSIVE, "subject_denied_with_401"),
+            "401 with its own body": (TOKEN_EXPIRED, Verdict.INCONCLUSIVE, "subject_denied_with_401"),
+        }
+        for label, (answer, expected, flag) in cases.items():
+            with self.subTest(case=label):
+                decisions = [
+                    AuthorizationEvidence.evaluate_collection(owner, self.result(answer), anonymous,
+                                                              policy={"private_data_paths": ["ssn"]}),
+                    AuthorizationEvidence.evaluate_bfla(owner, self.result(answer), anonymous,
+                                                        role_policy=role_policy, private_data_paths=["ssn"]),
+                ]
+                for decision in decisions:
+                    self.assertEqual(decision["verdict"], expected, decision["reason"])
+                    if flag:
+                        self.assertIs(decision["evidence"][flag], True)
+                        self.assertIn("accepted_credential_baseline", decision["evidence"]["missing_evidence"])
+        same = AuthorizationEvidence.evaluate_collection(owner, self.result(FORBIDDEN), self.result(FORBIDDEN),
+                                                         policy={"private_data_paths": ["ssn"]})
+        self.assertEqual(same["verdict"], Verdict.INCONCLUSIVE)
+        self.assertIs(same["evidence"]["subject_denial_same_as_anonymous"], True)
+
+    def test_exposure_is_still_confirmed(self) -> None:
+        owner, anonymous = self.result((200, PAYROLL)), self.result(UNAUTHORIZED)
+        decision = AuthorizationEvidence.evaluate_collection(owner, self.result((200, PAYROLL)), anonymous,
+                                                             policy={"private_data_paths": ["ssn"]})
+        self.assertEqual(decision["verdict"], Verdict.CONFIRMED)
+
+    def test_bopla_visitor_rule(self) -> None:
+        policy = BOPLA["GET /team/payroll"]
+        field = policy["fields"][0]
+        owner = self.result((200, PAYROLL))
+        anonymous = self.result(UNAUTHORIZED)
+
+        def evaluate(answer: Tuple[int, Dict[str, Any]], visitor_self: Optional[HTTPResult] = None) -> Dict[str, Any]:
+            return BOPLAEvidence.evaluate(owner, self.result(answer), policy=policy, field=field, identity="visitor",
+                                          visitor_self=visitor_self, anonymous=anonymous)
+
+        self.assertEqual(evaluate(FORBIDDEN)["verdict"], Verdict.SECURE)
+        self.assertEqual(evaluate(UNAUTHORIZED)["verdict"], Verdict.INCONCLUSIVE)
+        self.assertEqual(evaluate(TOKEN_EXPIRED)["verdict"], Verdict.INCONCLUSIVE)
+        own = self.result((200, {"id": "1002", "ssn": "ssn-visitor-payroll-1002"}))
+        self.assertEqual(evaluate(NOT_YOURS_401, visitor_self=own)["verdict"], Verdict.SECURE)
+
+
+if __name__ == "__main__":
+    unittest.main()

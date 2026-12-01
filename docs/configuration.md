@@ -304,7 +304,7 @@ PUT 的配置能解析不表示可执行。普通外部 PUT 始终受权威状�
 - HTML 报告在范围提示前显示“身份隔离提示：共享网关请求头已获配置授权，但后端身份绑定未验证”。
 - 结论解读：若后端只按共享请求头识别调用者，多个身份会被当成同一调用者，可能出现 `CONFIRMED` 或 `SUSPICIOUS`（需人工确认），也可能因基线失败而 `INCONCLUSIVE`。
 - Anonymous 不发送共享请求头（或发送的值不同）时，网关可能因缺少该请求头而拒绝它，这种拒绝不能说明操作要求每个身份的独立凭据。因此在 Owner 发送该请求头的操作上，`BROKEN_AUTH` 和以 Anonymous 为主体的 BOPLA 字段规则记为 `INCONCLUSIVE`（`decision_evidence.anonymous_without_shared_gateway_header: true`），不记为 `SECURE`；这些操作的认证要求本次未得到检验。
-- 其他 `SECURE` 结论要求发送相同共享请求头的身份得到不同的授权结果，只按共享请求头识别调用者的后端不会产生这种结果。凭据失效导致的虚假 `SECURE` 不在此规则范围内（见下文）。
+- 其他 `SECURE` 结论要求发送相同共享请求头的身份得到不同的授权结果，只按共享请求头识别调用者的后端不会产生这种结果。凭据失效的处理见下文。
 
 升级说明：此前接受的配置若让多个身份以相同值发送可能识别调用者的请求头（例如共享的 `X-API-Key`、`X-Gateway-Token`、`Ocp-Apim-Subscription-Key`），现在会在配置验证和构造时被拒绝（退出码 2），不发送任何请求。处理方式：为每个身份配置各自的值；或确认它是应用级网关密钥后，在规范中声明它并让每个操作同时要求每个身份的独立凭据，再把它列入 `identity_isolation.shared_gateway_headers`。不要通过让 Visitor 省略该请求头来绕过：缺少网关密钥的请求会被拒绝，这种拒绝可能被误读为授权拒绝。
 
@@ -314,7 +314,8 @@ PUT 的配置能解析不表示可执行。普通外部 PUT 始终受权威状�
 - 未定义的方案名、查询参数中的 API Key 和 mutual TLS 不参与必需凭据判断；与共享网关请求头同在一个备选项时，共享授权会被拒绝。
 - 名称不像凭据、但后端用来识别调用者的请求头（例如自定义的 `X-Account`）不在默认拒绝范围内；如有此类请求头，请为每个身份配置不同的值，或把它列入 `auth_header_names`。
 - 两份不同的凭据可能属于同一账户。对已正确授权的 API，Visitor 自有资源基线会失败，BOLA 记为 `INCONCLUSIVE`；角色探测没有这种基线，低权限角色若实际是特权账户，会被确认为 RBAC 违规。
-- 会话失效、被撤销或被服务端拒绝时，Visitor 与角色探测返回的 401 仍会被当作拒绝（可能是虚假的 `SECURE`）：对象级 BOLA 有 Visitor 自有资源基线时记为 `INCONCLUSIVE`；集合 BOLA 与角色探测没有这种基线，可能得出虚假的 `SECURE`。
+- 拒绝只有在服务端接受了该身份凭据时才是授权证据。集合 BOLA、BFLA、RBAC 角色探测和 Visitor 的 BOPLA 字段规则在同一批次中没有有效的 Visitor 自有资源基线；这时 Visitor 或角色的请求若得到 401（服务端未接受凭据：失效、被撤销或格式错误），或得到与 Anonymous 完全相同（状态码和响应体）的响应，记为 `INCONCLUSIVE`（`reason_category: missing_baseline`，`decision_evidence.subject_denied_with_401` 或 `subject_denial_same_as_anonymous`），不记为 `SECURE`。对象级 BOLA 和带自有资源基线的字段规则由该基线证明凭据有效。
+- 仍然存在的限制：服务端对失效凭据的拒绝如果既不是 401、又与 Anonymous 收到的响应不同（例如 Anonymous 得到 401，失效凭据得到内容不同的 403），仍会被当作授权拒绝。凭据若在同一批次的自有资源基线之后才失效，同样如此。API 若对 Anonymous 和无权限的有效身份返回完全相同的拒绝，上述检查只能记为 `INCONCLUSIVE`。
 
 ## 配置语义校验与 IDE Schema 支持
 
