@@ -534,6 +534,11 @@ class SameDenialTests(unittest.TestCase):
         cases["tracing on one side only"] = (self.result(403, {"error": "Forbidden"}),
                                              self.result(403, {"error": "Forbidden", "traceid": "abc123"}))
         cases["identical text"] = (self.result(403, "Forbidden"), self.result(403, "Forbidden"))
+        # A clean denial may leave a tracing member empty; it is still only a tracing member.
+        cases["null tracing value"] = (self.result(403, {"error": "Forbidden", "request_id": None}),
+                                       self.result(403, {"error": "Forbidden", "request_id": "req-2"}))
+        cases["empty tracing value"] = (self.result(403, {"error": "Forbidden", "meta": {"trace_id": ""}}),
+                                        self.result(403, {"error": "Forbidden", "meta": {"trace_id": "abc123"}}))
         for label, (subject, anonymous) in cases.items():
             with self.subTest(case=label):
                 if label != "identical text":
@@ -566,6 +571,23 @@ class SameDenialTests(unittest.TestCase):
             with self.subTest(case=label):
                 self.assertIsNone(AuthorizationEvidence.unaccepted_credential(subject, anonymous))
         self.assertIsNone(AuthorizationEvidence.unaccepted_credential(self.result(403, {"error": "Forbidden"}), None))
+
+    def test_without_tracing_removes_only_tracing_values(self) -> None:
+        data = {
+            "error": {"code": 403, "message": "Forbidden", "requestId": "a1-b2", "trace_id": {"user": "1002"}},
+            "meta": {"timestamp": 1796100000000, "request_id": None, "traceid": ""},
+            "timestamp": "see the account 1002",
+            "errors": [{"message": "Forbidden", "traceId": "00-abc-01"}],
+            "detail": "Forbidden",
+        }
+        self.assertEqual(ResponseDiffEngine.without_tracing(data), {
+            "error": {"code": 403, "message": "Forbidden", "trace_id": {"user": "1002"}},
+            "meta": {},
+            "timestamp": "see the account 1002",  # prose under a tracing key is no tracing value
+            "errors": [{"message": "Forbidden"}],
+            "detail": "Forbidden",
+        })
+        self.assertEqual(ResponseDiffEngine.without_tracing("Forbidden"), "Forbidden")
 
 
 class EvaluatorTests(unittest.TestCase):
