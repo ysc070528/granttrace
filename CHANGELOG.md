@@ -38,8 +38,9 @@ read the upgrade and compatibility notes before upgrading from 2.7.1.
 - Some results that were SECURE are now INCONCLUSIVE, because the denial they
   rested on does not show an authorization decision (see Security): collection
   BOLA, BFLA, the RBAC role probes and the Visitor's BOPLA field rules when the
-  Visitor's or the role's request was answered with 401, or exactly as
-  Anonymous's was, and no Visitor own-resource baseline in the same batch shows
+  Visitor's or the role's request was answered with 401, or with the denial
+  Anonymous received (apart from per-request tracing members such as
+  `request_id` or `timestamp`), and no Visitor own-resource baseline in the same batch shows
   that its credential was accepted; and BROKEN_AUTH and the Anonymous BOPLA
   field rules where the Owner sends an authorized shared gateway header that
   Anonymous does not. Compared with an earlier report, these checks are no
@@ -539,11 +540,16 @@ read the upgrade and compatibility notes before upgrading from 2.7.1.
   shows an authorization decision. Without a valid Visitor own-resource
   baseline in the same batch (collection BOLA, BFLA, the RBAC role probes and
   the Visitor's BOPLA field rules), a request answered with 401 Unauthorized,
-  whose credential the server did not accept, or with exactly the response
-  Anonymous received, is INCONCLUSIVE (`reason_category: missing_baseline`;
+  whose credential the server did not accept, or with the denial Anonymous
+  received, is INCONCLUSIVE (`reason_category: missing_baseline`;
   `decision_evidence.subject_denied_with_401` or
   `subject_denial_same_as_anonymous`). Previously, and in 2.7.1, an expired,
-  revoked or ignored Visitor or role credential made these checks SECURE. An
+  revoked or ignored Visitor or role credential made these checks SECURE. A
+  denial is the one Anonymous received when it has the same status and body,
+  or, for a clean JSON denial or RFC 9457 problem body, when the bodies differ
+  only in the per-request tracing members a clean denial may carry
+  (`timestamp`, `request_id`, `trace_id` and their spellings), which
+  frameworks and gateways add to every response. An
   API that gives Anonymous and a forbidden identity the same denial now gets
   INCONCLUSIVE there; object BOLA and field rules with a Visitor own-resource
   baseline are unchanged.

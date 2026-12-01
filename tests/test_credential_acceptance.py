@@ -8,6 +8,10 @@ own-resource baseline in the same batch, so such a denial is INCONCLUSIVE there 
 Object BOLA and BOPLA rules that do have a valid Visitor own-resource baseline keep their verdicts:
 that baseline shows the credential was accepted. A forbidden Visitor whose denial differs from the
 Anonymous one still concludes SECURE.
+
+Frameworks and gateways add per-request tracing members (request_id, trace_id, timestamp; the
+ResponseDiffEngine.TRACING_KEYS a clean denial may carry) to every denial, so a rejected credential's
+denial differs from Anonymous's in those members alone: it is the same denial.
 """
 
 from __future__ import annotations
@@ -20,10 +24,10 @@ import threading
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 import api_sentinel
-from core.authorization import AuthorizationEvidence
+from core.authorization import CREDENTIAL_NOT_SHOWN_REASON, AuthorizationEvidence
 from core.bopla import BOPLAEvidence
 from core.models import HTTPResult, Verdict
 
@@ -91,6 +95,40 @@ BOPLA = {
                     "access": {"owner": "allow", "visitor": "deny", "anonymous": "deny"}}],
     },
 }
+
+
+def drf_request_id(body: Dict[str, Any], n: int) -> Dict[str, Any]:
+    return dict(body, request_id=f"req-{n:06d}")
+
+
+def spring_timestamp(body: Dict[str, Any], n: int) -> Dict[str, Any]:
+    return dict(body, timestamp=f"2026-12-01T08:{n // 60 % 60:02d}:{n % 60:02d}.{n % 1000:03d}+00:00")
+
+
+def problem_trace_id(body: Dict[str, Any], n: int) -> Dict[str, Any]:
+    return dict(body, traceId=f"00-{n:032x}-{n:016x}-01")
+
+
+def nested_request_id(body: Dict[str, Any], n: int) -> Dict[str, Any]:
+    return {"error": dict(body["error"], requestId=f"{n:08x}-0000-4000-8000-{n:012x}"),
+            "meta": {"timestamp": 1796100000000 + n}}
+
+
+# How a framework answers an unauthenticated request and a forbidden one, and the tracing it adds to each.
+TRACED_DENIALS = {
+    "DRF request_id": (drf_request_id, (403, {"detail": "Authentication credentials were not provided."}),
+                       (403, {"detail": "You do not have permission to access this resource."})),
+    "Spring timestamp": (spring_timestamp, (403, {"status": 403, "error": "Forbidden", "message": "Not authenticated"}),
+                         (403, {"status": 403, "error": "Forbidden", "message": "Access Denied"})),
+    "RFC 9457 traceId": (problem_trace_id,
+                         (403, {"type": "about:blank", "title": "Forbidden", "status": 403,
+                                "detail": "Authentication required"}),
+                         (403, {"type": "about:blank", "title": "Forbidden", "status": 403,
+                                "detail": "Insufficient permissions"})),
+    "nested envelope": (nested_request_id, (403, {"error": {"code": 403, "message": "Not authenticated"}}),
+                        (403, {"error": {"code": 403, "message": "Access denied"}})),
+}
+
 # Records decided on a denial of the Visitor's or a role's request (no own-resource baseline in the batch).
 CREDENTIAL_DEPENDENT = {("BOLA", "GET /team/payroll"), ("BOLA", "GET /admin/settings"),
                         ("BFLA", "GET /admin/settings"), ("RBAC", "GET /admin/settings")}
@@ -106,6 +144,10 @@ class CredentialScan(unittest.TestCase):
         # Identities whose credential the server no longer accepts, and its answer to them.
         self.rejected: Dict[str, Tuple[int, Dict[str, Any]]] = {}
         self.seen: List[Dict[str, Any]] = []
+        # Adds fresh per-request tracing members to every non-2xx answer when set.
+        self.tracing: Optional[Callable[[Dict[str, Any], int], Dict[str, Any]]] = None
+        self.traced = 0
+        self.lock = threading.Lock()
         outer = self
 
         class Api(BaseHTTPRequestHandler):
@@ -113,6 +155,10 @@ class CredentialScan(unittest.TestCase):
                 auth = self.headers.get("Authorization")
                 outer.seen.append({"path": self.path, "auth": auth})
                 status, body = outer.answer(self.path.split("?")[0], auth)
+                if status >= 400 and outer.tracing is not None:
+                    with outer.lock:
+                        outer.traced += 1
+                        body = outer.tracing(body, outer.traced)
                 raw = json.dumps(body).encode("utf-8")
                 self.send_response(status)
                 self.send_header("Content-Type", "application/json")
@@ -153,8 +199,8 @@ class CredentialScan(unittest.TestCase):
             return 200, bodies[path]
         return self.forbidden_answer
 
-    def scan(self, *, bopla: bool = False) -> Tuple[int, str, Dict[str, Any]]:
-        config: Dict[str, Any] = {"identities": IDENTITIES, "bola": BOLA}
+    def scan(self, *, bopla: bool = False, bola: Optional[Dict[str, Any]] = None) -> Tuple[int, str, Dict[str, Any]]:
+        config: Dict[str, Any] = {"identities": IDENTITIES, "bola": BOLA if bola is None else bola}
         if bopla:
             config["bopla"] = BOPLA
         spec_path, config_path = self.folder / "spec.json", self.folder / "config.json"
@@ -279,6 +325,129 @@ class AcceptedCredentialTests(CredentialScan):
         # The Visitor's own audit log in the same batch shows its credential was accepted.
         self.assertEqual(verdicts[("BOLA", "GET /accounts/{id}/audit", None)], "SECURE")
         self.assertEqual(verdicts[("BFLA", "GET /accounts/{id}/audit", None)], "SECURE")
+
+
+class PerRequestTracingTests(CredentialScan):
+    """F-02: a denial that differs from Anonymous's only in per-request tracing members is the same denial."""
+
+    def assert_same_denial_records(self, report: Dict[str, Any], *, bopla: bool) -> None:
+        self.assert_no_credential_dependent_secure(report)
+        expected = set(CREDENTIAL_DEPENDENT) | ({("BOPLA", "GET /team/payroll")} if bopla else set())
+        found = set()
+        for record in report["results"]:
+            key = (record["check"], record["endpoint"])
+            decision = (record.get("evidence") or {}).get("decision_evidence") or {}
+            if key in CREDENTIAL_DEPENDENT or (key == ("BOPLA", "GET /team/payroll")
+                                               and decision.get("subject_identity") == "visitor"):
+                found.add(key)
+                with self.subTest(record=key):
+                    self.assertEqual(record["verdict"], "INCONCLUSIVE", record["reason"])
+                    self.assertIs(decision["subject_denial_same_as_anonymous"], True)
+                    self.assertIn("accepted_credential_baseline", decision["missing_evidence"])
+        self.assertEqual(found, expected)
+
+    def test_rejected_credentials_with_traced_denials_never_conclude_secure(self) -> None:
+        for label, (tracing, unauthenticated, _forbidden) in TRACED_DENIALS.items():
+            for bopla in (False, True):
+                with self.subTest(case=label, bopla=bopla):
+                    self.tracing, self.traced = tracing, 0
+                    self.anonymous_answer = unauthenticated
+                    self.rejected = {"visitor": unauthenticated, "viewer": unauthenticated}
+                    code, output, report = self.scan(bopla=bopla)
+                    self.assertIn(code, (0, 1), output)
+                    self.assertGreater(self.traced, 4)  # every denial carried its own tracing value
+                    self.assert_same_denial_records(report, bopla=bopla)
+                    verdicts = self.verdicts(report)
+                    self.assertEqual(verdicts[("BROKEN_AUTH", "GET /team/payroll", None)], "SECURE")
+
+    def test_traced_not_found_denials(self) -> None:
+        # not_found_is_denial: Anonymous and the rejected credential both get the same 404 with a request id.
+        bola = {key: dict(policy, not_found_is_denial=True) for key, policy in BOLA.items()}
+        not_found = (404, {"error": "Not found"})
+        self.tracing = drf_request_id
+        self.anonymous_answer = not_found
+        self.rejected = {"visitor": not_found, "viewer": not_found}
+        code, output, report = self.scan(bola=bola)
+        self.assertIn(code, (0, 1), output)
+        self.assert_same_denial_records(report, bopla=False)
+
+    def test_forbidden_identities_with_traced_denials_still_conclude_secure(self) -> None:
+        for label, (tracing, unauthenticated, forbidden) in TRACED_DENIALS.items():
+            for bopla in (False, True):
+                with self.subTest(case=label, bopla=bopla):
+                    self.tracing, self.traced = tracing, 0
+                    self.anonymous_answer = unauthenticated
+                    self.forbidden_answer = forbidden
+                    code, output, report = self.scan(bopla=bopla)
+                    self.assertEqual(code, 0, output)
+                    verdicts = self.verdicts(report)
+                    for check, endpoint in CREDENTIAL_DEPENDENT:
+                        self.assertEqual(verdicts[(check, endpoint, None)], "SECURE", (check, endpoint))
+                    if bopla:
+                        self.assertEqual(verdicts[("BOPLA", "GET /team/payroll", "visitor")], "SECURE")
+        bola = {key: dict(policy, not_found_is_denial=True) for key, policy in BOLA.items()}
+        self.tracing = drf_request_id
+        self.anonymous_answer = (404, {"error": "Not found"})
+        self.forbidden_answer = (404, {"error": "Record not found"})
+        code, output, report = self.scan(bola=bola)
+        self.assertEqual(code, 0, output)
+        verdicts = self.verdicts(report)
+        for check, endpoint in CREDENTIAL_DEPENDENT:
+            self.assertEqual(verdicts[(check, endpoint, None)], "SECURE", (check, endpoint))
+
+
+class SameDenialTests(unittest.TestCase):
+    """AuthorizationEvidence.unaccepted_credential ignores only clean per-request tracing members."""
+
+    @staticmethod
+    def result(status: int, body: Any) -> HTTPResult:
+        raw = body if isinstance(body, str) else json.dumps(body)
+        return HTTPResult(status=status, body=raw, headers={"Content-Type": "application/json"})
+
+    def test_denials_differing_only_in_tracing_are_the_same(self) -> None:
+        cases = {
+            label: (self.result(answer[0], tracing(answer[1], 1)), self.result(answer[0], tracing(answer[1], 2)))
+            for label, (tracing, answer, _forbidden) in TRACED_DENIALS.items()
+        }
+        cases["404 with request_id"] = (self.result(404, {"error": "Not found", "request_id": "a1"}),
+                                        self.result(404, {"error": "Not found", "request_id": "b2"}))
+        cases["key order and spacing"] = (self.result(403, '{"error": "Forbidden", "trace_id": "abc123"}'),
+                                          self.result(403, '{ "trace_id" : "def456",\n  "error" : "Forbidden" }'))
+        cases["tracing on one side only"] = (self.result(403, {"error": "Forbidden"}),
+                                             self.result(403, {"error": "Forbidden", "traceid": "abc123"}))
+        cases["identical text"] = (self.result(403, "Forbidden"), self.result(403, "Forbidden"))
+        for label, (subject, anonymous) in cases.items():
+            with self.subTest(case=label):
+                if label != "identical text":
+                    self.assertNotEqual(subject.body, anonymous.body)
+                self.assertEqual(AuthorizationEvidence.unaccepted_credential(subject, anonymous),
+                                 ("subject_denial_same_as_anonymous", CREDENTIAL_NOT_SHOWN_REASON))
+
+    def test_other_differences_are_different_denials(self) -> None:
+        cases = {
+            "another message": (self.result(403, {"detail": "Authentication credentials were not provided.",
+                                                  "request_id": "req-1"}),
+                                self.result(403, {"detail": "You do not have permission to access this resource.",
+                                                  "request_id": "req-2"})),
+            "another status": (self.result(403, {"error": "Forbidden", "request_id": "1"}),
+                               self.result(404, {"error": "Forbidden", "request_id": "2"})),
+            "an extra member": (self.result(403, {"error": "Forbidden", "request_id": "1", "user": "1002"}),
+                                self.result(403, {"error": "Forbidden", "request_id": "2"})),
+            # Prose under a tracing key is no tracing value and is compared like any other member.
+            "prose under a tracing key": (self.result(403, {"error": "Forbidden", "request_id": "see the account 1002"}),
+                                          self.result(403, {"error": "Forbidden", "request_id": "req-2"})),
+            "a nested tracing value that is an object": (
+                self.result(403, {"error": {"code": 403, "message": "Forbidden", "trace_id": {"user": "1002"}}}),
+                self.result(403, {"error": {"code": 403, "message": "Forbidden", "trace_id": "abc"}})),
+            # Only clean denials are normalized: anything else must match exactly.
+            "not a clean denial": (self.result(403, {"account": "1002", "request_id": "1"}),
+                                   self.result(403, {"account": "1002", "request_id": "2"})),
+            "different text": (self.result(403, "Forbidden (request 1)"), self.result(403, "Forbidden (request 2)")),
+        }
+        for label, (subject, anonymous) in cases.items():
+            with self.subTest(case=label):
+                self.assertIsNone(AuthorizationEvidence.unaccepted_credential(subject, anonymous))
+        self.assertIsNone(AuthorizationEvidence.unaccepted_credential(self.result(403, {"error": "Forbidden"}), None))
 
 
 class EvaluatorTests(unittest.TestCase):

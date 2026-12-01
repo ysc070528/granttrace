@@ -433,6 +433,26 @@ class ResponseDiffEngine:
         return bool(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,127}", value))
 
     @classmethod
+    def without_tracing(cls, data: Any) -> Any:
+        """Parsed JSON without its per-request tracing members, at any depth.
+
+        A member is dropped only when its key is one of TRACING_KEYS and its value is the bounded
+        tracing scalar a clean denial may carry there (request_id, trace_id, timestamp...);
+        every other member, including prose or an object under a tracing key, is kept.
+        """
+        if isinstance(data, dict):
+            kept = {}
+            for raw, child in data.items():
+                key = cls.normalise_key(raw)
+                if key in cls.TRACING_KEYS and cls._tracing_scalar_is_clean(key, child):
+                    continue
+                kept[raw] = cls.without_tracing(child)
+            return kept
+        if isinstance(data, list):
+            return [cls.without_tracing(child) for child in data]
+        return data
+
+    @classmethod
     def denial_body_is_clean(cls, assessment: Dict[str, Any], body: str) -> bool:
         """Accept only a recognizable rejection envelope without business content.
 

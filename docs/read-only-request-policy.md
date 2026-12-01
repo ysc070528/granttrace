@@ -577,8 +577,10 @@ A refusal is reported, never sent:
   authorization only when the server accepted the credential. Without a valid
   Visitor own-resource baseline in the same batch (collection BOLA, BFLA, the
   RBAC role probes and the Visitor's BOPLA field rules), a Visitor or role
-  request answered with 401, or with exactly the response Anonymous received,
-  is INCONCLUSIVE (`subject_denied_with_401`,
+  request answered with 401, or with the denial Anonymous received (the same
+  status and body, apart from per-request tracing members such as
+  `request_id`, `trace_id` or `timestamp` in a clean JSON denial or RFC 9457
+  problem body), is INCONCLUSIVE (`subject_denied_with_401`,
   `subject_denial_same_as_anonymous`). A rejected credential answered with any
   other denial (for example a 403 whose body differs from the 401 Anonymous
   receives), or one that expires after its own-resource baseline, can still

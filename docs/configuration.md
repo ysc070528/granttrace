@@ -315,8 +315,9 @@ PUT 的配置能解析不表示可执行。普通外部 PUT 始终受权威状�
 - 未定义的方案名、查询参数中的 API Key 和 mutual TLS 不参与必需凭据判断；与共享网关请求头同在一个备选项时，共享授权会被拒绝。
 - 名称不像凭据、但后端用来识别调用者的请求头（例如自定义的 `X-Account`）不在默认拒绝范围内；如有此类请求头，请为每个身份配置不同的值，或把它列入 `auth_header_names`。
 - 两份不同的凭据可能属于同一账户。对已正确授权的 API，Visitor 自有资源基线会失败，BOLA 记为 `INCONCLUSIVE`；角色探测没有这种基线，低权限角色若实际是特权账户，会被确认为 RBAC 违规。
-- 拒绝只有在服务端接受了该身份凭据时才是授权证据。集合 BOLA、BFLA、RBAC 角色探测和 Visitor 的 BOPLA 字段规则在同一批次中没有有效的 Visitor 自有资源基线；这时 Visitor 或角色的请求若得到 401（服务端未接受凭据：失效、被撤销或格式错误），或得到与 Anonymous 完全相同（状态码和响应体）的响应，记为 `INCONCLUSIVE`（`reason_category: missing_baseline`，`decision_evidence.subject_denied_with_401` 或 `subject_denial_same_as_anonymous`），不记为 `SECURE`。对象级 BOLA 和带自有资源基线的字段规则由该基线证明凭据有效。
-- 仍然存在的限制：服务端对失效凭据的拒绝如果既不是 401、又与 Anonymous 收到的响应不同（例如 Anonymous 得到 401，失效凭据得到内容不同的 403），仍会被当作授权拒绝。凭据若在同一批次的自有资源基线之后才失效，同样如此。API 若对 Anonymous 和无权限的有效身份返回完全相同的拒绝，上述检查只能记为 `INCONCLUSIVE`。
+- 拒绝只有在服务端接受了该身份凭据时才是授权证据。集合 BOLA、BFLA、RBAC 角色探测和 Visitor 的 BOPLA 字段规则在同一批次中没有有效的 Visitor 自有资源基线；这时 Visitor 或角色的请求若得到 401（服务端未接受凭据：失效、被撤销或格式错误），或得到与 Anonymous 相同的拒绝（状态码相同，响应体除 `request_id`、`trace_id`、`timestamp` 等逐请求追踪字段外也相同；
+  这类字段只在干净的 JSON 拒绝体或 RFC 9457 问题详情中忽略），记为 `INCONCLUSIVE`（`reason_category: missing_baseline`，`decision_evidence.subject_denied_with_401` 或 `subject_denial_same_as_anonymous`），不记为 `SECURE`。对象级 BOLA 和带自有资源基线的字段规则由该基线证明凭据有效。
+- 仍然存在的限制：服务端对失效凭据的拒绝如果既不是 401、又与 Anonymous 收到的响应不同（例如 Anonymous 得到 401，失效凭据得到内容不同的 403），仍会被当作授权拒绝。凭据若在同一批次的自有资源基线之后才失效，同样如此。API 若对 Anonymous 和无权限的有效身份返回相同的拒绝，上述检查只能记为 `INCONCLUSIVE`。
 
 ## 配置语义校验与 IDE Schema 支持
 

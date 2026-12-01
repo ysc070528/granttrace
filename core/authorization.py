@@ -29,8 +29,8 @@ CREDENTIAL_NOT_ACCEPTED_REASON = (
     "(expired, revoked or malformed), so the denial is not an authorization decision"
 )
 CREDENTIAL_NOT_SHOWN_REASON = (
-    "The tested identity received exactly the response Anonymous received: the denial does not show that its "
-    "credential was accepted, so it is not an authorization decision"
+    "The tested identity received the denial Anonymous received (the same status and body, apart from per-request "
+    "tracing members): the denial does not show that its credential was accepted, so it is not an authorization decision"
 )
 
 
@@ -54,18 +54,45 @@ class AuthorizationEvidence:
                     and assessment["kind"] == ResponseDiffEngine.RESPONSE_AUTH_DENIED
                     and ResponseDiffEngine.denial_body_is_clean(assessment, result.body))
 
-    @staticmethod
-    def unaccepted_credential(subject: HTTPResult, anonymous: Optional[HTTPResult]) -> Optional[Tuple[str, str]]:
+    @classmethod
+    def same_denial(cls, subject: HTTPResult, anonymous: HTTPResult) -> bool:
+        """Whether ``subject`` received the denial ``anonymous`` received.
+
+        Identical responses did. So did two clean JSON denials (a plain envelope or an RFC 9457
+        problem body) with the same status that differ only in per-request tracing members
+        (ResponseDiffEngine.without_tracing): frameworks and gateways add a fresh request_id,
+        trace_id or timestamp to every response, so two answers from the same unauthenticated
+        branch never match byte for byte. Any other difference makes them different denials.
+        """
+        if subject.status != anonymous.status:
+            return False
+        if subject.body == anonymous.body:
+            return True
+        stripped = []
+        for result in (subject, anonymous):
+            assessment = cls.assess(result)
+            status = assessment["status_code"]
+            if not assessment["complete"] or status not in (401, 403, 404) or assessment["data"] is None:
+                return False
+            # A 404 reaches a denial decision only as a not_found_is_denial denial; read it as one.
+            if not ResponseDiffEngine.denial_body_is_clean(dict(assessment, not_found_denial=status == 404),
+                                                           result.body):
+                return False
+            stripped.append(ResponseDiffEngine.without_tracing(assessment["data"]))
+        return json_values_equal(stripped[0], stripped[1])
+
+    @classmethod
+    def unaccepted_credential(cls, subject: HTTPResult, anonymous: Optional[HTTPResult]) -> Optional[Tuple[str, str]]:
         """Why a denial of an authenticated identity's request is no authorization evidence, or None.
 
         Returns the decision-evidence flag and the reason. 401 Unauthorized says the server did not
-        accept the credential; a response identical to Anonymous's (status and body) does not show
-        that it was accepted. A caller that has other proof in the same batch (a valid own-resource
-        baseline of that identity) does not ask.
+        accept the credential; the denial Anonymous received (same_denial: the same status and body,
+        apart from per-request tracing members) does not show that it was accepted. A caller that has
+        other proof in the same batch (a valid own-resource baseline of that identity) does not ask.
         """
         if subject.status == 401:
             return "subject_denied_with_401", CREDENTIAL_NOT_ACCEPTED_REASON
-        if anonymous is not None and subject.status == anonymous.status and subject.body == anonymous.body:
+        if anonymous is not None and cls.same_denial(subject, anonymous):
             return "subject_denial_same_as_anonymous", CREDENTIAL_NOT_SHOWN_REASON
         return None
 
