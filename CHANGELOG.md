@@ -35,6 +35,15 @@ read the upgrade and compatibility notes before upgrading from 2.7.1.
 - A target with an action in an earlier path segment, which was a warning
   (`target_path_prefix`), is now refused; authorize the exact path with
   `--allow-action-target-path <target path>`.
+- Some results that were SECURE are now INCONCLUSIVE, because the denial they
+  rested on does not show an authorization decision (see Security): collection
+  BOLA, BFLA, the RBAC role probes and the Visitor's BOPLA field rules when the
+  Visitor's or the role's request was answered with 401, or exactly as
+  Anonymous's was, and no Visitor own-resource baseline in the same batch shows
+  that its credential was accepted; and BROKEN_AUTH and the Anonymous BOPLA
+  field rules where the Owner sends an authorized shared gateway header that
+  Anonymous does not. Compared with an earlier report, these checks are no
+  longer conclusive.
 - New JSON fields, all additive: the top-level `read_authorization` of the
   dry-run plan and of the scan's `--export-json` report (always present there)
   and `target_path_authorization` (only when a target path was authorized), and
@@ -48,8 +57,8 @@ read the upgrade and compatibility notes before upgrading from 2.7.1.
   unchanged; consumers that ignore unknown keys need no change.
 - Without `GRANTTRACE_COMPARISON_KEY`, the demo produces the same console,
   HTML, JSON and SARIF output and exit codes as 2.7.1. Scans differ only as
-  described above: refused reads, the `read_authorization` record and the new
-  console lines. `--help` gains lines for `granttrace diff`,
+  described above and under Security: refused reads, results that are now
+  INCONCLUSIVE, the `read_authorization` record and the new console lines. `--help` gains lines for `granttrace diff`,
   `--authorize-unverified-reads` and `--allow-action-target-path`.
 - With the key set, JSON reports gain the top-level `comparison_context`;
   `report_schema_version` stays 2, so a consumer that rejects unknown keys
