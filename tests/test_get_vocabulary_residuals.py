@@ -7,6 +7,10 @@ homograph like ``close``: with an object it acts on (openTicket, "Open the ticke
 with a plural object it is the adjective (openTrades, openOrders, "Open tickets for an account") and
 with an object it reads (open-price, opening hours, openapi) it is a read; alone at the end of a path
 it needs read evidence that names it.
+
+An action switch in a query string or a declared read-only POST body (?action=openTicket,
+{"op": "closeAccount"}) reads the same way: a homograph with an object it acts on names a write,
+while a state filter (?mode=open, ?status=closed) or an object it reads (?action=openOrders) does not.
 """
 
 from __future__ import annotations
@@ -115,6 +119,42 @@ class OperationTests(unittest.TestCase):
                 endpoint = operation(path, "searchCharges" if "charges" in path else "searchPayouts", method="POST")
                 self.assertEqual(self.risk_class(endpoint), "READ")
         self.assertEqual(self.risk_class(operation("/payments/{id}/charge", "searchPayment", method="POST")), "WRITE")
+
+
+class ActionSwitchTests(unittest.TestCase):
+    """The query and body action switches (_action_names_write) read action homographs with their object."""
+
+    ACTIONS = ("openTicket", "closeTicket", "open_account", "close-account", "openaccount", "OpenDispute",
+               "OPEN_TICKET", "tickets.openTicket", "resolveIncident", "endSession", "\u043epenTicket")
+    NOT_ACTIONS = ("open", "closed", "close", "OPEN", "openOrders", "open_trades", "openInterest",
+                   "resolveHostname", "listOpenTickets", "getTicketOpen")
+
+    def test_homograph_actions_in_switches_are_refused(self) -> None:
+        for key in ("action", "op", "command", "mode"):
+            for value in self.ACTIONS:
+                with self.subTest(key=key, value=value):
+                    url = f"{BASE}/tickets/1001?{key}={value}"
+                    self.assertIsNotNone(ss.query_write_risk(url))
+                    self.assertIsNotNone(ss.concrete_request_risk("GET", url, BASE))
+                    self.assertIsNotNone(ss.read_only_body_risk({key: value}))
+                    self.assertIsNotNone(ss.read_only_body_risk({"filter": {"status": "open"}, key: value}))
+
+    def test_state_filters_and_read_objects_are_sent(self) -> None:
+        for key in ("action", "op", "mode", "status", "state", "filter"):
+            for value in self.NOT_ACTIONS:
+                with self.subTest(key=key, value=value):
+                    url = f"{BASE}/tickets?{key}={value}"
+                    self.assertIsNone(ss.query_write_risk(url))
+                    self.assertIsNone(ss.concrete_request_risk("GET", url, BASE))
+                    self.assertIsNone(ss.read_only_body_risk({key: value}))
+        # Data fields are not switches: a ticket's own text may name the action.
+        self.assertIsNone(ss.read_only_body_risk({"query": "openTicket", "title": "closeTicket"}))
+
+    def test_vocabulary_actions_are_still_refused(self) -> None:
+        for value in ("charge", "payout", "chargeCustomer", "delete"):
+            with self.subTest(value=value):
+                self.assertIsNotNone(ss.query_write_risk(f"{BASE}/orders/1?action={value}"))
+                self.assertIsNotNone(ss.read_only_body_risk({"action": value}))
 
 
 if __name__ == "__main__":

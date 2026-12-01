@@ -574,6 +574,12 @@ read the upgrade and compatibility notes before upgrading from 2.7.1.
   it is a read (`open-price`, `opening-hours`, `/openapi.json`). Previously
   these GET operations were sent; 2.7.1 sends them too. A path that ends in
   `open` without read evidence naming it (`GET /reports/open`) is now SKIPPED.
+  The value of a query or read-only POST body action switch (`action`, `op`,
+  `command`, `mode`...) that pairs an action homograph with an object it acts
+  on (`?action=openTicket`, `?action=closeTicket`, `{"action":
+  "openAccount"}`) is refused as a write, as `?action=charge` is; a state
+  filter such as `?mode=open` or `?status=closed` is still sent. 2.7.1 sent
+  these requests.
 - Terminal output of `granttrace diff` escapes the markers a CI runner reads
   as workflow commands in every mode: the bracket of `##[` is printed as
   `\u005b` and the first colon of a leading `::` as `\u003a`. A role or

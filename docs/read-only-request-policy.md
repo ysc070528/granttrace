@@ -332,7 +332,12 @@ POST may only be stricter.
   pairs the word with an object it reads); a summary alone leaves the operation
   UNKNOWN. A plural, a noun compound, or a read action, test, timing word or
   number before it make it a read (`/posts/{id}`, `closePrice`, `test-results`,
-  `leave-requests`, `get-post-comments`, "100% complete").
+  `leave-requests`, `get-post-comments`, "100% complete"). The value of an
+  action switch in a query string or a declared read-only POST body
+  (`action`, `op`, `command`, `mode`...) is read the same way: with an object
+  it acts on it names a write (`?action=openTicket`, `{"op": "closeAccount"}`);
+  alone it is a state filter and is sent (`?mode=open`, `?status=closed`), as
+  is an object it reads (`?action=openOrders`).
 * A singular noun-homograph resource name followed by an identifier
   (`/refund/{id}`, `/run/{id}`, `/checkout/{id}`) clears `read_only_risk()`
   when the operationId or summary leads with a read action and names it

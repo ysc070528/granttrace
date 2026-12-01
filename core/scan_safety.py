@@ -1835,7 +1835,10 @@ def _action_names_write(value: str) -> bool:
         routed = piece_words if piece.isascii() and piece == piece.lower() else _routed_words(piece)
         if _BODY_SINGLE_CASE(piece, piece_words, routed):
             return True
-    return False
+    # An action homograph with an object it acts on, as in an operationId (openTicket, close_account,
+    # tickets.openTicket). Alone it is a state filter (?mode=open, ?status=closed), and with an object it
+    # reads it is a read (openOrders, resolveHostname).
+    return _homograph_reading(_homograph_piece_words(value))[0] == "action"
 
 
 def _flag_asks_for_write(key: str, value: Any) -> bool:

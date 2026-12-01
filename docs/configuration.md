@@ -433,6 +433,9 @@ POST 在 HTTP 语义上不是只读的。只有同时满足以下条件，GrantT
 - 不以"资源不存在"为条件的写入描述，如 "Each search increments the quota"；
 - "export" 按读取（下载）处理：`queryAndExport`、"Search or export reports" 不会拒绝；
 - 过滤条件中的动作字段，如 `{"filter": {"action": "delete"}}`、`?action=delete`，会按写入拒绝（保守处理）；
+  动作开关（`action`、`op`、`command`、`mode` 等）的值若是 open、close 这类同形动作词加其作用对象
+  （`?action=openTicket`、`{"op": "closeAccount"}`）同样拒绝；单独的状态过滤值（`?mode=open`、`?status=closed`）
+  或其读取对象（`?action=openOrders`）照常发送；
 - 幂等（`Idempotency-Key`、PUT 语义）不代表只读，GrantTrace 从不据此放行。
 
 ### 2. 敏感字段线索（BOPLA 启发式）
