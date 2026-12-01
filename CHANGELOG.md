@@ -255,8 +255,8 @@ read the upgrade and compatibility notes before upgrading from 2.7.1.
 - GET and HEAD read the base form of every word of the declared read-only
   POST vocabulary as an action, so the two methods share one vocabulary and
   differ only where POST is stricter (it also refuses the plural, third-person
-  and -ing forms in identifiers). This covers payment reversals (`refund`,
-  `redeem`, `renew`), clearing data (`purge`, `clear`, `drop`, `destroy`,
+  and -ing forms in identifiers). This covers payments and their reversals
+  (`charge`, `payout`, `refund`, `redeem`, `renew`), clearing data (`purge`, `clear`, `drop`, `destroy`,
   `truncate`, `flush`, `wipe`), sessions and subscriptions (`logout`, `log-in`,
   `sign-up`, `subscribe`, `unsubscribe`, `follow`), confirmation links
   (`confirm`, `verify`, `resend`, `retry`), the rest of the POST vocabulary
@@ -347,7 +347,7 @@ read the upgrade and compatibility notes before upgrading from 2.7.1.
   word (`/upload-gateway/api`) is a service name, and a bare action homograph
   segment (a `test` stage) is reported as a warning.
 - Words outside the vocabulary that are also common read nouns (`close`,
-  `resume`, `resolve`, `complete`, `reverse`, `end`, `leave`, `test`, `fire`,
+  `open`, `resume`, `resolve`, `complete`, `reverse`, `end`, `leave`, `test`, `fire`,
   `scale`, `star`, `post`) are read by what they act on. With an object they
   act on they are an action in any path piece, identifier or prose clause
   (`close-ticket`, `chat.postMessage`, `closeTicket`, `closeaccount`, "Resolve
@@ -538,6 +538,18 @@ read the upgrade and compatibility notes before upgrading from 2.7.1.
   API that gives Anonymous and a forbidden identity the same denial now gets
   INCONCLUSIVE there; object BOLA and field rules with a Visitor own-resource
   baseline are unchanged.
+- `charge` and `payout` are payment actions like `refund`: the base form in a
+  GET or HEAD path piece or identifier (`GET /payments/{id}/charge`,
+  `chargeCard`, `payoutAccount`) and an imperative or third-person summary
+  ("Charge the payment method", "Charges the card on file") are refused, also
+  under `--authorize-unverified-reads`; plurals and noun compounds
+  (`/v1/charges`, `/v1/payouts/{payout}`, `charge-status`) stay reads, and a
+  declared read-only POST such as `POST /charges/search` stays allowed. `open` is an action homograph like `close`, acting on a single
+  object (`openTicket`, "Open the ticket", `/tickets/{id}/open`); with a plural
+  it is the adjective (`openTrades`, `openOrders`) and with an object it reads
+  it is a read (`open-price`, `opening-hours`, `/openapi.json`). Previously
+  these GET operations were sent; 2.7.1 sends them too. A path that ends in
+  `open` without read evidence naming it (`GET /reports/open`) is now SKIPPED.
 - Terminal output of `granttrace diff` escapes the markers a CI runner reads
   as workflow commands in every mode: the bracket of `##[` is printed as
   `\u005b` and the first colon of a leading `::` as `\u003a`. A role or

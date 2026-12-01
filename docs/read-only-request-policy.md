@@ -236,20 +236,20 @@ POST may only be stricter.
 * The generic write verbs (`create`, `update`, `delete`, `transfer`, `upload`,
   ...) count in every form, plural and -ing included: `/transfers` and
   `/uploads` are refused, as they have been since v2.7.
-* Every other word of the read-only POST vocabulary, the side-effect words and
-  a few lifecycle verbs (`refund`, `redeem`, `renew`, `purge`, `clear`, `drop`,
-  `destroy`, `truncate`, `flush`, `wipe`, `logout`/`log-out`, `log-in`,
-  `sign-up`, `subscribe`, `unsubscribe`, `follow`, `confirm`, `verify`,
-  `resend`, `retry`, `kill`, `ban`, `unlock`, `rotate`, `accept`, `decline`,
-  `impersonate`, `run`, `reboot`, `restart`, `shutdown`, `abort`, `add`,
-  `register`, `sync`, `refresh`, `toggle`, `increment`, `grant`, `invite`,
-  `checkout`, `merge`, `move`, `upsert`, `archive`, `block`, `endsession`,
-  `pause`, `suspend`, `deploy`, `rollback`/`roll-back`, `tear-down`, `opt-out`,
-  `capture`, `void`, `dismiss`, `acknowledge`, `vote`, `join`, `release`, `lock`,
-  `claim`, `settle`, `replay`, `reindex`, `regenerate`, `evict`, `erase`,
-  `expire`, `freeze`, `migrate`, `escalate`, `drain`, `exec`, `broadcast`,
-  `upvote`, `copy`, `fork`, `mark-as-read` and others; the
-  full list is `core.scan_safety._SIDE_EFFECT_ACTIONS` and
+* Every other word of the read-only POST vocabulary, the side-effect words and a
+  few lifecycle verbs (`refund`, `charge`, `payout`, `redeem`, `renew`, `purge`,
+  `clear`, `drop`, `destroy`, `truncate`, `flush`, `wipe`, `logout`/`log-out`,
+  `log-in`, `sign-up`, `subscribe`, `unsubscribe`, `follow`, `confirm`,
+  `verify`, `resend`, `retry`, `kill`, `ban`, `unlock`, `rotate`, `accept`,
+  `decline`, `impersonate`, `run`, `reboot`, `restart`, `shutdown`, `abort`,
+  `add`, `register`, `sync`, `refresh`, `toggle`, `increment`, `grant`,
+  `invite`, `checkout`, `merge`, `move`, `upsert`, `archive`, `block`,
+  `endsession`, `pause`, `suspend`, `deploy`, `rollback`/`roll-back`,
+  `tear-down`, `opt-out`, `capture`, `void`, `dismiss`, `acknowledge`, `vote`,
+  `join`, `release`, `lock`, `claim`, `settle`, `replay`, `reindex`,
+  `regenerate`, `evict`, `erase`, `expire`, `freeze`, `migrate`, `escalate`,
+  `drain`, `exec`, `broadcast`, `upvote`, `copy`, `fork`, `mark-as-read` and
+  others; the full list is `core.scan_safety._SIDE_EFFECT_ACTIONS` and
   `_SIDE_EFFECT_PHRASES`) counts in its base form in a path piece, a filled
   value or an operationId: `/payments/{id}/refund`, `/cache/purge`,
   `purgeCache`, `/docs/{id}/archive`. For GET and HEAD its plurals and -ing
@@ -308,29 +308,31 @@ POST may only be stricter.
   `refund`); a declared read-only POST refuses any such identifier. Folding is
   applied after NFKC normalization, so full-width and mathematical letters
   read as the ASCII words they show.
-* Action homographs: `close`, `resume`, `resolve`, `complete`, `reverse`,
-  `end`, `leave`, `test`, `fire`, `scale`, `star` and `post` are not vocabulary
-  words, as they are also common read nouns; each lists the objects it acts on
-  and the objects it reads (`core.scan_safety._HOMOGRAPH_ACTION_OBJECTS`,
-  `_HOMOGRAPH_READ_OBJECTS`). With an object it acts on, such a word is an
-  action anywhere in a path piece or an identifier (`close-ticket`,
-  `chat.postMessage`, `closeTicket`, `closeaccount`, `Tickets_Close`) and in
-  prose as an imperative or third-person verb with a determiner or such an
-  object ("Resolve an incident", "Permanently closes the account"; "Resolve a
-  hostname" reads). Alone, or at the end of a short piece, it is an action in
-  the last path segment or the one before it (`/accounts/{id}/close`,
-  `/tickets/close/{id}`, `close.json`), unless in `read_only_risk()` the
-  operation's operationId or summary leads with a read action and names the
-  word (`readAppsV1NamespacedDeploymentScale`, "Check if a gist is starred",
-  `getCandidateResume`) or pairs it with an object it reads
-  (`resolveHostname`). Under `classify_read_operation()`, such a metadata
-  clearance (`specification_metadata_clearance`) still requires read evidence in
-  the operationId itself (with no write veto in the summary, or an operationId
-  that pairs the word with an object it reads); a summary alone leaves the
-  operation UNKNOWN. A plural, a noun compound, or a read action,
-  test, timing word or number before it make it a read (`/posts/{id}`,
-  `closePrice`, `test-results`, `leave-requests`, `get-post-comments`,
-  "100% complete").
+* Action homographs: `close`, `open`, `resume`, `resolve`, `complete`,
+  `reverse`, `end`, `leave`, `test`, `fire`, `scale`, `star` and `post` are not
+  vocabulary words, as they are also common read nouns; each lists the objects
+  it acts on and the objects it reads
+  (`core.scan_safety._HOMOGRAPH_ACTION_OBJECTS`, `_HOMOGRAPH_READ_OBJECTS`).
+  With an object it acts on, such a word is an action anywhere in a path piece
+  or an identifier (`close-ticket`, `chat.postMessage`, `closeTicket`,
+  `closeaccount`, `Tickets_Close`) and in prose as an imperative or third-person
+  verb with a determiner or such an object ("Resolve an incident", "Permanently
+  closes the account"; "Resolve a hostname" reads). `open` acts only on a single
+  object (`openTicket`, "Open the ticket"); with a plural it is the adjective
+  and reads (`openTrades`, `openOrders`, "Open tickets for the account"). Alone,
+  or at the end of a short piece, it is an action in the last path segment or
+  the one before it (`/accounts/{id}/close`, `/tickets/close/{id}`,
+  `close.json`), unless in `read_only_risk()` the operation's operationId or
+  summary leads with a read action and names the word
+  (`readAppsV1NamespacedDeploymentScale`, "Check if a gist is starred",
+  `getCandidateResume`) or pairs it with an object it reads (`resolveHostname`).
+  Under `classify_read_operation()`, such a metadata clearance
+  (`specification_metadata_clearance`) still requires read evidence in the
+  operationId itself (with no write veto in the summary, or an operationId that
+  pairs the word with an object it reads); a summary alone leaves the operation
+  UNKNOWN. A plural, a noun compound, or a read action, test, timing word or
+  number before it make it a read (`/posts/{id}`, `closePrice`, `test-results`,
+  `leave-requests`, `get-post-comments`, "100% complete").
 * A singular noun-homograph resource name followed by an identifier
   (`/refund/{id}`, `/run/{id}`, `/checkout/{id}`) clears `read_only_risk()`
   when the operationId or summary leads with a read action and names it
@@ -529,7 +531,8 @@ A refusal is reported, never sent:
   operationId (and no write veto in the summary) that names the word or pairs it
   with an object it reads: `GET /gists/{id}/star`,
   `GET /dns/resolve`, `GET /candidates/{id}/resume`, `GET /geocode/reverse`,
-  `GET /employees/{id}/leave`, `GET /quotes/{id}/close`, Slack `auth.test`,
+  `GET /employees/{id}/leave`, `GET /quotes/{id}/close`, `GET /reports/open`,
+  Slack `auth.test`,
   `/api/test`, `/post/{id}`; a transport built without the specification
   refuses every such concrete path. A singular resource named after a
   noun-homograph word without such read evidence (`/refund/{id}`,

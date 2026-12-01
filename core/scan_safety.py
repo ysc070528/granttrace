@@ -270,14 +270,15 @@ _CLAUSE_DETERMINERS = ("a", "an", "the", "this", "that", "these", "those", "all"
 # an imperative or third-person clause with an object. A declared read-only POST refuses them as
 # well. Base forms only.
 _CORE_SIDE_EFFECT_ACTIONS = (
-    "refund", "redeem", "renew", "purge", "clear", "drop", "destroy", "logout", "logoff", "signout", "signoff",
+    "refund", "charge", "payout", "redeem", "renew", "purge", "clear", "drop", "destroy", "logout", "logoff", "signout", "signoff",
     "unsubscribe", "confirm", "verify", "resend", "retry", "kill", "ban", "unban", "unblock", "unlock",
     "rotate", "accept", "decline", "impersonate", "truncate", "flush", "wipe", "run", "rerun", "reboot",
     "restart", "shutdown", "abort", "unarchive", "unlink", "unregister", "deregister",
     "ensure", "provision", "spawn", "materialize", "materialise",
     # Lifecycle, moderation and processing actions outside the POST vocabulary. Not here because they
     # are also common read nouns in APIs: leave (balances), resume (a CV), close (a closing price),
-    # end (end users), reverse (reverse geocoding), complete ("Complete list of ...").
+    # open (opening hours, open orders), end (end users), reverse (reverse geocoding), complete
+    # ("Complete list of ..."). They are action homographs (_HOMOGRAPH_ACTION_OBJECTS).
     "archive", "block", "endsession", "pause", "suspend", "deploy", "rollback", "teardown", "capture", "void",
     "dismiss", "acknowledge", "vote", "join", "like", "ack", "expire", "lock", "claim", "consume", "dequeue",
     "regenerate", "reindex", "rebuild", "recalculate", "reprocess", "replay", "resubmit", "redeliver", "release",
@@ -333,7 +334,7 @@ _NOUN_HOMOGRAPHS = frozenset({
     "patch", "checkout", "invite", "clone", "add", "grant", "register", "toggle", "increment", "decrement",
     "deploy", "vote", "rollback", "teardown", "follow", "capture", "refresh", "archive", "sync", "merge", "move",
     "like", "lock", "claim", "replay", "release", "quarantine", "chargeback", "ship", "freeze", "copy", "fork",
-    "silence",
+    "silence", "charge", "payout",
 })
 # Noun homographs that also take records as their object: archive-logs, sync-records and
 # merge-records are actions, archive-status and merge_requests are noun compounds.
@@ -382,7 +383,13 @@ def _third_person(verbs: tuple[str, ...]) -> set[str]:
 
 
 _SIDE_EFFECT_BASE = frozenset(_SIDE_EFFECT_ACTIONS) | frozenset(_SIDE_EFFECT_PHRASES)
-_SIDE_EFFECT_THIRD = frozenset(_third_person(_SIDE_EFFECT_ACTIONS)) | frozenset(_SIDE_EFFECT_PHRASES.values())
+# "payout" is a verb in identifiers and paths (payoutAccount, /accounts/{id}/payout); in prose the verb
+# is "pay out" (already an action through "pay"), and "payouts" is the plural noun ("Returns a list of
+# payouts sent to bank accounts or payouts that Stripe sent to you"), so it has no prose third person.
+_PROSE_NOUN_ONLY = frozenset({"payout"})
+_SIDE_EFFECT_THIRD = (frozenset(_third_person(tuple(verb for verb in _SIDE_EFFECT_ACTIONS
+                                                    if verb not in _PROSE_NOUN_ONLY)))
+                      | frozenset(_SIDE_EFFECT_PHRASES.values()))
 _SIDE_EFFECT_ING = frozenset(
     {(verb[:-1] if verb.endswith("e") else verb) + "ing" for verb in _SIDE_EFFECT_ACTIONS}
     | {verb + verb[-1] + "ing" for verb in _SIDE_EFFECT_ACTIONS if verb in _DOUBLED_FINAL}
@@ -525,7 +532,16 @@ def _medial_action(words: str) -> bool:
 # position tells (the last piece of a path, or the piece before it), the operation is refused unless
 # its metadata leads with a read action and names the word (_read_evidence).
 _EVERY_OBJECT = frozenset({"all", "everything", "every"})
+# "open" acts on a single object (openTicket, "Open the ticket", /tickets/{id}/open); with a plural it
+# is the adjective (openTrades, openOrders, "Open tickets for the account"), so only singulars act.
+_OPEN_ACTION_OBJECTS = frozenset({
+    "account", "ticket", "issue", "incident", "case", "position", "order", "trade", "session", "connection",
+    "thread", "conversation", "dispute", "channel", "room", "chat", "pr", "door", "gate", "lock", "valve", "tab",
+    "batch", "period", "poll", "survey", "sprint", "milestone", "deal", "loan", "alert", "subscription", "window",
+    "drawer", "shift", "file", "stream", "port", "box",
+})
 _HOMOGRAPH_ACTION_OBJECTS: Dict[str, FrozenSet[str]] = {
+    "open": _OPEN_ACTION_OBJECTS,
     "close": _plurals("account", "ticket", "issue", "incident", "case", "position", "order", "session",
                       "connection", "thread", "conversation", "deal", "period", "loan", "alert", "poll", "survey",
                       "sprint", "milestone", "channel", "room", "chat", "pr", "dispute", "subscription", "tab",
@@ -558,6 +574,9 @@ _HOMOGRAPH_ACTION_OBJECTS: Dict[str, FrozenSet[str]] = {
                      "job", "event", "announcement", "article", "status", "listing", "transaction", "invoice"),
 }
 _HOMOGRAPH_READ_OBJECTS: Dict[str, FrozenSet[str]] = {
+    "open": (_plurals(*_OPEN_ACTION_OBJECTS) - _OPEN_ACTION_OBJECTS)
+    | _plurals("price", "hour", "time", "date", "interest", "status", "state", "count", "api", "id", "source",
+               "graph", "rate", "value", "level", "market") | frozenset({"data", "banking"}),
     "close": _plurals("price", "time", "date", "value", "quote", "rate", "level", "auction"),
     "resume": _plurals("pdf", "file", "document", "text", "url", "link", "download", "profile", "template"),
     "resolve": _plurals("hostname", "host", "name", "domain", "address", "dns", "reference", "symbol", "url", "uri",
