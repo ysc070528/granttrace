@@ -206,9 +206,10 @@ PUT 的配置能解析不表示可执行。普通外部 PUT 始终受权威状�
 
 - **WRITE**：有写入信号（路径动作词、查询或请求体中的写入开关、方法改写，或 operationId、summary、
   description 中的写入措辞），扫描拒绝；
-- **READ**：没有写入信号，且有一致的读取证据：operationId 的方法部分（按命名空间解析，如 `repos/get`、
-  `BillingService.getInvoice`、`Orders_GetById`）以读取动词开头，summary 若以 ASCII 单词开头也须以读取动词开头。
-  只有 summary 不构成读取证据；扫描发送；
+- **READ**：没有写入信号，且 operationId 提供读取证据：其方法部分（按命名空间解析，如 `repos/get`、
+  `BillingService.getInvoice`、`Orders_GetById`）以读取动词开头。summary 不提供读取证据，只在命中写入或副作用规则时否决，
+  不要求以读取动词开头：名词短语（"User details"）照常读取，用策略词表以外的措辞或被动语态描述的写入
+  （"The job is permanently deleted"）也不会被识别；扫描发送；
 - **UNKNOWN**：两者都没有，例如没有 operationId，或 operationId 以其他词开头（`completeCart`、`payrent`）。
   扫描**默认拒绝**（`safety_signal: unverified_read`）。
 
@@ -363,8 +364,9 @@ POST 在 HTTP 语义上不是只读的。只有同时满足以下条件，GrantT
 2. 提供请求体：`body`（每个身份原样发送的字面请求体），或 `identity_bodies`（见下）；
 3. 操作的路径、operationId 或 summary 以读取动作开头（如 search、query、lookup、find、get、list），
    且路径、operationId、summary、description 都不表明修改（create、update、delete、add、register、
-   login、send、approve 等），具体路径值（如 `{id}` 填入的值）同样不得表明修改；此外 operationId 须提供一致的读取证据
-   （方法部分以读取动词开头，summary 若有也须一致），否则该 POST 为 UNKNOWN，只有列入 `read_authorizations` 才会发送
+   login、send、approve 等），具体路径值（如 `{id}` 填入的值）同样不得表明修改；此外 operationId 须提供读取证据
+   （方法部分以读取动词开头；summary 不提供读取证据，只在命中写入或副作用规则时否决，用词表以外的措辞或被动语态描述的写入不会被识别），
+   否则该 POST 为 UNKNOWN，只有列入 `read_authorizations` 才会发送
    （见[只读授权](#只读授权read_authorizations)）；
 4. 读取动作不能"洗白"组合名称：`getOrCreateCart`、`findOrCreateUser`、`fetchOrGenerateKey`、
    `getOrInitializeSession`、`findOrInsertRow`、`getAndSet`、`getOrPut`、`getOrRefreshToken`、

@@ -1,0 +1,76 @@
+"""The documented summary rule is the rule core.scan_safety.read_evidence applies (D2).
+
+A summary never supplies read evidence and does not have to lead with a read verb: it vetoes a
+GET, HEAD or declared read-only POST only when it matches an existing write or side-effect rule.
+README.md and SECURITY.md say so; README.zh-CN.md and docs/configuration.md said that the summary
+must describe a read, lead with a read verb or agree with the operationId, which promised that
+operations the policy sends would be refused. No current document may say that, in either language.
+"""
+
+from __future__ import annotations
+
+import re
+import unittest
+from pathlib import Path
+
+from core.scan_safety import classify_read_operation
+
+ROOT = Path(__file__).resolve().parents[1]
+
+# Records of earlier reviews and releases describe what was true then.
+RECORDS = ("docs/history/", "docs/audits/", "tests/data/", "CHANGELOG.md")
+
+# A summary that "must" (须) be read or consistent, or that "states a read" (表明读取), in Chinese;
+# the two English phrasings the read policy replaced.
+OVERSTATEMENTS = (
+    re.compile(r"summary[^。；\n]{0,30}须[^。；\n]{0,12}(读取|一致)"),
+    re.compile(r"summary[^。；\n]{0,12}表明读取"),
+    re.compile(r"operationId \(and summary, if it has one\) describe a read"),
+    re.compile(r"its summary if present, lead with a read verb"),
+)
+
+
+def current_documents():
+    for path in sorted(ROOT.rglob("*.md")):
+        relative = path.relative_to(ROOT).as_posix()
+        if relative.startswith((".", "build/", "dist/")) or "/." in relative:
+            continue
+        if relative.startswith(RECORDS):
+            continue
+        yield relative, " ".join(path.read_text(encoding="utf-8").split())
+
+
+class SummaryRuleDocumentationTests(unittest.TestCase):
+    def test_no_document_requires_the_summary_to_describe_a_read(self) -> None:
+        for relative, text in current_documents():
+            for pattern in OVERSTATEMENTS:
+                with self.subTest(document=relative, pattern=pattern.pattern):
+                    self.assertIsNone(pattern.search(text))
+
+    def test_every_language_states_the_summary_is_only_a_veto(self) -> None:
+        readme_zh = " ".join((ROOT / "README.zh-CN.md").read_text(encoding="utf-8").split())
+        configuration = " ".join((ROOT / "docs/configuration.md").read_text(encoding="utf-8").split())
+        self.assertIn("a summary can only veto it", " ".join((ROOT / "README.md").read_text(encoding="utf-8").split()))
+        self.assertIn("A summary is only a veto, never read evidence", " ".join(
+            (ROOT / "SECURITY.md").read_text(encoding="utf-8").split()))
+        self.assertIn("只有 operationId 以读取动词开头的 GET 才会发送；summary 只能否决", readme_zh)
+        # The READ class and the read-only POST conditions both state the veto and its limit.
+        self.assertEqual(configuration.count("summary 不提供读取证据，只在命中写入或副作用规则时否决"), 2)
+        self.assertIn("被动语态", configuration)
+
+    def test_the_operations_the_old_wording_refused_are_read(self) -> None:
+        # If the policy ever starts reading these summaries, the documents above must change with it.
+        for method, path, operation_id, summary in (
+            ("GET", "/users/{id}", "getUser", "User details"),
+            ("GET", "/jobs/{id}", "getJob", "The job is permanently deleted"),
+            ("POST", "/api/documents/search", "searchDocuments", "Document filter criteria"),
+        ):
+            with self.subTest(operation_id=operation_id, summary=summary):
+                decision = classify_read_operation(
+                    {"method": method, "path": path, "operation_id": operation_id, "summary": summary})
+                self.assertEqual(decision["risk_class"], "READ")
+                self.assertEqual(decision["authorization_source"], "policy:read_evidence")
+
+
+if __name__ == "__main__":
+    unittest.main()
