@@ -120,9 +120,20 @@ class BOPLAPolicyTests(unittest.TestCase):
                 self.assertEqual(Verdict.SUSPICIOUS, self.evaluate(other)["verdict"])
 
     def test_clean_denial_is_only_local_secure_with_valid_rule_and_baseline(self):
-        result = self.evaluate(response({"error": "Forbidden"}, 403))
+        result = self.evaluate(response({"error": "Forbidden"}, 403),
+                               anonymous=response({"error": "Unauthorized"}, 401))
         self.assertEqual(Verdict.SECURE, result["verdict"])
         self.assertTrue(result["evidence"]["denial_body_clean"])
+        # Without a Visitor self baseline, missing or broken Anonymous controls cannot conclude SECURE.
+        self.assertEqual(Verdict.INCONCLUSIVE, self.evaluate(response({"error": "Forbidden"}, 403))["verdict"])
+        self.assertEqual(Verdict.INCONCLUSIVE, self.evaluate(
+            response({"error": "Forbidden"}, 403),
+            anonymous=response({"error": "Unauthorized"}, 401, error="connection reset"),
+        )["verdict"])
+        self.assertEqual(Verdict.INCONCLUSIVE, self.evaluate(
+            response({"error": "Forbidden"}, 403),
+            anonymous=HTTPResult(403, '{"error":"Forbidden"', truncated=True),
+        )["verdict"])
 
     def test_empty_missing_masked_or_unfinished_data_is_inconclusive(self):
         for value in (None, "", True, "***", "SYNTHETIC-owner-***"):

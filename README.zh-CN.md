@@ -30,8 +30,9 @@ GitHub 只显示其 HTML 源码，请下载原始文件后用浏览器打开。
 - **看证据，不看状态码。** 只有 Owner 自身请求返回有效响应、Anonymous 请求被明确拒绝、
   且 Visitor 的响应包含 Owner 资源的具体值或标识时，BOLA 才判为 `CONFIRMED`。
   证据不足时判为 `SUSPICIOUS` 或 `INCONCLUSIVE`，不会算作漏洞。
-- **默认安全。** 扫描只读。只有 operationId（以及 summary，如果有）表明读取的 GET 才会发送。
-  路径、operationId 或描述带有副作用语义的 GET 在请求前跳过；没有这种读取证据（UNKNOWN）的
+- **默认安全。** 扫描只读。只有 operationId 具备读取证据（以读取动词开头，或将动作同形词与读取对象搭配）的 GET 才会发送；
+  summary 不能把 UNKNOWN 操作变为读取：命中写入规则时会否决，在 operationId 已以读取动词开头时也可参与消解路径同形词歧义
+  （`specification_metadata_clearance`）。路径、operationId 或描述写出策略能识别的副作用的操作在请求前跳过；没有这种读取证据（UNKNOWN）的
   操作同样跳过，除非你显式授权（`read_authorizations`，或对 GET 使用
   `--authorize-unverified-reads`），每个获授权的操作都会列在计划和报告中。任何授权都不会放行
   路径、查询参数、请求体或方法改写信号；对外部目标的写入一律拒绝。

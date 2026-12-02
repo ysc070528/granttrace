@@ -443,7 +443,8 @@ class RbacEvidenceTests(_Base):
         policy = {"required_role": "administrator", "private_data_paths": ["setting"]}
         cases = {
             "clean_403": (HTTPResult(status=403, body=json.dumps({"error": "Forbidden"})), "DENIED", "SECURE"),
-            "clean_401": (HTTPResult(status=401, body=DENIED), "DENIED", "SECURE"),
+            # 401 says the role's credential was not accepted: a denial, but no authorization decision (IND-05).
+            "clean_401": (HTTPResult(status=401, body=DENIED), "DENIED", "INCONCLUSIVE"),
             "no_content": (HTTPResult(status=204, body=""), "EMPTY", "INCONCLUSIVE"),
             "not_found": (HTTPResult(status=404, body=json.dumps({"error": "Not found"})), "HTTP_404", "INCONCLUSIVE"),
             "login_page": (HTTPResult(status=200, body="<html>Sign in</html>"), "UNREADABLE", "INCONCLUSIVE"),

@@ -289,6 +289,13 @@ class RealSpecOperationClassificationTests(unittest.TestCase):
     def test_write_verb_matrix_has_zero_downgrades_against_db1561e(self) -> None:
         patched_db1561e, git_db1561e = _build_db1561e_reference_decision()
         verbs = sorted(set(scan_safety._ACTIONS) | set(scan_safety._SIDE_EFFECT_ACTIONS))
+        # The reconstruction uses the current vocabulary, so it can reproduce the git module only for the
+        # verbs db1561e already had; a word added later (charge, payout) has no db1561e decision to match.
+        # Every verb is still checked for downgrades against the reconstruction below.
+        git_verbs: set = set()
+        if git_db1561e is not None:
+            git_globals = git_db1561e.__globals__
+            git_verbs = set(git_globals["_ACTIONS"]) | set(git_globals["_SIDE_EFFECT_ACTIONS"])
         downgrades_by_mode: Dict[bool, List[Tuple[str, str, str, str, str]]] = {False: [], True: []}
         refuse_to_allow_by_mode: Dict[bool, List[Tuple[str, str, str, str, str]]] = {False: [], True: []}
         for verb in verbs:
@@ -296,7 +303,7 @@ class RealSpecOperationClassificationTests(unittest.TestCase):
                 ep = {"method": "GET", "path": path, "operation_id": op_id, "summary": "", "description": ""}
                 for blanket in (False, True):
                     base_dec = patched_db1561e(ep, blanket=blanket)
-                    if git_db1561e is not None:
+                    if git_db1561e is not None and verb in git_verbs:
                         git_dec = git_db1561e(ep, blanket=blanket)
                         self.assertEqual(
                             (git_dec["risk_class"], bool(git_dec["allowed"])),

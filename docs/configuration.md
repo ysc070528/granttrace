@@ -73,7 +73,7 @@ OpenAPI 描述接口合同；validator 检查配置结构及支持的语义。�
 - 404 正文为空，或只是“未找到”类拒绝：`{"detail": "Not found."}`、`{"status": "fail", "message": "Book not found!"}`、`{"code": 404, "message": "Resource not found"}`、Problem Details（`title: "Not Found"`、`status: 404`）等，消息须完整匹配 “not found / does not exist / no such …” 等语法，最多含一个表示资源类型的单词；
 - 正文中没有任何 Owner 响应里的值（例如 `"alice not found"` 在 Owner 名为 alice 时不算）。
 
-不满足时 404 保持默认含义。满足时 BOLA 可得出 `SECURE`（置信度 0.95，低于明确的 401/403），匿名 404 也可作为 BOLA 确认和认证检查所需的干净拒绝基线；同一操作的 Broken Authentication、BFLA 和集合检查一并适用，BOPLA 字段规则不受影响。证据中记录 `not_found_is_denial: true`，被采纳的 404 显示为 `AUTH_DENIED`，理由写明该设置。
+不满足时 404 保持默认含义。满足时 BOLA 可得出 `SECURE`（置信度 0.95，低于明确的 403），匿名 404 也可作为 BOLA 确认和认证检查所需的干净拒绝基线；同一操作的 Broken Authentication、BFLA 和集合检查一并适用，BOPLA 字段规则不受影响。证据中记录 `not_found_is_denial: true`，被采纳的 404 显示为 `AUTH_DENIED`，理由写明该设置。
 
 ## 新增只读检测的证据策略
 
@@ -206,9 +206,12 @@ PUT 的配置能解析不表示可执行。普通外部 PUT 始终受权威状�
 
 - **WRITE**：有写入信号（路径动作词、查询或请求体中的写入开关、方法改写，或 operationId、summary、
   description 中的写入措辞），扫描拒绝；
-- **READ**：没有写入信号，且有一致的读取证据：operationId 的方法部分（按命名空间解析，如 `repos/get`、
-  `BillingService.getInvoice`、`Orders_GetById`）以读取动词开头，summary 若以 ASCII 单词开头也须以读取动词开头。
-  只有 summary 不构成读取证据；扫描发送；
+- **READ**：没有写入信号，且 operationId 提供读取证据：其方法部分（按命名空间解析，如 `repos/get`、
+  `BillingService.getInvoice`、`Orders_GetById`）以读取动词开头，或将动作同形词与读取对象搭配（如 `openPrice`、
+  `resolveHostname`）。summary 不能把 UNKNOWN 操作变为读取：命中写入或副作用规则时会否决，在 operationId 已以读取动词开头时
+  也可用于解除路径中的可消歧同形词（记为 `specification_metadata_clearance`），
+  不要求以读取动词开头：名词短语（"User details"）照常读取，用策略词表以外的措辞或被动语态描述的写入
+  （"The job is permanently deleted"）也不会被识别；扫描发送；
 - **UNKNOWN**：两者都没有，例如没有 operationId，或 operationId 以其他词开头（`completeCart`、`payrent`）。
   扫描**默认拒绝**（`safety_signal: unverified_read`）。
 
@@ -302,7 +305,9 @@ PUT 的配置能解析不表示可执行。普通外部 PUT 始终受权威状�
 - 控制台打印 `[WARN] identity_isolation.shared_gateway_headers authorizes ...`。
 - JSON 报告和 `--dry-run` 计划增加顶层 `identity_isolation`：`shared_gateway_headers`（配置授权的名称）、`shared_in_scan`（本次实际以相同值共享的名称）、`"authorized_by": "configuration"`、`"backend_identity_binding": "unverified"` 和说明文字。
 - HTML 报告在范围提示前显示“身份隔离提示：共享网关请求头已获配置授权，但后端身份绑定未验证”。
-- 结论解读：若后端只按共享请求头识别调用者，多个身份会被当成同一调用者，可能出现 `CONFIRMED` 或 `SUSPICIOUS`（需人工确认），也可能因基线失败而 `INCONCLUSIVE`；不会因此出现 `SECURE`，因为 `SECURE` 要求同一请求上不同身份得到不同的授权结果。凭据失效导致的虚假 `SECURE` 不在此规则范围内（见下文）。
+- 结论解读：若后端只按共享请求头识别调用者，多个身份会被当成同一调用者，可能出现 `CONFIRMED` 或 `SUSPICIOUS`（需人工确认），也可能因基线失败而 `INCONCLUSIVE`。
+- Anonymous 不发送共享请求头（或发送的值不同）时，网关可能因缺少该请求头而拒绝它，这种拒绝不能说明操作要求每个身份的独立凭据。因此在 Owner 发送该请求头的操作上，`BROKEN_AUTH` 和以 Anonymous 为主体的 BOPLA 字段规则记为 `INCONCLUSIVE`（`decision_evidence.anonymous_without_shared_gateway_header: true`），不记为 `SECURE`；这些操作的认证要求本次未得到检验。
+- 其他 `SECURE` 结论要求发送相同共享请求头的身份得到不同的授权结果，只按共享请求头识别调用者的后端不会产生这种结果。凭据失效的处理见下文。
 
 升级说明：此前接受的配置若让多个身份以相同值发送可能识别调用者的请求头（例如共享的 `X-API-Key`、`X-Gateway-Token`、`Ocp-Apim-Subscription-Key`），现在会在配置验证和构造时被拒绝（退出码 2），不发送任何请求。处理方式：为每个身份配置各自的值；或确认它是应用级网关密钥后，在规范中声明它并让每个操作同时要求每个身份的独立凭据，再把它列入 `identity_isolation.shared_gateway_headers`。不要通过让 Visitor 省略该请求头来绕过：缺少网关密钥的请求会被拒绝，这种拒绝可能被误读为授权拒绝。
 
@@ -312,7 +317,10 @@ PUT 的配置能解析不表示可执行。普通外部 PUT 始终受权威状�
 - 未定义的方案名、查询参数中的 API Key 和 mutual TLS 不参与必需凭据判断；与共享网关请求头同在一个备选项时，共享授权会被拒绝。
 - 名称不像凭据、但后端用来识别调用者的请求头（例如自定义的 `X-Account`）不在默认拒绝范围内；如有此类请求头，请为每个身份配置不同的值，或把它列入 `auth_header_names`。
 - 两份不同的凭据可能属于同一账户。对已正确授权的 API，Visitor 自有资源基线会失败，BOLA 记为 `INCONCLUSIVE`；角色探测没有这种基线，低权限角色若实际是特权账户，会被确认为 RBAC 违规。
-- 会话失效、被撤销或被服务端拒绝时，Visitor 与角色探测返回的 401 仍会被当作拒绝（可能是虚假的 `SECURE`）：对象级 BOLA 有 Visitor 自有资源基线时记为 `INCONCLUSIVE`；集合 BOLA 与角色探测没有这种基线，可能得出虚假的 `SECURE`。
+- 拒绝只有在服务端接受了该身份凭据时才是授权证据。集合 BOLA、BFLA、RBAC 角色探测和 Visitor 的 BOPLA 字段规则在同一批次中没有有效的 Visitor 自有资源基线；这时 Visitor 或角色的请求若得到 401（服务端未接受凭据：失效、被撤销或格式错误），或得到与 Anonymous 相同的拒绝（状态码相同，响应体除 `request_id`、`trace_id`、`timestamp` 等逐请求追踪字段外也相同；
+  这类字段只在干净的 JSON 拒绝体或 RFC 9457 问题详情中忽略），记为 `INCONCLUSIVE`（`reason_category: missing_baseline`，`decision_evidence.subject_denied_with_401` 或 `subject_denial_same_as_anonymous`），不记为 `SECURE`。对象级 BOLA、对象操作上的 BFLA 和带自有资源基线的字段规则由有效的自有资源基线证明凭据被接受，可豁免与 Anonymous 相同的非 401 拒绝；但跨资源请求得到 401 时，无论自有资源基线如何都记为 `INCONCLUSIVE`（`subject_denied_with_401`）。
+- 同一批次的请求按 Owner、Visitor 跨资源请求、Anonymous、Visitor 自有资源基线的顺序发送：凭据若在两次 Visitor 请求之间失效，自有资源基线随之失败，检查记为 `INCONCLUSIVE`。有效的自有资源基线只说明凭据在那次较晚的请求中被接受，不能说明跨资源请求时也被接受，例如自有资源端点本身不校验凭据（无需认证即可读取），或令牌在跨资源请求发送时尚未生效。
+- 仍然存在的限制：服务端对失效凭据的拒绝如果既不是 401、又与 Anonymous 收到的拒绝不同（例如 Anonymous 得到 401，失效凭据得到内容不同的 403），仍会被当作授权拒绝；同一批次有有效的自有资源基线时，任何非 401 的拒绝同样如此。API 若对 Anonymous 和无权限的有效身份返回相同的拒绝，没有自有资源基线的上述检查只能记为 `INCONCLUSIVE`。
 
 ## 配置语义校验与 IDE Schema 支持
 
@@ -360,8 +368,9 @@ POST 在 HTTP 语义上不是只读的。只有同时满足以下条件，GrantT
 2. 提供请求体：`body`（每个身份原样发送的字面请求体），或 `identity_bodies`（见下）；
 3. 操作的路径、operationId 或 summary 以读取动作开头（如 search、query、lookup、find、get、list），
    且路径、operationId、summary、description 都不表明修改（create、update、delete、add、register、
-   login、send、approve 等），具体路径值（如 `{id}` 填入的值）同样不得表明修改；此外 operationId 须提供一致的读取证据
-   （方法部分以读取动词开头，summary 若有也须一致），否则该 POST 为 UNKNOWN，只有列入 `read_authorizations` 才会发送
+   login、send、approve 等），具体路径值（如 `{id}` 填入的值）同样不得表明修改；此外 operationId 须提供读取证据
+   （方法部分以读取动词开头；summary 不提供读取证据，只在命中写入或副作用规则时否决，用词表以外的措辞或被动语态描述的写入不会被识别），
+   否则该 POST 为 UNKNOWN，只有列入 `read_authorizations` 才会发送
    （见[只读授权](#只读授权read_authorizations)）；
 4. 读取动作不能"洗白"组合名称：`getOrCreateCart`、`findOrCreateUser`、`fetchOrGenerateKey`、
    `getOrInitializeSession`、`findOrInsertRow`、`getAndSet`、`getOrPut`、`getOrRefreshToken`、
@@ -426,6 +435,9 @@ POST 在 HTTP 语义上不是只读的。只有同时满足以下条件，GrantT
 - 不以"资源不存在"为条件的写入描述，如 "Each search increments the quota"；
 - "export" 按读取（下载）处理：`queryAndExport`、"Search or export reports" 不会拒绝；
 - 过滤条件中的动作字段，如 `{"filter": {"action": "delete"}}`、`?action=delete`，会按写入拒绝（保守处理）；
+  动作开关（`action`、`op`、`command`、`mode` 等）的值若是 open、close 这类同形动作词加其作用对象
+  （`?action=openTicket`、`{"op": "closeAccount"}`）同样拒绝；单独的状态过滤值（`?mode=open`、`?status=closed`）
+  或其读取对象（`?action=openOrders`）照常发送；
 - 幂等（`Idempotency-Key`、PUT 语义）不代表只读，GrantTrace 从不据此放行。
 
 ### 2. 敏感字段线索（BOPLA 启发式）

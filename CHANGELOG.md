@@ -35,16 +35,33 @@ read the upgrade and compatibility notes before upgrading from 2.7.1.
 - A target with an action in an earlier path segment, which was a warning
   (`target_path_prefix`), is now refused; authorize the exact path with
   `--allow-action-target-path <target path>`.
+- Some results that were SECURE are now INCONCLUSIVE, because the denial they
+  rested on does not show an authorization decision (see Security): collection
+  BOLA, BFLA, the RBAC role probes and the Visitor's BOPLA field rules when the
+  Visitor's or the role's request was answered with 401, or with the denial
+  Anonymous received (apart from per-request tracing members such as
+  `request_id` or `timestamp`), and no Visitor own-resource baseline in the same batch shows
+  that its credential was accepted; object BOLA, BFLA on an object operation
+  and the Visitor's field rules there when the Visitor's cross-resource request
+  was answered with 401, whatever its own-resource baseline shows; and BROKEN_AUTH and the Anonymous BOPLA
+  field rules where the Owner sends an authorized shared gateway header that
+  Anonymous does not. Compared with an earlier report, these checks are no
+  longer conclusive.
 - New JSON fields, all additive: the top-level `read_authorization` of the
   dry-run plan and of the scan's `--export-json` report (always present there)
   and `target_path_authorization` (only when a target path was authorized), and
   each plan operation's `risk_class` and, when allowed, `authorization_source`.
+  A BROKEN_AUTH or BOPLA record whose Anonymous request lacked an authorized
+  shared gateway header carries
+  `decision_evidence.anonymous_without_shared_gateway_header: true`, and a
+  record whose Visitor or role credential was not shown accepted carries
+  `subject_denied_with_401` or `subject_denial_same_as_anonymous`.
   The `granttrace demo` report is unchanged. `report_schema_version` is
   unchanged; consumers that ignore unknown keys need no change.
 - Without `GRANTTRACE_COMPARISON_KEY`, the demo produces the same console,
   HTML, JSON and SARIF output and exit codes as 2.7.1. Scans differ only as
-  described above: refused reads, the `read_authorization` record and the new
-  console lines. `--help` gains lines for `granttrace diff`,
+  described above and under Security: refused reads, results that are now
+  INCONCLUSIVE, the `read_authorization` record and the new console lines. `--help` gains lines for `granttrace diff`,
   `--authorize-unverified-reads` and `--allow-action-target-path`.
 - With the key set, JSON reports gain the top-level `comparison_context`;
   `report_schema_version` stays 2, so a consumer that rejects unknown keys
@@ -245,13 +262,13 @@ read the upgrade and compatibility notes before upgrading from 2.7.1.
   BROKEN_AUTH, BFLA, BOPLA, BOPLA_EXPOSURE and the RBAC records), not only the
   first; a record of that batch whose decision does not use the refused
   observation keeps its verdict and is marked `shared_observation_refused`.
-  A 401 for an expired or rejected credential is a response, not a refusal,
-  and is not covered (see `docs/read-only-request-policy.md`, Known limits).
+  A 401 for an expired or rejected credential is a response, not a refusal;
+  the entry on rejected credentials below describes how it is decided.
 - GET and HEAD read the base form of every word of the declared read-only
   POST vocabulary as an action, so the two methods share one vocabulary and
   differ only where POST is stricter (it also refuses the plural, third-person
-  and -ing forms in identifiers). This covers payment reversals (`refund`,
-  `redeem`, `renew`), clearing data (`purge`, `clear`, `drop`, `destroy`,
+  and -ing forms in identifiers). This covers payments and their reversals
+  (`charge`, `payout`, `refund`, `redeem`, `renew`), clearing data (`purge`, `clear`, `drop`, `destroy`,
   `truncate`, `flush`, `wipe`), sessions and subscriptions (`logout`, `log-in`,
   `sign-up`, `subscribe`, `unsubscribe`, `follow`), confirmation links
   (`confirm`, `verify`, `resend`, `retry`), the rest of the POST vocabulary
@@ -342,7 +359,7 @@ read the upgrade and compatibility notes before upgrading from 2.7.1.
   word (`/upload-gateway/api`) is a service name, and a bare action homograph
   segment (a `test` stage) is reported as a warning.
 - Words outside the vocabulary that are also common read nouns (`close`,
-  `resume`, `resolve`, `complete`, `reverse`, `end`, `leave`, `test`, `fire`,
+  `open`, `resume`, `resolve`, `complete`, `reverse`, `end`, `leave`, `test`, `fire`,
   `scale`, `star`, `post`) are read by what they act on. With an object they
   act on they are an action in any path piece, identifier or prose clause
   (`close-ticket`, `chat.postMessage`, `closeTicket`, `closeaccount`, "Resolve
@@ -511,6 +528,58 @@ read the upgrade and compatibility notes before upgrading from 2.7.1.
   be listed. The specification proves only what it declares, so the console,
   the JSON report, the dry-run plan and the HTML report mark such a scan with
   `"backend_identity_binding": "unverified"` under `identity_isolation`.
+- With an authorized shared gateway header, an Anonymous request that does not
+  send it, or sends another value, can be rejected by the gateway for the
+  missing header before the application checks authentication. On an operation
+  where the Owner sends the header, BROKEN_AUTH and the Anonymous BOPLA field
+  rules are therefore INCONCLUSIVE instead of SECURE
+  (`decision_evidence.anonymous_without_shared_gateway_header`), and the report
+  notices say so instead of stating that SECURE cannot occur. A backend that
+  identifies every holder of the key as the Owner was reported with SECURE
+  authentication; 2.7.1, which accepted such a shared key without any opt-in,
+  reports it the same way.
+- A denial of the Visitor's or a role's request concludes SECURE only when it
+  shows an authorization decision. Without a valid Visitor own-resource
+  baseline in the same batch (collection BOLA, BFLA, the RBAC role probes and
+  the Visitor's BOPLA field rules), a request answered with 401 Unauthorized,
+  whose credential the server did not accept, or with the denial Anonymous
+  received, is INCONCLUSIVE (`reason_category: missing_baseline`;
+  `decision_evidence.subject_denied_with_401` or
+  `subject_denial_same_as_anonymous`). Previously, and in 2.7.1, an expired,
+  revoked or ignored Visitor or role credential made these checks SECURE. A
+  denial is the one Anonymous received when it has the same status and body,
+  or, for a clean JSON denial or RFC 9457 problem body, when the bodies differ
+  only in the per-request tracing members a clean denial may carry
+  (`timestamp`, `request_id`, `trace_id` and their spellings), which
+  frameworks and gateways add to every response. An
+  API that gives Anonymous and a forbidden identity the same denial now gets
+  INCONCLUSIVE there. A valid Visitor own-resource baseline (object BOLA, BFLA
+  on an object operation and the Visitor's field rules there) still excuses the
+  denial Anonymous received, but a Visitor request answered with 401 is
+  INCONCLUSIVE whatever its own-resource baseline shows: the auditor sends the
+  cross-resource request before that baseline, and the baseline does not show
+  that the credential was accepted for it (an own-resource endpoint that checks
+  no credential, a token not yet valid when the cross-resource request was
+  sent). 2.7.1 reported these checks SECURE, also for an API that answers
+  another user's object with 401 instead of 403 or 404.
+- `charge` and `payout` are payment actions like `refund`: the base form in a
+  GET or HEAD path piece or identifier (`GET /payments/{id}/charge`,
+  `chargeCard`, `payoutAccount`) and an imperative or third-person summary
+  ("Charge the payment method", "Charges the card on file") are refused, also
+  under `--authorize-unverified-reads`; plurals and noun compounds
+  (`/v1/charges`, `/v1/payouts/{payout}`, `charge-status`) stay reads, and a
+  declared read-only POST such as `POST /charges/search` stays allowed. `open` is an action homograph like `close`, acting on a single
+  object (`openTicket`, "Open the ticket", `/tickets/{id}/open`); with a plural
+  it is the adjective (`openTrades`, `openOrders`) and with an object it reads
+  it is a read (`open-price`, `opening-hours`, `/openapi.json`). Previously
+  these GET operations were sent; 2.7.1 sends them too. A path that ends in
+  `open` without read evidence naming it (`GET /reports/open`) is now SKIPPED.
+  The value of a query or read-only POST body action switch (`action`, `op`,
+  `command`, `mode`...) that pairs an action homograph with an object it acts
+  on (`?action=openTicket`, `?action=closeTicket`, `{"action":
+  "openAccount"}`) is refused as a write, as `?action=charge` is; a state
+  filter such as `?mode=open` or `?status=closed` is still sent. 2.7.1 sent
+  these requests.
 - Terminal output of `granttrace diff` escapes the markers a CI runner reads
   as workflow commands in every mode: the bracket of `##[` is printed as
   `\u005b` and the first colon of a leading `::` as `\u003a`. A role or

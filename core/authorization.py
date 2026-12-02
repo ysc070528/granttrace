@@ -10,11 +10,28 @@ assertion. These decisions make no claim about authoritative persisted state.
 
 from __future__ import annotations
 
-from typing import Any, Dict, Iterable, Mapping, Tuple
+from typing import Any, Dict, Iterable, Mapping, Optional, Tuple
 
 from core.diff import ResponseDiffEngine
 from core.models import HTTPResult, Verdict, json_values_equal
 from core.transactions import get_path, path_parts
+
+# Why a clean Anonymous denial cannot conclude SECURE when Anonymous lacks the shared gateway header.
+GATEWAY_ANONYMOUS_DENIAL_REASON = (
+    "Anonymous was denied, but it does not send the shared gateway header the Owner sends "
+    "(identity_isolation.shared_gateway_headers): the gateway can reject it for the missing header, "
+    "so the denial does not show that the operation requires a per-identity credential"
+)
+# Why a denial of the Visitor's or a role's request is no authorization decision without proof that the
+# server accepted its credential (no own-resource baseline in the same batch).
+CREDENTIAL_NOT_ACCEPTED_REASON = (
+    "The tested identity's request was answered with 401 Unauthorized: the server did not accept its credential "
+    "(expired, revoked or malformed), so the denial is not an authorization decision"
+)
+CREDENTIAL_NOT_SHOWN_REASON = (
+    "The tested identity received the denial Anonymous received (the same status and body, apart from per-request "
+    "tracing members): the denial does not show that its credential was accepted, so it is not an authorization decision"
+)
 
 
 class AuthorizationEvidence:
@@ -36,6 +53,71 @@ class AuthorizationEvidence:
         return bool(assessment["complete"]
                     and assessment["kind"] == ResponseDiffEngine.RESPONSE_AUTH_DENIED
                     and ResponseDiffEngine.denial_body_is_clean(assessment, result.body))
+
+    @classmethod
+    def same_denial(cls, subject: HTTPResult, anonymous: HTTPResult) -> bool:
+        """Whether ``subject`` received the denial ``anonymous`` received.
+
+        Identical responses did. So did two clean JSON denials (a plain envelope or an RFC 9457
+        problem body) with the same status that differ only in per-request tracing members
+        (ResponseDiffEngine.without_tracing): frameworks and gateways add a fresh request_id,
+        trace_id or timestamp to every response, so two answers from the same unauthenticated
+        branch never match byte for byte. Any other difference makes them different denials.
+        """
+        if subject.error or subject.truncated or anonymous.error or anonymous.truncated:
+            return False
+        if subject.status != anonymous.status:
+            return False
+        if subject.body == anonymous.body:
+            return True
+        stripped = []
+        for result in (subject, anonymous):
+            assessment = cls.assess(result)
+            status = assessment["status_code"]
+            is_denial = assessment["kind"] == ResponseDiffEngine.RESPONSE_AUTH_DENIED or status == 404
+            if not assessment["complete"] or not is_denial or assessment["data"] is None:
+                return False
+            # A 404 reaches a denial decision only as a not_found_is_denial denial; read it as one.
+            if not ResponseDiffEngine.denial_body_is_clean(dict(assessment, not_found_denial=status == 404),
+                                                           result.body):
+                return False
+            stripped.append(ResponseDiffEngine.without_tracing(assessment["data"]))
+        return json_values_equal(stripped[0], stripped[1])
+
+    @classmethod
+    def unaccepted_credential(
+        cls, subject: HTTPResult, anonymous: Optional[HTTPResult], *, credential_accepted: bool = False,
+    ) -> Optional[Tuple[str, str]]:
+        """Why a denial of an authenticated identity's request is no authorization evidence, or None.
+
+        Returns the decision-evidence flag and the reason. 401 Unauthorized says the server did not
+        accept the credential for this request, whatever else the batch shows. The denial Anonymous
+        received (same_denial: the same status and body, apart from per-request tracing members) does
+        not show that it was accepted either, unless ``credential_accepted``: a valid own-resource
+        baseline of that identity in the same batch shows it was. That baseline excuses only such a
+        non-401 denial: the auditor sends the cross-resource request before it, and an own-resource
+        endpoint that checks no credential, or a token not yet valid for the earlier request, can serve
+        the baseline although the server rejected the credential for the request under test.
+        """
+        if subject.status == 401:
+            return "subject_denied_with_401", CREDENTIAL_NOT_ACCEPTED_REASON
+        if not credential_accepted and anonymous is not None and cls.same_denial(subject, anonymous):
+            return "subject_denial_same_as_anonymous", CREDENTIAL_NOT_SHOWN_REASON
+        return None
+
+    @classmethod
+    def _unaccepted_result(
+        cls, subject: HTTPResult, anonymous: Optional[HTTPResult], evidence: Dict[str, Any], *,
+        credential_accepted: bool = False,
+    ) -> Optional[Dict[str, Any]]:
+        """The INCONCLUSIVE result replacing a SECURE that rests on an unaccepted credential, or None."""
+        unaccepted = cls.unaccepted_credential(subject, anonymous, credential_accepted=credential_accepted)
+        if unaccepted is None:
+            return None
+        flag, reason = unaccepted
+        evidence[flag] = True
+        evidence["missing_evidence"].append("accepted_credential_baseline")
+        return cls._result(Verdict.INCONCLUSIVE, reason, evidence)
 
     @staticmethod
     def private_values(data: Any, paths: Iterable[str]) -> Dict[str, Any]:
@@ -110,10 +192,21 @@ class AuthorizationEvidence:
     def evaluate_auth(
         cls, owner: HTTPResult, anonymous: HTTPResult, *, requires_auth: bool,
         expected_public: bool = False, private_data_paths: Iterable[str] = (), not_found_is_denial: bool = False,
+        anonymous_without_shared_gateway_header: bool = False,
     ) -> Dict[str, Any]:
+        """Decide BROKEN_AUTH from the Owner baseline and the Anonymous response.
+
+        ``anonymous_without_shared_gateway_header``: the Owner sends a shared gateway header
+        (identity_isolation.shared_gateway_headers) that Anonymous does not send with the same
+        value. A gateway can reject that request for the missing header before the application
+        checks authentication, so its clean denial does not show that the operation requires a
+        per-identity credential, and does not conclude SECURE.
+        """
         own, anon, _, evidence = cls._evidence(
             owner, anonymous, anonymous, private_data_paths, "anonymous", not_found_is_denial)
         evidence.update({"requires_auth": requires_auth, "expected_public": expected_public})
+        if anonymous_without_shared_gateway_header:
+            evidence["anonymous_without_shared_gateway_header"] = True
         if not own["complete"] or not anon["complete"]:
             return cls._result(Verdict.INCONCLUSIVE, "An authentication response is incomplete or failed transport", evidence)
         if expected_public:
@@ -128,6 +221,9 @@ class AuthorizationEvidence:
         if not cls.valid(own):
             return cls._result(Verdict.INCONCLUSIVE, "A valid Owner baseline is required for authentication conclusions", evidence)
         if evidence["anonymous_denial_body_clean"]:
+            if anonymous_without_shared_gateway_header:
+                evidence["missing_evidence"].append("application_anonymous_denial")
+                return cls._result(Verdict.INCONCLUSIVE, GATEWAY_ANONYMOUS_DENIAL_REASON, evidence)
             return cls._result(Verdict.SECURE, "Anonymous access was denied with a clean response and a valid Owner baseline", evidence)
         if evidence["matched_private_data_paths"]:
             if cls.valid(anon):
@@ -141,7 +237,15 @@ class AuthorizationEvidence:
     def evaluate_bfla(
         cls, owner: HTTPResult, visitor: HTTPResult, anonymous: HTTPResult, *,
         role_policy: Mapping[str, Any], private_data_paths: Iterable[str] = (), candidate: bool = False,
+        credential_accepted: bool = False,
     ) -> Dict[str, Any]:
+        """Decide BFLA (and an RBAC role probe, passed as ``visitor``) on one batch of observations.
+
+        ``credential_accepted``: the same batch shows that the server accepted the tested identity's
+        credential (a valid own-resource baseline). Without it, a denial with 401 or the denial Anonymous
+        received is not an authorization decision and does not conclude SECURE; with it, a 401 still is not
+        (unaccepted_credential).
+        """
         own, vis, anon, evidence = cls._evidence(
             owner, visitor, anonymous, private_data_paths, "visitor", role_policy.get("not_found_is_denial") is True)
         roles = {key: role_policy.get(key) for key in ("required_role", "owner_role", "visitor_role")}
@@ -164,6 +268,9 @@ class AuthorizationEvidence:
                 return cls._result(Verdict.AUTHORIZED, "Configured Visitor has the required role and accesses matching protected baseline data", evidence)
             return cls._result(Verdict.INCONCLUSIVE, "Visitor is configured with the required role, but authorized access lacks positive data evidence", evidence)
         if cls.clean_denial(vis, visitor):
+            unproven = cls._unaccepted_result(visitor, anonymous, evidence, credential_accepted=credential_accepted)
+            if unproven is not None:
+                return unproven
             return cls._result(Verdict.SECURE, "Visitor lacks the required role and received a clean denial with a valid privileged baseline", evidence)
         if evidence["matched_private_data_paths"]:
             if cls.valid(vis):
@@ -174,8 +281,9 @@ class AuthorizationEvidence:
     @classmethod
     def evaluate_collection(
         cls, owner: HTTPResult, visitor: HTTPResult, anonymous: HTTPResult, *,
-        policy: Mapping[str, Any], requires_auth: bool = True,
+        policy: Mapping[str, Any], requires_auth: bool = True, credential_accepted: bool = False,
     ) -> Dict[str, Any]:
+        """Decide collection BOLA; ``credential_accepted`` as for evaluate_bfla."""
         own, vis, anon, evidence = cls._evidence(
             owner, visitor, anonymous, policy.get("private_data_paths", ()), "visitor",
             policy.get("not_found_is_denial") is True,
@@ -202,6 +310,9 @@ class AuthorizationEvidence:
         if cls.clean_denial(vis, visitor):
             if expected_access == "allow":
                 return cls._result(Verdict.INCONCLUSIVE, "Visitor was denied although the configured pair should have access", evidence)
+            unproven = cls._unaccepted_result(visitor, anonymous, evidence, credential_accepted=credential_accepted)
+            if unproven is not None:
+                return unproven
             return cls._result(Verdict.SECURE, "Visitor collection access was cleanly denied with a valid Owner baseline", evidence)
         if evidence["matched_private_data_paths"]:
             if cls.valid(vis):

@@ -78,10 +78,15 @@ Each documented GET and HEAD operation, and each POST declared
   (`read_item_items__item_id__get`) — leads with a read verb. The FastAPI tag is
   split off only before a snake_case function name, and only when the whole
   identifier does not already lead with a read verb: kebab-case names
-  (`get-user`, `list-for-org`) are read whole. When a summary is present, it acts only as a veto: it contradicts read
-  evidence only when it matches an existing write or side-effect rule, so noun
+  (`get-user`, `list-for-org`) are read whole — leads with a read verb, or pairs
+  an action homograph with an object it reads (`openPrice`, `resolveHostname`; see
+  below). For `read_evidence()`, a summary never supplies read evidence: it vetoes
+  when it matches an existing write or side-effect rule, so noun
   phrases ("User details", "Health check") and summaries starting with `return`,
-  `returns` or `download` ("Returns a user") remain READ. The read verbs are the
+  `returns` or `download` ("Returns a user") remain READ, and when the operationId
+  leads with a read verb on GET or HEAD, a non-write summary can disambiguate a
+  clearable path homograph or singular resource noun
+  (`specification_metadata_clearance`; see below). The read verbs are the
   words both existing read lists share (`get`, `list`, `read`, `fetch`, `find`,
   `search`, `query`, `show`, `view`, `describe`, `retrieve`, `lookup` and
   "look up", `browse`, `check`, `count`, `inspect`); no word was added for this
@@ -236,20 +241,20 @@ POST may only be stricter.
 * The generic write verbs (`create`, `update`, `delete`, `transfer`, `upload`,
   ...) count in every form, plural and -ing included: `/transfers` and
   `/uploads` are refused, as they have been since v2.7.
-* Every other word of the read-only POST vocabulary, the side-effect words and
-  a few lifecycle verbs (`refund`, `redeem`, `renew`, `purge`, `clear`, `drop`,
-  `destroy`, `truncate`, `flush`, `wipe`, `logout`/`log-out`, `log-in`,
-  `sign-up`, `subscribe`, `unsubscribe`, `follow`, `confirm`, `verify`,
-  `resend`, `retry`, `kill`, `ban`, `unlock`, `rotate`, `accept`, `decline`,
-  `impersonate`, `run`, `reboot`, `restart`, `shutdown`, `abort`, `add`,
-  `register`, `sync`, `refresh`, `toggle`, `increment`, `grant`, `invite`,
-  `checkout`, `merge`, `move`, `upsert`, `archive`, `block`, `endsession`,
-  `pause`, `suspend`, `deploy`, `rollback`/`roll-back`, `tear-down`, `opt-out`,
-  `capture`, `void`, `dismiss`, `acknowledge`, `vote`, `join`, `release`, `lock`,
-  `claim`, `settle`, `replay`, `reindex`, `regenerate`, `evict`, `erase`,
-  `expire`, `freeze`, `migrate`, `escalate`, `drain`, `exec`, `broadcast`,
-  `upvote`, `copy`, `fork`, `mark-as-read` and others; the
-  full list is `core.scan_safety._SIDE_EFFECT_ACTIONS` and
+* Every other word of the read-only POST vocabulary, the side-effect words and a
+  few lifecycle verbs (`refund`, `charge`, `payout`, `redeem`, `renew`, `purge`,
+  `clear`, `drop`, `destroy`, `truncate`, `flush`, `wipe`, `logout`/`log-out`,
+  `log-in`, `sign-up`, `subscribe`, `unsubscribe`, `follow`, `confirm`,
+  `verify`, `resend`, `retry`, `kill`, `ban`, `unlock`, `rotate`, `accept`,
+  `decline`, `impersonate`, `run`, `reboot`, `restart`, `shutdown`, `abort`,
+  `add`, `register`, `sync`, `refresh`, `toggle`, `increment`, `grant`,
+  `invite`, `checkout`, `merge`, `move`, `upsert`, `archive`, `block`,
+  `endsession`, `pause`, `suspend`, `deploy`, `rollback`/`roll-back`,
+  `tear-down`, `opt-out`, `capture`, `void`, `dismiss`, `acknowledge`, `vote`,
+  `join`, `release`, `lock`, `claim`, `settle`, `replay`, `reindex`,
+  `regenerate`, `evict`, `erase`, `expire`, `freeze`, `migrate`, `escalate`,
+  `drain`, `exec`, `broadcast`, `upvote`, `copy`, `fork`, `mark-as-read` and
+  others; the full list is `core.scan_safety._SIDE_EFFECT_ACTIONS` and
   `_SIDE_EFFECT_PHRASES`) counts in its base form in a path piece, a filled
   value or an operationId: `/payments/{id}/refund`, `/cache/purge`,
   `purgeCache`, `/docs/{id}/archive`. For GET and HEAD its plurals and -ing
@@ -308,29 +313,39 @@ POST may only be stricter.
   `refund`); a declared read-only POST refuses any such identifier. Folding is
   applied after NFKC normalization, so full-width and mathematical letters
   read as the ASCII words they show.
-* Action homographs: `close`, `resume`, `resolve`, `complete`, `reverse`,
-  `end`, `leave`, `test`, `fire`, `scale`, `star` and `post` are not vocabulary
-  words, as they are also common read nouns; each lists the objects it acts on
-  and the objects it reads (`core.scan_safety._HOMOGRAPH_ACTION_OBJECTS`,
-  `_HOMOGRAPH_READ_OBJECTS`). With an object it acts on, such a word is an
-  action anywhere in a path piece or an identifier (`close-ticket`,
-  `chat.postMessage`, `closeTicket`, `closeaccount`, `Tickets_Close`) and in
-  prose as an imperative or third-person verb with a determiner or such an
-  object ("Resolve an incident", "Permanently closes the account"; "Resolve a
-  hostname" reads). Alone, or at the end of a short piece, it is an action in
-  the last path segment or the one before it (`/accounts/{id}/close`,
-  `/tickets/close/{id}`, `close.json`), unless in `read_only_risk()` the
-  operation's operationId or summary leads with a read action and names the
-  word (`readAppsV1NamespacedDeploymentScale`, "Check if a gist is starred",
-  `getCandidateResume`) or pairs it with an object it reads
-  (`resolveHostname`). Under `classify_read_operation()`, such a metadata
-  clearance (`specification_metadata_clearance`) still requires read evidence in
-  the operationId itself (with no write veto in the summary, or an operationId
-  that pairs the word with an object it reads); a summary alone leaves the
-  operation UNKNOWN. A plural, a noun compound, or a read action,
-  test, timing word or number before it make it a read (`/posts/{id}`,
-  `closePrice`, `test-results`, `leave-requests`, `get-post-comments`,
-  "100% complete").
+* Action homographs: `close`, `open`, `resume`, `resolve`, `complete`,
+  `reverse`, `end`, `leave`, `test`, `fire`, `scale`, `star` and `post` are not
+  vocabulary words, as they are also common read nouns; each lists the objects
+  it acts on and the objects it reads
+  (`core.scan_safety._HOMOGRAPH_ACTION_OBJECTS`, `_HOMOGRAPH_READ_OBJECTS`).
+  With an object it acts on, such a word is an action anywhere in a path piece
+  or an identifier (`close-ticket`, `chat.postMessage`, `closeTicket`,
+  `closeaccount`, `Tickets_Close`) and in prose as an imperative or third-person
+  verb with a determiner or such an object ("Resolve an incident", "Permanently
+  closes the account"; "Resolve a hostname" reads). In identifiers and paths `open`
+  acts on a single object (`openTicket`) and reads as an adjective with a plural
+  (`openTrades`, `openOrders`); in prose it also acts on plural objects when used
+  as a verb — in the third person, after an `-ly` adverb, or before a determiner
+  ("Opens all tickets", "Opens tickets", "Open all tickets"), while bare plural
+  noun phrases ("Open tickets for the account") remain reads. Alone,
+  or at the end of a short piece, it is an action in the last path segment or
+  the one before it (`/accounts/{id}/close`, `/tickets/close/{id}`,
+  `close.json`), unless in `read_only_risk()` the operation's operationId or
+  summary leads with a read action and names the word
+  (`readAppsV1NamespacedDeploymentScale`, "Check if a gist is starred",
+  `getCandidateResume`) or pairs it with an object it reads (`resolveHostname`).
+  Under `classify_read_operation()`, such a metadata clearance
+  (`specification_metadata_clearance`) still requires read evidence in the
+  operationId itself (with no write veto in the summary, or an operationId that
+  pairs the word with an object it reads); a summary alone leaves the operation
+  UNKNOWN. A plural, a noun compound, or a read action, test, timing word or
+  number before it make it a read (`/posts/{id}`, `closePrice`, `test-results`,
+  `leave-requests`, `get-post-comments`, "100% complete"). The value of an
+  action switch in a query string or a declared read-only POST body
+  (`action`, `op`, `command`, `mode`...) is read the same way: with an object
+  it acts on it names a write (`?action=openTicket`, `{"op": "closeAccount"}`);
+  alone it is a state filter and is sent (`?mode=open`, `?status=closed`), as
+  is an object it reads (`?action=openOrders`).
 * A singular noun-homograph resource name followed by an identifier
   (`/refund/{id}`, `/run/{id}`, `/checkout/{id}`) clears `read_only_risk()`
   when the operationId or summary leads with a read action and names it
@@ -529,7 +544,8 @@ A refusal is reported, never sent:
   operationId (and no write veto in the summary) that names the word or pairs it
   with an object it reads: `GET /gists/{id}/star`,
   `GET /dns/resolve`, `GET /candidates/{id}/resume`, `GET /geocode/reverse`,
-  `GET /employees/{id}/leave`, `GET /quotes/{id}/close`, Slack `auth.test`,
+  `GET /employees/{id}/leave`, `GET /quotes/{id}/close`, `GET /reports/open`,
+  Slack `auth.test`,
   `/api/test`, `/post/{id}`; a transport built without the specification
   refuses every such concrete path. A singular resource named after a
   noun-homograph word without such read evidence (`/refund/{id}`,
@@ -570,15 +586,38 @@ A refusal is reported, never sent:
   no READ/UNKNOWN decision unless a `read_guard` is supplied, and a path
   homograph is refused unless `read_clearances` name it. The read-only
   guarantees above are those of the CLI and of `APISentinelAuditor`.
-* Authentication failures are not policy refusals. When the Visitor's or a
-  role's credential has expired or is rejected (401), collection BOLA and the
-  RBAC role checks can still conclude SECURE, because they have no proof that
-  the credential was accepted; object BOLA with a Visitor own-resource
-  baseline is INCONCLUSIVE.
+* Authentication failures are not policy refusals, and a denial is evidence of
+  authorization only when the server accepted the credential. Without a valid
+  Visitor own-resource baseline in the same batch (collection BOLA, BFLA, the
+  RBAC role probes and the Visitor's BOPLA field rules), a Visitor or role
+  request answered with 401, or with the denial Anonymous received (the same
+  status and body, apart from per-request tracing members such as
+  `request_id`, `trace_id` or `timestamp` in a clean JSON denial or RFC 9457
+  problem body), is INCONCLUSIVE (`subject_denied_with_401`,
+  `subject_denial_same_as_anonymous`). Where such a baseline is valid (object
+  BOLA, BFLA on an object operation and the Visitor's field rules there), it
+  excuses the denial Anonymous received, but a Visitor request answered with
+  401 is INCONCLUSIVE whatever its own-resource baseline shows
+  (`subject_denied_with_401`). The auditor sends a batch in the order Owner,
+  the Visitor's cross-resource request, Anonymous, the Visitor's own-resource
+  baseline: a credential that expires between the two Visitor requests fails
+  the baseline and leaves the check INCONCLUSIVE. A valid baseline shows only
+  that the credential was accepted for that later request, not for the
+  cross-resource one, for example when the own-resource endpoint checks no
+  credential or the token was not yet valid when the cross-resource request was
+  sent. A rejected credential answered with a denial that is not a 401 and not
+  the one Anonymous received (for example a 403 whose body differs from the 401
+  Anonymous receives), or with any denial that is not a 401 when such an
+  own-resource baseline is valid, can therefore still read as an authorization
+  decision. An API that gives Anonymous and a forbidden, authenticated identity
+  the same denial leaves the checks without that baseline INCONCLUSIVE.
 * Owner, Visitor and roles may share a gateway key that Anonymous does not
   carry only when `identity_isolation.shared_gateway_headers` authorizes it;
-  otherwise the configuration is refused. If the backend then identifies callers
-  by that key alone, BROKEN_AUTH can conclude SECURE from the gateway's
-  rejection of Anonymous. The console, the reports and the dry-run plan mark
-  such a scan with `"backend_identity_binding": "unverified"` under
-  `identity_isolation`.
+  otherwise the configuration is refused. The gateway can reject Anonymous for
+  the missing key, so on an operation where the Owner sends the key, BROKEN_AUTH
+  and the Anonymous BOPLA field rules are INCONCLUSIVE instead of SECURE
+  (`anonymous_without_shared_gateway_header`): whether such an operation
+  requires a per-identity credential is not tested. GrantTrace does not verify
+  that the backend identifies callers by their own credential; the console, the
+  reports and the dry-run plan mark such a scan with
+  `"backend_identity_binding": "unverified"` under `identity_isolation`.

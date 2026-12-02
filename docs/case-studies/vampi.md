@@ -136,8 +136,8 @@ also mean a wrong parameter value.
 objects this way. A Visitor or Anonymous 404 then counts as a denial only when
 the Owner received a valid response to the same request, the body only says the
 object was not found, and none of the Owner's values appears in it. With it, the
-secure mode's book BOLA is `SECURE` with confidence 0.95, below an explicit 401
-or 403, and the evidence records the setting. The vulnerable mode is unchanged:
+secure mode's book BOLA is `SECURE` with confidence 0.95, below an explicit
+403, and the evidence records the setting. The vulnerable mode is unchanged:
 the Visitor gets 200 with the Owner's book, so the finding stays `CONFIRMED`.
 `prepare_config.py` sets the option for this operation because VAmPI's source
 shows the 404 is its secure-mode access check.

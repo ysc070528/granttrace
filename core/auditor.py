@@ -1139,12 +1139,19 @@ class APISentinelAuditor(RequestBuilderMixin, ResultRecorderMixin):
             visitor_self = observations.get((self_url, "visitor")) if self_url != url else None
             # The shared batch, named as in the object check's evidence. Each property record is
             # decided on the Owner observation, its subject's observation and, for the Visitor,
-            # the Visitor's own-resource baseline (core.bopla.BOPLAEvidence.evaluate).
+            # the Visitor's own-resource baseline when present or the Anonymous control otherwise
+            # (core.bopla.BOPLAEvidence.evaluate).
             batch = {"owner": owner, "visitor_cross": observations[(url, "visitor")],
                      "anonymous": observations[(url, "anonymous")]}
             if visitor_self is not None:
                 batch["visitor_self"] = visitor_self
-            depends = {"visitor": ("owner", "visitor_cross", "visitor_self"), "anonymous": ("owner", "anonymous")}
+            depends = {
+                "visitor": ("owner", "visitor_cross", "visitor_self") if visitor_self is not None else ("owner", "visitor_cross", "anonymous"),
+                "anonymous": ("owner", "anonymous"),
+            }
+            # An Anonymous denial the gateway can have given is no field-level evidence (shared gateway header).
+            anonymous_gateway = self._anonymous_lacks_shared_gateway_header(
+                observation_headers["owner"], observation_headers["anonymous"])
             # Every field rule compares the same observations; parse each once.
             assessments: Dict[int, Tuple[HTTPResult, Dict[str, Any]]] = {}
             for rule in policy["fields"]:
@@ -1154,6 +1161,8 @@ class APISentinelAuditor(RequestBuilderMixin, ResultRecorderMixin):
                         field=rule, identity=identity,
                         visitor_self=visitor_self,
                         assessments=assessments,
+                        anonymous_without_shared_gateway_header=anonymous_gateway,
+                        anonymous=observations[(url, "anonymous")],
                     )
                     evidence = {"observation_group": key + ":read", "shared_observations": True,
                                 "target_url": url, "requests_attempted": len(observations),
@@ -1717,8 +1726,10 @@ class APISentinelAuditor(RequestBuilderMixin, ResultRecorderMixin):
         # Extra detection items are selected by explicit new policy; incidental
         # anonymous access and admin words remain leads in the existing evidence.
         if policy.get("private_data_paths") or policy.get("required_role"):
-            self._record_expanded_read_checks(ep, policy, owner, visitor_cross, anonymous, evidence,
-                                              visitor_self=visitor_self)
+            self._record_expanded_read_checks(
+                ep, policy, owner, visitor_cross, anonymous, evidence, visitor_self=visitor_self,
+                anonymous_without_shared_gateway_header=self._anonymous_lacks_shared_gateway_header(
+                    owner_headers, anonymous_headers))
         if policy.get("detect_sensitive_exposure") is True:
             self._detect_sensitive_property_exposure(ep, policy, owner, visitor_cross, visitor_self, verdict, evidence,
                                                      observations=request_results)
@@ -1735,17 +1746,23 @@ class APISentinelAuditor(RequestBuilderMixin, ResultRecorderMixin):
     def _record_expanded_read_checks(
         self, ep: Dict[str, Any], policy: Dict[str, Any], owner: HTTPResult,
         visitor: HTTPResult, anonymous: HTTPResult, evidence: Dict[str, Any], *, collection: bool = False,
-        visitor_self: Optional[HTTPResult] = None,
+        visitor_self: Optional[HTTPResult] = None, anonymous_without_shared_gateway_header: bool = False,
     ) -> None:
         """Record BOLA (collection), BROKEN_AUTH and BFLA from one batch of observations.
 
         Each record is decided on the observations its evaluator reads, so a
         policy refusal of one identity's request stays with every record that
         depends on it, and only with those (ResultRecorderMixin._batch_refusals).
+        ``anonymous_without_shared_gateway_header`` (RequestBuilderMixin.
+        _anonymous_lacks_shared_gateway_header) keeps BROKEN_AUTH from concluding SECURE on an
+        Anonymous denial the gateway can have given.
         """
         batch: Dict[str, Optional[HTTPResult]] = {"owner": owner, "visitor_cross": visitor, "anonymous": anonymous}
         if visitor_self is not None:
             batch["visitor_self"] = visitor_self
+        # A valid Visitor own-resource baseline in this batch shows the server accepted the Visitor's credential;
+        # without it a Visitor denial with 401, or one identical to Anonymous's, concludes nothing.
+        visitor_accepted = visitor_self is not None and AuthorizationEvidence.valid(AuthorizationEvidence.assess(visitor_self))
         uses = {"BOLA": ("owner", "visitor_cross", "anonymous"), "BROKEN_AUTH": ("owner", "anonymous"),
                 "BFLA": ("owner", "visitor_cross", "anonymous")}
         security = ep.get("security", [])
@@ -1757,16 +1774,18 @@ class APISentinelAuditor(RequestBuilderMixin, ResultRecorderMixin):
         if collection:
             collection_policy = dict(policy, expected_public=expected_public)
             decisions.append(("BOLA", "CWE-639", AuthorizationEvidence.evaluate_collection(
-                owner, visitor, anonymous, policy=collection_policy, requires_auth=requires_auth)))
+                owner, visitor, anonymous, policy=collection_policy, requires_auth=requires_auth,
+                credential_accepted=visitor_accepted)))
         if requires_auth or private_paths:
             decisions.append(("BROKEN_AUTH", "CWE-306", AuthorizationEvidence.evaluate_auth(
                 owner, anonymous, requires_auth=requires_auth, expected_public=expected_public,
-                private_data_paths=private_paths, not_found_is_denial=policy.get("not_found_is_denial") is True)))
+                private_data_paths=private_paths, not_found_is_denial=policy.get("not_found_is_denial") is True,
+                anonymous_without_shared_gateway_header=anonymous_without_shared_gateway_header)))
         candidate = self._is_admin_endpoint(ep)
         if candidate or policy.get("required_role"):
             decisions.append(("BFLA", "CWE-285", AuthorizationEvidence.evaluate_bfla(
                 owner, visitor, anonymous, role_policy=dict(policy, expected_public=expected_public), private_data_paths=private_paths,
-                candidate=candidate)))
+                candidate=candidate, credential_accepted=visitor_accepted)))
         # All results describe the same observations, not additional HTTP traffic.
         group_id = self._operation_key(ep) + ":read"
         for check, cwe, decision in decisions:
@@ -1835,7 +1854,10 @@ class APISentinelAuditor(RequestBuilderMixin, ResultRecorderMixin):
         if req_method == "POST":
             evidence["request_method"] = "POST"
             evidence["request_body"] = "configured; values omitted"
-        self._record_expanded_read_checks(ep, policy, owner, visitor, anonymous, evidence, collection=collection_selected)
+        self._record_expanded_read_checks(
+            ep, policy, owner, visitor, anonymous, evidence, collection=collection_selected,
+            anonymous_without_shared_gateway_header=self._anonymous_lacks_shared_gateway_header(
+                owner_headers, anonymous_headers))
         batch = {"owner": owner, "visitor_cross": visitor, "anonymous": anonymous}
         if policy.get("detect_sensitive_exposure") is True:
             # A collection has no Visitor own-resource baseline or object-level

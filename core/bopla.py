@@ -12,7 +12,7 @@ import math
 import re
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 
-from core.authorization import AuthorizationEvidence
+from core.authorization import GATEWAY_ANONYMOUS_DENIAL_REASON, AuthorizationEvidence
 from core.models import HTTPResult, Verdict, json_values_equal
 from core.transactions import get_path, path_parts, paths_collide
 
@@ -212,6 +212,7 @@ class BOPLAEvidence:
         cls, owner: HTTPResult, other: HTTPResult, *, policy: Mapping[str, Any],
         field: Mapping[str, Any], identity: str, visitor_self: Optional[HTTPResult] = None,
         assessments: Optional[Dict[int, Tuple[HTTPResult, Dict[str, Any]]]] = None,
+        anonymous_without_shared_gateway_header: bool = False, anonymous: Optional[HTTPResult] = None,
     ) -> Dict[str, Any]:
         """Compare one explicitly selected field and identity, with no inference.
 
@@ -219,6 +220,15 @@ class BOPLAEvidence:
         ``assessments`` dict so each response is parsed once. Assessments are
         only read here; each entry keeps its response alive and is matched by
         identity, so a reused object id can never return another assessment.
+
+        ``anonymous_without_shared_gateway_header``: the Owner sends a shared gateway header that
+        Anonymous does not send with the same value; an Anonymous denial can then be the gateway's
+        and does not conclude SECURE (core.authorization.AuthorizationEvidence.evaluate_auth).
+
+        ``anonymous``: the Anonymous observation of the same batch. A Visitor denial concludes SECURE
+        only when it shows that the Visitor's credential was accepted: never when it is a 401, and,
+        without a valid Visitor own-resource baseline, not when it is the denial Anonymous received
+        (AuthorizationEvidence.unaccepted_credential).
         """
         def assess(result: HTTPResult) -> Dict[str, Any]:
             if assessments is None:
@@ -283,6 +293,44 @@ class BOPLAEvidence:
         if clean:
             evidence["comparison_valid"] = True
             if permission == "deny":
+                if identity == "anonymous" and anonymous_without_shared_gateway_header:
+                    evidence["anonymous_without_shared_gateway_header"] = True
+                    return result(Verdict.INCONCLUSIVE, GATEWAY_ANONYMOUS_DENIAL_REASON, "application_anonymous_denial")
+                if identity == "visitor":
+                    # A valid own-resource baseline (checked above when present) shows the credential was accepted,
+                    # but not for a request the server answered with 401. Without that baseline, a complete
+                    # Anonymous control observation (clean denial or valid data) is required before concluding SECURE.
+                    if other.status != 401 and visitor_self is None:
+                        if anonymous is None:
+                            evidence["comparison_valid"] = False
+                            return result(
+                                Verdict.INCONCLUSIVE,
+                                "Without a Visitor self baseline, a complete Anonymous control response is required",
+                                "accepted_credential_baseline",
+                            )
+                        anon_auth = AuthorizationEvidence.assess(anonymous)
+                        has_range = any(key.lower() == "content-range" for key in anonymous.headers)
+                        if anon_auth["data"] is None:
+                            anon_usable = (anon_auth["complete"] and not has_range
+                                           and AuthorizationEvidence.clean_denial(anon_auth, anonymous))
+                        else:
+                            anon_bopla = assess(anonymous)
+                            anon_usable = anon_bopla["complete"] and (
+                                AuthorizationEvidence.clean_denial(anon_bopla, anonymous)
+                                or AuthorizationEvidence.valid(anon_bopla)
+                            )
+                        if not anon_usable:
+                            evidence["comparison_valid"] = False
+                            return result(
+                                Verdict.INCONCLUSIVE,
+                                "The Anonymous control response is incomplete or not a decidable baseline",
+                                "accepted_credential_baseline",
+                            )
+                    unaccepted = AuthorizationEvidence.unaccepted_credential(
+                        other, anonymous, credential_accepted=visitor_self is not None)
+                    if unaccepted is not None:
+                        evidence[unaccepted[0]] = True
+                        return result(Verdict.INCONCLUSIVE, unaccepted[1], "accepted_credential_baseline")
                 return result(Verdict.SECURE, "This exact field rule, identity and selected resource received a clean denial")
             return result(Verdict.INCONCLUSIVE, "Field access was denied despite an explicit allow rule", "positive_allowed_field_access")
         other_values = AuthorizationEvidence.private_values(low["data"], (path,))

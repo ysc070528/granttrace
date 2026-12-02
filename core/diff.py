@@ -433,6 +433,27 @@ class ResponseDiffEngine:
         return bool(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,127}", value))
 
     @classmethod
+    def without_tracing(cls, data: Any) -> Any:
+        """Parsed JSON without its per-request tracing members, at any depth.
+
+        A member is dropped only when its key is one of TRACING_KEYS and its value is what a clean
+        denial may carry there (denial_body_is_clean): empty, or a bounded tracing scalar
+        (request_id, trace_id, timestamp...). Every other member, including prose or an object
+        under a tracing key, is kept.
+        """
+        if isinstance(data, dict):
+            kept = {}
+            for raw, child in data.items():
+                key = cls.normalise_key(raw)
+                if key in cls.TRACING_KEYS and (child is None or child == "" or cls._tracing_scalar_is_clean(key, child)):
+                    continue
+                kept[raw] = cls.without_tracing(child)
+            return kept
+        if isinstance(data, list):
+            return [cls.without_tracing(child) for child in data]
+        return data
+
+    @classmethod
     def denial_body_is_clean(cls, assessment: Dict[str, Any], body: str) -> bool:
         """Accept only a recognizable rejection envelope without business content.
 
@@ -511,7 +532,7 @@ class ResponseDiffEngine:
             if key not in cls.PROBLEM_DETAILS_MEMBERS | cls.TRACING_KEYS:
                 return False  # An extension member may carry application data.
             if key in cls.TRACING_KEYS:
-                accepted = cls._tracing_scalar_is_clean(key, value)
+                accepted = value is None or value == "" or cls._tracing_scalar_is_clean(key, value)
             elif key == "status":
                 accepted = type(value) in (int, str) and (
                     value in cls.AUTH_ERROR_CODES or (not_found and value in cls.NOT_FOUND_CODES))
@@ -901,6 +922,8 @@ class ResponseDiffEngine:
                 and not evidence["object_access_signals"]
             ):
                 missing.append("owner_resource_match")
+            if evidence.get("subject_denied_with_401"):
+                missing.append("accepted_credential_baseline")
             if (
                 evidence["expected_public"] and not evidence["requires_auth"]
                 and evidence["responses"]["anonymous"]["kind"] == "VALID"
@@ -1129,9 +1152,22 @@ class ResponseDiffEngine:
                 f"valid: {self_assessment['reason']}",
                 evidence,
             )
+        if int(status_visitor) == 401:
+            # A valid own-resource baseline shows the credential was accepted for that request, not for this
+            # one, which is sent first: the own-resource endpoint may check no credential, or the token may not
+            # have been valid yet. 401 says the server did not accept it here.
+            evidence["subject_denied_with_401"] = True
+            return cls._result(
+                "INCONCLUSIVE",
+                0.0,
+                "The Visitor cross-resource request was answered with 401 Unauthorized: the server did not accept "
+                "the Visitor's credential for it (expired, revoked, not yet valid or malformed), so the denial is not "
+                "an authorization decision, whatever the Visitor own-resource baseline shows",
+                evidence,
+            )
         return cls._result(
             "SECURE_ENFORCED",
-            1.0 if int(status_visitor) in (401, 403) else 0.95,
+            1.0 if int(status_visitor) == 403 else 0.95,
             "Both the Visitor cross-resource request and the Anonymous request were explicitly denied "
             f"without business data in the body: {visitor['reason']}",
             evidence,

@@ -270,14 +270,15 @@ _CLAUSE_DETERMINERS = ("a", "an", "the", "this", "that", "these", "those", "all"
 # an imperative or third-person clause with an object. A declared read-only POST refuses them as
 # well. Base forms only.
 _CORE_SIDE_EFFECT_ACTIONS = (
-    "refund", "redeem", "renew", "purge", "clear", "drop", "destroy", "logout", "logoff", "signout", "signoff",
+    "refund", "charge", "payout", "redeem", "renew", "purge", "clear", "drop", "destroy", "logout", "logoff", "signout", "signoff",
     "unsubscribe", "confirm", "verify", "resend", "retry", "kill", "ban", "unban", "unblock", "unlock",
     "rotate", "accept", "decline", "impersonate", "truncate", "flush", "wipe", "run", "rerun", "reboot",
     "restart", "shutdown", "abort", "unarchive", "unlink", "unregister", "deregister",
     "ensure", "provision", "spawn", "materialize", "materialise",
     # Lifecycle, moderation and processing actions outside the POST vocabulary. Not here because they
     # are also common read nouns in APIs: leave (balances), resume (a CV), close (a closing price),
-    # end (end users), reverse (reverse geocoding), complete ("Complete list of ...").
+    # open (opening hours, open orders), end (end users), reverse (reverse geocoding), complete
+    # ("Complete list of ..."). They are action homographs (_HOMOGRAPH_ACTION_OBJECTS).
     "archive", "block", "endsession", "pause", "suspend", "deploy", "rollback", "teardown", "capture", "void",
     "dismiss", "acknowledge", "vote", "join", "like", "ack", "expire", "lock", "claim", "consume", "dequeue",
     "regenerate", "reindex", "rebuild", "recalculate", "reprocess", "replay", "resubmit", "redeliver", "release",
@@ -333,7 +334,7 @@ _NOUN_HOMOGRAPHS = frozenset({
     "patch", "checkout", "invite", "clone", "add", "grant", "register", "toggle", "increment", "decrement",
     "deploy", "vote", "rollback", "teardown", "follow", "capture", "refresh", "archive", "sync", "merge", "move",
     "like", "lock", "claim", "replay", "release", "quarantine", "chargeback", "ship", "freeze", "copy", "fork",
-    "silence",
+    "silence", "charge", "payout",
 })
 # Noun homographs that also take records as their object: archive-logs, sync-records and
 # merge-records are actions, archive-status and merge_requests are noun compounds.
@@ -382,7 +383,13 @@ def _third_person(verbs: tuple[str, ...]) -> set[str]:
 
 
 _SIDE_EFFECT_BASE = frozenset(_SIDE_EFFECT_ACTIONS) | frozenset(_SIDE_EFFECT_PHRASES)
-_SIDE_EFFECT_THIRD = frozenset(_third_person(_SIDE_EFFECT_ACTIONS)) | frozenset(_SIDE_EFFECT_PHRASES.values())
+# "payout" is a verb in identifiers and paths (payoutAccount, /accounts/{id}/payout); in prose the verb
+# is "pay out" (already an action through "pay"), and "payouts" is the plural noun ("Returns a list of
+# payouts sent to bank accounts or payouts that Stripe sent to you"), so it has no prose third person.
+_PROSE_NOUN_ONLY = frozenset({"payout"})
+_SIDE_EFFECT_THIRD = (frozenset(_third_person(tuple(verb for verb in _SIDE_EFFECT_ACTIONS
+                                                    if verb not in _PROSE_NOUN_ONLY)))
+                      | frozenset(_SIDE_EFFECT_PHRASES.values()))
 _SIDE_EFFECT_ING = frozenset(
     {(verb[:-1] if verb.endswith("e") else verb) + "ing" for verb in _SIDE_EFFECT_ACTIONS}
     | {verb + verb[-1] + "ing" for verb in _SIDE_EFFECT_ACTIONS if verb in _DOUBLED_FINAL}
@@ -525,7 +532,16 @@ def _medial_action(words: str) -> bool:
 # position tells (the last piece of a path, or the piece before it), the operation is refused unless
 # its metadata leads with a read action and names the word (_read_evidence).
 _EVERY_OBJECT = frozenset({"all", "everything", "every"})
+# "open" acts on a single object (openTicket, "Open the ticket", /tickets/{id}/open); with a plural it
+# is the adjective (openTrades, openOrders, "Open tickets for the account"), so only singulars act.
+_OPEN_ACTION_OBJECTS = frozenset({
+    "account", "ticket", "issue", "incident", "case", "position", "order", "trade", "session", "connection",
+    "thread", "conversation", "dispute", "channel", "room", "chat", "pr", "door", "gate", "lock", "valve", "tab",
+    "batch", "period", "poll", "survey", "sprint", "milestone", "deal", "loan", "alert", "subscription", "window",
+    "drawer", "shift", "file", "stream", "port", "box",
+})
 _HOMOGRAPH_ACTION_OBJECTS: Dict[str, FrozenSet[str]] = {
+    "open": _OPEN_ACTION_OBJECTS,
     "close": _plurals("account", "ticket", "issue", "incident", "case", "position", "order", "session",
                       "connection", "thread", "conversation", "deal", "period", "loan", "alert", "poll", "survey",
                       "sprint", "milestone", "channel", "room", "chat", "pr", "dispute", "subscription", "tab",
@@ -557,7 +573,14 @@ _HOMOGRAPH_ACTION_OBJECTS: Dict[str, FrozenSet[str]] = {
     "post": _plurals("message", "comment", "tweet", "update", "reply", "note", "entry", "review", "story", "photo",
                      "job", "event", "announcement", "article", "status", "listing", "transaction", "invoice"),
 }
+_OPEN_PLURAL_OBJECTS: FrozenSet[str] = _plurals(*_OPEN_ACTION_OBJECTS) - _OPEN_ACTION_OBJECTS
+_OPEN_READ_NOUNS: FrozenSet[str] = (
+    _plurals("price", "hour", "time", "date", "interest", "status", "state", "count", "api", "id", "source",
+             "graph", "rate", "value", "level", "market")
+    | frozenset({"data", "banking"})
+)
 _HOMOGRAPH_READ_OBJECTS: Dict[str, FrozenSet[str]] = {
+    "open": _OPEN_PLURAL_OBJECTS | _OPEN_READ_NOUNS,
     "close": _plurals("price", "time", "date", "value", "quote", "rate", "level", "auction"),
     "resume": _plurals("pdf", "file", "document", "text", "url", "link", "download", "profile", "template"),
     "resolve": _plurals("hostname", "host", "name", "domain", "address", "dns", "reference", "symbol", "url", "uri",
@@ -645,16 +668,25 @@ def _homograph_clause(words: List[str]) -> Tuple[str, str]:
     rest = words[index + 1:]
     if not homograph or not rest:
         return "", homograph
+    action_objects = _HOMOGRAPH_ACTION_OBJECTS[homograph]
+    read_objects = _HOMOGRAPH_READ_OBJECTS[homograph]
+    # In prose, "open" is an adjective only as bare "Open <plural>" ("Open tickets for the account");
+    # in the third person ("Opens all tickets", "Opens tickets"), after an -ly adverb, or before a
+    # determiner ("Open all tickets", "Open the tickets"), it is a verb and acts on plurals too.
+    if homograph == "open" and (word != homograph or index > 0
+                                or rest[0] in _CLAUSE_DETERMINERS or rest[0] in _EVERY_OBJECT):
+        action_objects = action_objects | _OPEN_PLURAL_OBJECTS
+        read_objects = _OPEN_READ_NOUNS
     if rest[0] in _CLAUSE_DETERMINERS or rest[0] in _EVERY_OBJECT:
         nouns = rest[1:4] if rest[0] in _CLAUSE_DETERMINERS else rest[:3]
-        if any(noun in _HOMOGRAPH_ACTION_OBJECTS[homograph] for noun in nouns):
+        if any(noun in action_objects for noun in nouns):
             return "action", homograph
-        if nouns and nouns[0] in _HOMOGRAPH_READ_OBJECTS[homograph]:
+        if nouns and nouns[0] in read_objects:
             return "read", homograph
         return "action", homograph
-    if rest[0] in _HOMOGRAPH_ACTION_OBJECTS[homograph] and homograph != "post":
+    if rest[0] in action_objects and homograph != "post":
         return "action", homograph
-    if rest[0] in _HOMOGRAPH_READ_OBJECTS[homograph]:
+    if rest[0] in read_objects:
         return "read", homograph
     return "", homograph
 
@@ -1816,7 +1848,14 @@ def _action_names_write(value: str) -> bool:
         routed = piece_words if piece.isascii() and piece == piece.lower() else _routed_words(piece)
         if _BODY_SINGLE_CASE(piece, piece_words, routed):
             return True
-    return False
+    # An action homograph with an object it acts on, as in an operationId (openTicket, close_account,
+    # tickets.openTicket, v1.openTicket, tickets.openticket). Alone it is a state filter (?mode=open,
+    # ?status=closed), and with an object it reads it is a read (openOrders, resolveHostname).
+    if _homograph_reading(_homograph_piece_words(value))[0] == "action":
+        return True
+    parts = re.split(r"(?:::|__|[.:/#])+", value)
+    return len(parts) > 1 and any(_homograph_reading(_homograph_piece_words(part))[0] == "action"
+                                  for part in parts if part)
 
 
 def _flag_asks_for_write(key: str, value: Any) -> bool:
