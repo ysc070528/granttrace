@@ -1,5 +1,7 @@
 # Secure Remote OpenAPI `$ref` Resolution
 
+[中文](remote-references.zh-CN.md) · [Back to the README](../README.md)
+
 GrantTrace supports resolving remote OpenAPI schema references over HTTPS with strict security controls designed to prevent Server-Side Request Forgery (SSRF), DNS rebinding attacks, credential leakage, resource exhaustion, and local file exposure.
 
 ---

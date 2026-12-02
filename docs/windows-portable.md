@@ -1,10 +1,13 @@
 # GrantTrace 2.8.0 Windows 便携包
 
+[返回项目首页](../README.zh-CN.md)
+
 分发文件为 `GrantTrace-v2.8.0-Windows-x64.zip`。用户解压整个 ZIP 后双击
 `Start-Demo.bat` 即可运行内置 demo，无需安装 Python 或修改系统 PATH。
-程序版本为 `GrantTrace 2.8.0`，新增离线报告对比 `granttrace.exe diff` 和可选的 CI 安全回归门禁
-（`--fail-on-*`），见 [对比两次扫描](advanced.md#对比两次扫描granttrace-diff) 和
-[CI 安全回归门禁](ci-gate.zh-CN.md)；检测器与证据标准不变，详见 [CHANGELOG](../CHANGELOG.md)。
+程序版本为 `GrantTrace 2.8.0`，包含默认只读分类（`WRITE` / `READ` / `UNKNOWN`）、调用方凭据隔离、
+收紧后的拒绝证据标准、离线报告对比 `granttrace.exe diff` 以及可选的 CI 安全回归门禁
+（`--fail-on-*`），见 [对比两次扫描](advanced.md#对比两次扫描granttrace-diff)、
+[CI 安全回归门禁](ci-gate.zh-CN.md) 与 [CHANGELOG](../CHANGELOG.md)。
 未设置 `GRANTTRACE_COMPARISON_KEY` 时，内置 demo 的行为与 2.7.1 相同。
 推荐 Windows 10 / 11（64 位）。启动器自动打开 HTML 并打印确切路径；报告保存在
 解压目录的 `granttrace-demo/session-*/run-*/`，每次运行使用新的目录。

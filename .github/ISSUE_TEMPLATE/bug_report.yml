@@ -1,5 +1,5 @@
 name: Bug report / 问题报告
-description: Report a reproducible bug with a minimal, redacted example.
+description: 提交可复现的问题与脱敏最小样例 / Report a reproducible bug with a minimal, redacted example.
 title: "[Bug] "
 body:
   - type: markdown
@@ -8,20 +8,22 @@ body:
         **公开 Issue 请勿上传 Token、Cookie、API Key、生产数据或敏感身份信息。**
         **Do not upload tokens, cookies, API keys, production data or sensitive identity information.**
 
-        GrantTrace 自身的安全漏洞不要公开提 Issue。请先阅读 [SECURITY.md](https://github.com/ysc070528/granttrace/blob/main/SECURITY.md)，使用 [GitHub Private Vulnerability Reporting](https://github.com/ysc070528/granttrace/security/advisories/new)。
+        GrantTrace 自身的安全漏洞不要公开提 Issue。请先阅读 [SECURITY.zh-CN.md](https://github.com/ysc070528/granttrace/blob/main/SECURITY.zh-CN.md) / [SECURITY.md](https://github.com/ysc070528/granttrace/blob/main/SECURITY.md)，使用 [GitHub Private Vulnerability Reporting](https://github.com/ysc070528/granttrace/security/advisories/new) 私下提交。
         Report vulnerabilities in GrantTrace privately through the links above.
   - type: input
     id: granttrace-version
     attributes:
       label: GrantTrace 版本 / Version
-      description: Paste the output of granttrace --version.
+      description: 粘贴 granttrace --version 的输出 / Paste the output of granttrace --version.
+      placeholder: GrantTrace 2.8.0
     validations:
       required: true
   - type: input
     id: python-version
     attributes:
-      label: Python 版本 / Version
-      description: Paste the output of python --version.
+      label: Python 版本（或 Windows 便携包） / Python version (or Windows portable)
+      description: 粘贴 python --version 的输出；使用免安装便携包可填 Windows portable / Paste python --version, or note Windows portable.
+      placeholder: Python 3.12.7 / Windows portable v2.8.0
     validations:
       required: true
   - type: input
@@ -42,7 +44,7 @@ body:
     id: command
     attributes:
       label: 执行命令 / Command
-      description: Replace private paths, target identifiers and all credentials with placeholders.
+      description: 请将私有路径、目标地址及所有凭据替换为占位符 / Replace private paths, target identifiers and all credentials with placeholders.
       render: shell
     validations:
       required: true
@@ -56,21 +58,21 @@ body:
     id: actual-result
     attributes:
       label: 实际结果 / Actual result
-      description: Include only redacted output; reports can still contain sensitive data.
+      description: 仅粘贴脱敏后的输出；报告片段中仍可能带有业务敏感信息 / Include only redacted output; reports can still contain sensitive data.
     validations:
       required: true
   - type: textarea
     id: minimal-reproduction
     attributes:
       label: 最小复现 / Minimal reproduction
-      description: Provide steps and a public synthetic spec/config or local mock example. Do not share production data.
+      description: 提供复现步骤与公开/合成的规范配置或本机 mock 样例，切勿分享生产数据 / Provide steps and a synthetic spec/config or local mock example. Do not share production data.
     validations:
       required: true
   - type: dropdown
     id: active-write-tests
     attributes:
       label: 是否使用主动写测试 / Active write tests enabled?
-      description: Did the command include --allow-write-tests?
+      description: 命令中是否包含 --allow-write-tests？ / Did the command include --allow-write-tests?
       options:
         - "否 / No"
         - "是 / Yes"
@@ -81,7 +83,7 @@ body:
     id: isolated-environment
     attributes:
       label: 是否为隔离测试环境 / Isolated test environment?
-      description: Use disposable, authorized test resources when reproducing active write issues.
+      description: 复现任何测试问题时请仅使用获得授权的一次性隔离测试资源 / Use disposable, authorized test resources only.
       options:
         - "是 / Yes"
         - "否 / No"
@@ -93,5 +95,5 @@ body:
     attributes:
       label: 敏感信息检查 / Sensitive information check
       options:
-        - label: I have removed credentials, production data and sensitive identity information from this report.
+        - label: 我已从本报告中移除所有凭据、生产数据与敏感身份信息 / I have removed credentials, production data and sensitive identity information from this report.
           required: true

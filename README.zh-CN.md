@@ -137,21 +137,24 @@ HTML 报告的界面文字目前为中文，检查理由和证据为英文。
 扫描前请核对 dry-run 计划，包括其中的 `read_authorization` 记录。目标 URL 的路径若表明某个动作
 （`https://host/admin/reset/api`），扫描会拒绝该目标，除非你用 `--allow-action-target-path <路径>`
 授权这个确切路径。
-GrantTrace 自身的漏洞请按 [SECURITY.md](https://github.com/ysc070528/granttrace/blob/main/SECURITY.md) 私下报告。
+GrantTrace 自身的漏洞请按 [SECURITY.zh-CN.md](https://github.com/ysc070528/granttrace/blob/main/SECURITY.zh-CN.md) 私下报告。
 
 ## 文档
 
 - [配置指南](https://github.com/ysc070528/granttrace/blob/main/docs/configuration.md)
+- [只读请求安全策略](https://github.com/ysc070528/granttrace/blob/main/docs/read-only-request-policy.zh-CN.md)
 - [命令行、输出与 SARIF](https://github.com/ysc070528/granttrace/blob/main/docs/advanced.md)
 - [CI 安全回归门禁](https://github.com/ysc070528/granttrace/blob/main/docs/ci-gate.zh-CN.md)
 - [参数序列化规则](https://github.com/ysc070528/granttrace/blob/main/docs/parameter-serialization.md)
 - [字段级授权检查（BOPLA）](https://github.com/ysc070528/granttrace/blob/main/docs/bopla-readonly.md)
-- [远程 `$ref` 解析](https://github.com/ysc070528/granttrace/blob/main/docs/remote-references.md)（英文）
+- [远程 `$ref` 解析](https://github.com/ysc070528/granttrace/blob/main/docs/remote-references.zh-CN.md)
 - [授权证据加固](https://github.com/ysc070528/granttrace/blob/main/docs/authorization-audit-hardening.md)（英文，v2.5.2 审计记录）
 - [业务场景验收](https://github.com/ysc070528/granttrace/blob/main/docs/business-scenarios.md)
-- [实测案例：VAmPI](https://github.com/ysc070528/granttrace/blob/main/docs/case-studies/vampi.md)（英文）：扫描一个故意含漏洞的 API，发现了什么、漏掉了什么
-- [实测案例：crAPI](https://github.com/ysc070528/granttrace/blob/main/docs/case-studies/crapi.md)（英文）：OWASP 的微服务靶场 API
-- [与同类工具的对比](https://github.com/ysc070528/granttrace/blob/main/docs/comparison.md)（英文）：Autorize、AuthMatrix、ZAP、Akto
+- [实测案例：VAmPI](https://github.com/ysc070528/granttrace/blob/main/docs/case-studies/vampi.zh-CN.md)：扫描一个故意含漏洞的 API，发现了什么、漏掉了什么
+- [实测案例：crAPI](https://github.com/ysc070528/granttrace/blob/main/docs/case-studies/crapi.zh-CN.md)：OWASP 的微服务靶场 API
+- [与同类工具的对比](https://github.com/ysc070528/granttrace/blob/main/docs/comparison.zh-CN.md)：Autorize、AuthMatrix、ZAP、Akto
+- [示例报告与靶场脚本](https://github.com/ysc070528/granttrace/blob/main/examples/README.zh-CN.md)
+- [Windows 便携包说明](https://github.com/ysc070528/granttrace/blob/main/docs/windows-portable.md)
 - [验收记录](https://github.com/ysc070528/granttrace/blob/main/VERIFICATION.md)（英文）
 
 ## 开发
@@ -165,7 +168,7 @@ python -m pytest
 
 扫描仓库自带的 mock 靶场：运行 `python mock_server/server.py`，在另一个终端执行
 `granttrace --spec openapi.json --config config.example.json --target http://127.0.0.1:8080`。
-CI 运行的全部检查见 [CONTRIBUTING.md](https://github.com/ysc070528/granttrace/blob/main/CONTRIBUTING.md)；参与贡献请遵守[行为准则](https://github.com/ysc070528/granttrace/blob/main/CODE_OF_CONDUCT.md)（英文）。
+CI 运行的全部检查见 [贡献指南](https://github.com/ysc070528/granttrace/blob/main/CONTRIBUTING.zh-CN.md)；参与贡献请遵守[行为准则](https://github.com/ysc070528/granttrace/blob/main/CODE_OF_CONDUCT.zh-CN.md)。
 
 ## 许可证
 

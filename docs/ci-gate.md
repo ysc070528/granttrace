@@ -1,6 +1,6 @@
 # Security regression gate in CI
 
-[中文](ci-gate.zh-CN.md)
+[中文](ci-gate.zh-CN.md) · [Back to the README](../README.md)
 
 `granttrace diff` compares two JSON scan reports offline (see
 [comparing scans](advanced.md#对比两次扫描granttrace-diff)). With one or more

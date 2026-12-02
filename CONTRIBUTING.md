@@ -1,5 +1,7 @@
 # Contributing to GrantTrace
 
+[中文](CONTRIBUTING.zh-CN.md) · [Back to the README](README.md)
+
 Everyone taking part in this project is expected to follow the
 [Code of Conduct](CODE_OF_CONDUCT.md). Report security problems in GrantTrace
 privately, as described in [SECURITY.md](SECURITY.md), not in a public issue.
@@ -27,6 +29,7 @@ python scripts/verify_authorization_coverage.py
 python scripts/verify_authorization_coverage.py --generic-http
 python scripts/verify_business_scenarios.py
 python scripts/verify_examples.py
+python scripts/verify_ci_gate.py
 python scripts/verify_install.py
 python -m ruff check .
 ```

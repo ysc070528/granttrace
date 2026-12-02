@@ -1,6 +1,6 @@
 # How GrantTrace compares
 
-[Back to the README](../README.md)
+[中文](comparison.zh-CN.md) · [Back to the README](../README.md)
 
 Several tools test authorization by repeating requests as different users.
 They differ in where the requests come from, how they decide that access was
@@ -11,16 +11,16 @@ not detection rates: none of these tools was run on the targets of the
 
 ## At a glance
 
-| | GrantTrace | Autorize | AuthMatrix | ZAP Access Control Testing | Akto |
+| | GrantTrace (2.8.0) | Autorize | AuthMatrix | ZAP Access Control Testing | Akto |
 |---|---|---|---|---|---|
-| Form | Command-line tool | Burp Suite extension | Burp Suite extension | ZAP add-on | API security platform |
+| Form | Command-line tool (Python 3.9+ & standalone Windows x64 ZIP) | Burp Suite extension | Burp Suite extension | ZAP add-on | API security platform |
 | Where requests come from | An OpenAPI 2.0 / 3.x specification | Traffic of a high-privileged user, proxied through Burp | Requests sent to it from Burp | URLs in ZAP's site tree, within a context | An API inventory from traffic connectors or imported OpenAPI / Postman files |
-| Identities | Owner, Visitor (with a resource of its own) and Anonymous; optional named roles for a role matrix (2.7.0) | Low-privileged users' cookies or headers, and optionally unauthenticated | Users assigned to roles | Users of a context | The original user and an "attacker" token |
+| Identities | Owner, Visitor (with a resource of its own) and Anonymous; optional named roles for a role matrix; caller-credential isolation enforced | Low-privileged users' cookies or headers, and optionally unauthenticated | Users assigned to roles | Users of a context | The original user and an "attacker" token |
 | What is expected | Explicit policy: shared or private objects, private field paths, required roles, field rules | Nothing configured; access should be denied | Which roles may make each request | Which users should or should not reach each URL | Defined by each YAML test template |
-| How a result is decided | Concrete Owner values or trusted identifiers in the Visitor's response, against a clean Anonymous denial and the Visitor's own resource | Response comparison and enforcement fingerprints (string, regex, content length) | Success or failure regular expressions per request | Whether each request passed or failed its access rule | The template's checks, comparing original and attacker responses |
+| How a result is decided | Concrete Owner values or trusted identifiers in the Visitor's response, against a clean Anonymous denial and an accepted Visitor credential | Response comparison and enforcement fingerprints (string, regex, content length) | Success or failure regular expressions per request | Whether each request passed or failed its access rule | The template's checks, comparing original and attacker responses |
 | Uncertain cases | `SUSPICIOUS` or `INCONCLUSIVE`, never a finding | "Is enforced???" until a fingerprint is configured | A separate "possible false positive" color | Not stated in the pages read | Not stated in the pages read |
-| Methods | GET reads, and POST operations you declare read-only (2.7.0); writes to external targets are refused | Whatever traffic passes its filters | Any request in the table | Any URL in the context | Any method the templates cover |
-| Runs headless | Yes, with JSON, HTML and SARIF output | No; used inside Burp | No; configurations can be saved and reloaded | Through ZAP's API, after rules are set in the desktop UI | Runs in the platform; see its documentation for automation |
+| Methods | Verified GET/HEAD reads (`WRITE` / `READ` / `UNKNOWN` policy) and POST operations you declare `read_only`; writes to external targets are refused | Whatever traffic passes its filters | Any request in the table | Any URL in the context | Any method the templates cover |
+| Runs headless | Yes: JSON, HTML and SARIF output, plus offline `granttrace diff` and a fail-closed CI regression gate (`--fail-on-*`) | No; used inside Burp | No; configurations can be saved and reloaded | Through ZAP's API, after rules are set in the desktop UI | Runs in the platform; see its documentation for automation |
 
 ## Where GrantTrace differs
 
@@ -41,10 +41,14 @@ not detection rates: none of these tools was run on the targets of the
   what was assumed. Proxy-based tools leave that judgment to the tester while
   testing.
 - **It plans before it sends.** `--validate-config` and `--dry-run` work
-  offline, GET operations that describe a change of state are skipped before
-  any request, and writes against external targets are refused.
+  offline, operations without read evidence (`UNKNOWN`) or whose metadata names
+  a side effect (`WRITE`) are skipped before any request, shared caller
+  credentials across test identities are refused, and writes against external
+  targets are refused.
 - **Its output fits pipelines.** SARIF goes to code scanning; JSON reports
-  carry the evidence behind each verdict.
+  carry the evidence behind each verdict; `granttrace diff` compares two scan
+  reports offline with keyed configuration fingerprints and an optional
+  fail-closed regression gate (`--fail-on-new`, `--fail-on-coverage-decrease`).
 
 ## When another tool fits better
 

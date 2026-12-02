@@ -1,5 +1,7 @@
 # Security and safe operation
 
+[中文](SECURITY.zh-CN.md) · [Back to the README](README.md)
+
 GrantTrace sends requests to the target named on the command line. Use it
 only against systems for which you have explicit authorization.
 
