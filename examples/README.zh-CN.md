@@ -12,7 +12,7 @@ python scripts/verify_examples.py --update-examples
 
 该脚本会先验证针对内置 mock 靶场的只读与主动模式 JSON/YAML CLI 扫描，随后运行一次全新的 `granttrace demo` 并将生成的报告复制到本目录。若仓库中已提交的示例报告与最新 `granttrace demo` 输出不一致，`tests/test_committed_examples.py` 会直接报错拦截。
 
-当前这两份示例报告由 2.8.0 内置 demo 生成，报告内声明版本号为 `2.8.0`；自 2.7.1 以来的变更详见 [CHANGELOG.md](../CHANGELOG.md)。生成时未设置 `GRANTTRACE_COMPARISON_KEY`，因此 JSON 报告中不含 `comparison_context`。演示检查项按完成先后顺序写入，不同运行间的排列顺序可能略有差异；JSON 中记录了生成的 UTC 时间，且回环端口由系统当次动态分配，因此目标地址并非固定端口。
+当前这两份示例报告由 2.8.1 内置 demo 生成，报告内声明版本号为 `2.8.1`；自 2.8.0 以来的变更详见 [CHANGELOG.md](../CHANGELOG.md)。生成时未设置 `GRANTTRACE_COMPARISON_KEY`，因此 JSON 报告中不含 `comparison_context`。演示检查项按完成先后顺序写入，不同运行间的排列顺序可能略有差异；JSON 中记录了生成的 UTC 时间，且回环端口由系统当次动态分配，因此目标地址并非固定端口。
 
 预期的汇总指标如下：
 
@@ -24,7 +24,7 @@ python scripts/verify_examples.py --update-examples
 
 如果通过普通 CLI 命令加 `--allow-write-tests` 去扫描同一个 mock 服务，结果会有所不同：由于 GrantTrace 无法直接观测外部目标的权威内部状态，它会在任何写入发生前停止 PATCH 检查，并将其标记为 `INCONCLUSIVE`（附带安全信号 `unverified_state_authority`）。该外部扫描仅确认 BOLA 漏洞，确定性覆盖率为 60%。
 
-HTML 报告在原始报文证据之前提供了身份/资源对照摘要与字段/回滚摘要，附带修复建议、复测步骤以及纯离线可用的端点搜索与状态筛选器。JSON 报告遵循 `report_schema_version: 2`，支持用于显式允许共享访问的 `AUTHORIZED` 状态（本演示靶场未涉及）。完整测试范围见 [VERIFICATION.md](../VERIFICATION.md)。
+HTML 报告默认使用英文界面（可通过 `--report-lang zh-CN` 生成简体中文报告），在原始报文证据之前提供身份/资源对照摘要与字段/回滚摘要，附带修复建议、复测步骤、离线 `Content-Security-Policy` 以及纯离线可用的端点搜索与状态筛选器。JSON 报告遵循 `report_schema_version: 2`，包含顶层 `read_authorization` 只读授权摘要及用于显式允许共享访问的 `AUTHORIZED` 状态（本演示靶场未涉及）。完整测试范围见 [VERIFICATION.md](../VERIFICATION.md)。
 
 上述数字仅描述内置演示靶场的表现，不代表对任何其他真实 API 的覆盖率、误报率或漏报率承诺。
 

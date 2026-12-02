@@ -32,7 +32,19 @@ _CONTENT_TYPE = re.compile(
     re.IGNORECASE,
 )
 _LIMIT_MARKERS = ("[TRUNCATED]", "[DEPTH_LIMIT]", "[NODE_LIMIT]", "[ITEM_LIMIT]", "_truncated_entries")
-_NOTE = "POSIX shell；认证值为 Visitor 占位符，请填入授权测试凭据。"
+SUPPORTED_REPORT_LANGS = ("en", "zh-CN")
+_VISITOR_NOTE = {
+    "en": "POSIX shell; authentication values are Visitor placeholders — supply authorized test credentials.",
+    "zh-CN": "POSIX shell；认证值为 Visitor 占位符，请填入授权测试凭据。",
+}
+_ANONYMOUS_NOTE = {
+    "en": "POSIX shell; anonymous reproduction includes no credentials.",
+    "zh-CN": "POSIX shell；匿名复现不包含身份凭据。",
+}
+_REDACTED_SUFFIX = {
+    "en": " Some values were redacted; supply test values manually.",
+    "zh-CN": " 部分值已脱敏，请补全测试值。",
+}
 
 
 @dataclass(frozen=True)
@@ -55,11 +67,11 @@ def _encoded_text_is_safe(value: str, secrets: tuple[str, ...]) -> bool:
 
 
 def _safe_headers(
-    visitor_headers: Mapping[str, str], secrets: tuple[str, ...],
+    identity_headers: Mapping[str, str], secrets: tuple[str, ...], prefix: str = "VISITOR",
 ) -> Optional[list[tuple[str, str]]]:
     headers = []
     seen = set()
-    for name, value in visitor_headers.items():
+    for name, value in identity_headers.items():
         if (not isinstance(name, str) or not isinstance(value, str) or not value
                 or not _HEADER_TOKEN.fullmatch(name) or "%" in name
                 or any(not character.isprintable() for character in value)
@@ -72,21 +84,21 @@ def _safe_headers(
         if normalized == "authorization":
             display_name = "Authorization"
             if re.match(r"(?i)^Bearer(?: |$)", value):
-                placeholder = "Bearer <VISITOR_TOKEN>"
+                placeholder = f"Bearer <{prefix}_TOKEN>"
             elif re.match(r"(?i)^Basic(?: |$)", value):
-                placeholder = "Basic <VISITOR_CREDENTIAL>"
+                placeholder = f"Basic <{prefix}_CREDENTIAL>"
             else:
-                placeholder = "<VISITOR_TOKEN>"
+                placeholder = f"<{prefix}_TOKEN>"
         else:
             acronyms = {"api": "API", "id": "ID"}
             display_name = "-".join(acronyms.get(part.lower(), part.capitalize()) for part in name.split("-"))
             label = re.sub(r"[^A-Za-z0-9]+", "_", name).strip("_").upper() or "HEADER"
-            placeholder = f"<VISITOR_{label}>"
+            placeholder = f"<{prefix}_{label}>"
         if (sanitize_text(display_name, secret_values=secrets) != display_name
                 or sanitize_text(placeholder, secret_values=secrets) != placeholder):
             return None
         headers.append((display_name, placeholder))
-    # A missing Visitor authentication shape must not become an anonymous curl.
+    # A missing authentication shape must not become an anonymous curl.
     return headers or None
 
 
@@ -177,27 +189,45 @@ def _safe_payload(value: object, secrets: tuple[str, ...]) -> Optional[tuple[str
         return None
 
 
+def _role_note(role_name: str, lang: str) -> str:
+    if lang == "zh-CN":
+        return f"POSIX shell；认证值为角色 {role_name} 占位符，请填入授权测试凭据。"
+    return f"POSIX shell; authentication values are placeholders for role '{role_name}' — supply authorized test credentials."
+
+
 def build_reproduction_templates(
     findings: Iterable[Mapping[str, object]],
     visitor_headers: Mapping[str, str],
     secret_values: Iterable[str] = (),
+    *,
+    role_headers: Optional[Mapping[str, Mapping[str, str]]] = None,
+    lang: str = "en",
 ) -> dict[int, CurlTemplate]:
     """Build templates indexed by finding position, omitting unsafe metadata.
 
     The runtime finding collection contains confirmed records without a verdict
     field. An explicit verdict is accepted only when it is exactly CONFIRMED.
-    The supplied headers must be the auditor's effective Visitor headers, after
-    its token override; every value is replaced here with a safe placeholder.
+    The supplied headers must be the auditor's effective Visitor headers (and
+    optional per-role headers for RBAC findings), after token overrides; every
+    value is replaced here with a safe placeholder.
     """
+    if lang not in SUPPORTED_REPORT_LANGS:
+        raise ValueError(f"Unsupported report language: {lang!r}")
     supplied_secrets = (secret_values,) if isinstance(secret_values, str) else tuple(secret_values)
-    secrets = tuple(value for value in (*supplied_secrets, *visitor_headers.values())
+    extra_role_values: list[str] = []
+    if isinstance(role_headers, Mapping):
+        for role_map in role_headers.values():
+            if isinstance(role_map, Mapping):
+                extra_role_values.extend(v for v in role_map.values() if isinstance(v, str) and v)
+    secrets = tuple(value for value in (*supplied_secrets, *visitor_headers.values(), *extra_role_values)
                     if isinstance(value, str) and value)
-    headers = _safe_headers(visitor_headers, secrets)
+    default_visitor_headers = _safe_headers(visitor_headers, secrets, prefix="VISITOR")
     templates = {}
     for index, finding in enumerate(findings):
         if "verdict" in finding and finding["verdict"] != "CONFIRMED":
             continue
         cwe = finding.get("cwe")
+        check = finding.get("check")
         valid, method, path, _, _ = parse_operation_key(finding.get("endpoint"))
         if not valid or any(character == "\\" or not character.isprintable() for character in path):
             continue
@@ -210,10 +240,17 @@ def build_reproduction_templates(
             continue
         decision = evidence.get("decision_evidence")
         decision = decision if isinstance(decision, Mapping) else {}
-        is_bopla = cwe == "CWE-200" and finding.get("check") == "BOPLA"
+        is_bopla = cwe == "CWE-200" and check == "BOPLA"
+        is_bopla_exposure = (
+            cwe == "CWE-200"
+            and (check == "BOPLA_EXPOSURE" or finding.get("type") == "BOPLA (Excessive Sensitive Data Exposure)")
+            and bool(evidence.get("exposed_sensitive_paths"))
+            and not evidence.get("missing_evidence")
+        )
+        is_rbac = check == "RBAC" or str(finding.get("type", "")).startswith("BFLA (RBAC")
         if is_bopla and (not confirmation_supported(decision) or evidence.get("duplicate_of")):
             continue
-        if cwe in {"CWE-639", "CWE-306", "CWE-285"} or is_bopla:
+        if cwe in {"CWE-639", "CWE-306", "CWE-285"} or is_bopla or is_bopla_exposure:
             if method != "GET":
                 continue
         elif cwe == "CWE-915":
@@ -233,15 +270,30 @@ def build_reproduction_templates(
         if url is None:
             continue
         safe_url, redacted = url
-        if is_bopla and (read_path_risk(safe_url)
-                         or read_only_risk({"method": method, "path": urlsplit(safe_url).path})):
+        if (is_bopla or is_bopla_exposure) and (
+            read_path_risk(safe_url) or read_only_risk({"method": method, "path": urlsplit(safe_url).path})
+        ):
             continue
         anonymous = cwe == "CWE-306" or (is_bopla and decision.get("subject_identity") == "anonymous")
+        selected_headers = default_visitor_headers
+        base_note = _ANONYMOUS_NOTE[lang] if anonymous else _VISITOR_NOTE[lang]
+        if is_rbac:
+            role_name = evidence.get("rbac_role")
+            if (not isinstance(role_headers, Mapping) or not isinstance(role_name, str)
+                    or not re.fullmatch(r"[A-Za-z0-9_.-]+", role_name)
+                    or role_name not in role_headers
+                    or not isinstance(role_headers[role_name], Mapping)
+                    or sanitize_text(role_name, secret_values=secrets) != role_name):
+                # Never substitute Visitor headers for an RBAC role violation.
+                continue
+            role_prefix = re.sub(r"[^A-Za-z0-9]+", "_", f"ROLE_{role_name}").strip("_").upper() or "ROLE"
+            selected_headers = _safe_headers(role_headers[role_name], secrets, prefix=role_prefix)
+            base_note = _role_note(role_name, lang)
         lines = ["curl --globoff -X " + shlex.quote(method) + " " + shlex.quote(safe_url)]
         if not anonymous:
-            if headers is None:
+            if selected_headers is None:
                 continue
-            lines.extend("-H " + shlex.quote(name + ": " + placeholder) for name, placeholder in headers
+            lines.extend("-H " + shlex.quote(name + ": " + placeholder) for name, placeholder in selected_headers
                          if method != "PATCH" or name.lower() != "content-type")
         if method == "PATCH":
             content_type = evidence.get("request_content_type")
@@ -256,8 +308,7 @@ def build_reproduction_templates(
             redacted = redacted or payload_redacted
             lines.extend(("-H " + shlex.quote("Content-Type: " + content_type),
                           "--data " + shlex.quote(rendered)))
-        note = ("POSIX shell；匿名复现不包含身份凭据。" if anonymous else _NOTE)
-        note += " 部分值已脱敏，请补全测试值。" if redacted else ""
+        note = base_note + (_REDACTED_SUFFIX[lang] if redacted else "")
         command = " ".join(lines)
         templates[index] = CurlTemplate(command, redacted, note)
     return templates

@@ -148,6 +148,7 @@ class APISentinelAuditor(RequestBuilderMixin, ResultRecorderMixin):
         read_authorizations: Optional[Iterable[str]] = None,
         authorize_unverified_reads: bool = False,
         identity_isolation: Optional[Dict[str, Any]] = None,
+        trust_env_proxy: bool = False,
     ) -> None:
         self._validate_target(target_base_url, allow_http)
         # RC-2: every request of a scan is sent below the target, and its own path is not read as data
@@ -199,7 +200,9 @@ class APISentinelAuditor(RequestBuilderMixin, ResultRecorderMixin):
             post_guard=self.__post_transport_gate,
             # The read policy decision (RC-1), checked by a method a subclass cannot override.
             read_guard=self.__read_transport_gate,
+            trust_env_proxy=bool(trust_env_proxy),
         )
+        self.trust_env_proxy = bool(trust_env_proxy)
         self.insecure_ssl = bool(insecure_ssl)
         self.allow_write_tests = bool(allow_write_tests)
         self.include_sensitive_evidence = bool(include_sensitive_evidence)

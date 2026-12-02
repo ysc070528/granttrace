@@ -26,9 +26,9 @@ class ScanAccountingTests(unittest.TestCase):
     def auditor(self, **kwargs):
         return APISentinelAuditor(str(self.spec), "http://127.0.0.1:8080", request_delay=0, **kwargs, authorize_unverified_reads=True)
 
-    def render(self, stats, results):
+    def render(self, stats, results, lang="zh-CN"):
         output = self.folder / "report.html"
-        SecurityReportGenerator.generate(stats, [], "http://127.0.0.1:8080", str(output), results=results)
+        SecurityReportGenerator.generate(stats, [], "http://127.0.0.1:8080", str(output), results=results, lang=lang)
         return output.read_text(encoding="utf-8")
 
     def test_mixed_scan_counts_transport_attempts_separately_from_conclusive_results(self):
@@ -177,7 +177,7 @@ class ScanAccountingTests(unittest.TestCase):
                                "decision_evidence": {"anonymous_authentication_violation": True,
                                                      "anonymous_owner_value_match": True,
                                                      "missing_evidence": ["anonymous_denial_baseline", hostile]}}}
-        explanation = SecurityReportGenerator._summarize(result)
+        explanation = SecurityReportGenerator._summarize(result, lang="zh-CN")
         self.assertIn("匿名访问与对象级授权分别评估", explanation["verification"])
         self.assertIn("所缺证据：有效匿名拒绝基线", explanation["verification"])
         self.assertNotIn("已确认对象级越权", explanation["verification"])

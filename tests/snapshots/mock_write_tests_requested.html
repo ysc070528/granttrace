@@ -1,9 +1,10 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>GrantTrace 审计报告</title>
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-1T0q+RqeSJyKAYbt3wTFeUQLfZOtcpo8yNMhe0NdxJs='; img-src data:; base-uri 'none'; form-action 'none'">
+  <title>GrantTrace Audit Report</title>
   <style>
     :root { color-scheme: light; font-family: Inter, "Segoe UI", Arial, sans-serif; }
     body { margin:0; background:#f8fafc; color:#0f172a; }
@@ -27,7 +28,9 @@
     .severity { background:#dc2626; align-self:flex-start; flex-shrink:0; }
     .finding { margin-bottom:16px; border-left:5px solid #dc2626; }
     .finding-head { display:flex; justify-content:space-between; gap:20px; align-items:flex-start; }
-    .index { color:#64748b; font-size:12px; } code { color:#0369a1; overflow-wrap:anywhere; }
+    .index { color:#64748b; font-size:12px; }
+    code,pre { font-family: ui-monospace, SFMono-Regular, "Cascadia Mono", Consolas, "Liberation Mono", Menlo, monospace; font-size:13px; }
+    code { color:#0369a1; overflow-wrap:anywhere; }
     pre { white-space:pre-wrap; overflow-wrap:anywhere; background:#0f172a; color:#e2e8f0;
            padding:14px; border-radius:8px; max-height:360px; overflow:auto; }
     summary { cursor:pointer; color:#334155; font-weight:700; }
@@ -48,59 +51,59 @@
 </head>
 <body><main>
   <header>
-    <div><h1>GrantTrace 审计报告</h1>
-      <div class="meta">目标：<strong>http://127.0.0.1:<port></strong></div>
-      <div class="meta">生成时间：<generated_at></div>
+    <div><h1>GrantTrace Audit Report</h1>
+      <div class="meta">Target: <strong>http://127.0.0.1:<port></strong></div>
+      <div class="meta">Generated: <generated_at></div>
     </div>
     <span class="pill" style="background:#334155">v<version></span>
   </header>
   <section class="grid">
             <div class="card">
-              <div class="label">规范端点</div>
+              <div class="label">Spec Endpoints</div>
               <div class="value" style="color:#0f172a">5</div>
             </div>
 
             <div class="card">
-              <div class="label">确认漏洞</div>
+              <div class="label">Confirmed Flaws</div>
               <div class="value" style="color:#dc2626">1</div>
             </div>
 
             <div class="card">
-              <div class="label">扫描错误</div>
+              <div class="label">Scan Errors</div>
               <div class="value" style="color:#b91c1c">0</div>
             </div>
 
             <div class="card">
-              <div class="label">结论不确定</div>
+              <div class="label">Inconclusive</div>
               <div class="value" style="color:#7c3aed">2</div>
             </div>
 
             <div class="card">
-              <div class="label">尝试覆盖率</div>
+              <div class="label">Attempted Coverage</div>
               <div class="value" style="color:#0284c7">60.0%</div>
             </div>
 
             <div class="card">
-              <div class="label">确定性覆盖率</div>
+              <div class="label">Conclusive Coverage</div>
               <div class="value" style="color:#059669">60.0%</div>
             </div>
             </section>
-  <p class='meta' id='coverage-definition'>端点按 HTTP 方法与规范路径的组合计数；结果记录数可以多于端点数。尝试覆盖率按至少尝试一次 HTTP 请求的端点计算，包含网络失败；请求前的安全拦截、配置或参数失败不算请求尝试。确定性覆盖率要求端点上每种已选主检查均有 CONFIRMED、SECURE、PUBLIC 或 AUTHORIZED 结论，SUSPICIOUS 与 INCONCLUSIVE 不计入。两种覆盖率均以全部规范端点为分母，确认漏洞数量不代表检测成功率。本次尝试端点 3/5，确定性端点 3/5。</p><p class='meta'>检查结果记录 5 条（包含单独记录的恢复核验结果）；已尝试的主检查 3 条，确定性主检查 3 条。</p><p class='meta' id='verdict-counts'>CONFIRMED: 1 · SECURE: 1 · PUBLIC: 1 · AUTHORIZED: 0 · SUSPICIOUS: 0 · INCONCLUSIVE: 2 · SKIPPED: 0 · ERROR: 0</p>
-  <div class='notice'><strong>范围提示</strong><ul><li>部分检查证据不足，需要补充有效资源、身份或读回配置。</li></ul></div>
+  <p class='meta' id='coverage-definition'>Endpoints are counted per (HTTP method, specification path); check records may exceed endpoint count. Attempted coverage counts endpoints where at least one HTTP request was attempted (including network errors); pre-request safety blocks, configuration gaps, or serialization errors do not count as attempts. Conclusive coverage requires every selected primary check on an endpoint to reach CONFIRMED, SECURE, PUBLIC, or AUTHORIZED (excluding SUSPICIOUS and INCONCLUSIVE). Both percentages use total specification endpoints as the denominator. Attempted endpoints: 3/5; conclusive endpoints: 3/5.</p><p class='meta'>Check records: 5 (including standalone rollback records); attempted primary checks: 3; conclusive primary checks: 3.</p><p class='meta' id='verdict-counts'>CONFIRMED: 1 · SECURE: 1 · PUBLIC: 1 · AUTHORIZED: 0 · SUSPICIOUS: 0 · INCONCLUSIVE: 2 · SKIPPED: 0 · ERROR: 0</p>
+  <div class='notice'><strong>Scope Notices</strong><ul><li>Some checks were inconclusive; supply valid resource IDs, baselines, or readback mappings.</li></ul></div>
   <div class="filters">
-    <label for="endpoint-search">搜索端点
-      <input id="endpoint-search" type="search" placeholder="例如 GET /users" autocomplete="off">
+    <label for="endpoint-search">Search Endpoints
+      <input id="endpoint-search" type="search" placeholder="e.g. GET /users" autocomplete="off">
     </label>
-    <label for="verdict-filter">按状态筛选
-      <select id="verdict-filter"><option value="">全部状态</option><option value='CONFIRMED'>确认漏洞 · CONFIRMED</option><option value='SECURE'>所测检查通过 · SECURE</option><option value='PUBLIC'>允许公开访问 · PUBLIC</option><option value='AUTHORIZED'>按策略获准访问 · AUTHORIZED</option><option value='SUSPICIOUS'>可疑 · SUSPICIOUS</option><option value='INCONCLUSIVE'>证据不足 · INCONCLUSIVE</option><option value='SKIPPED'>已跳过 · SKIPPED</option><option value='ERROR'>错误 · ERROR</option></select>
+    <label for="verdict-filter">Filter by Verdict
+      <select id="verdict-filter"><option value="">All verdicts</option><option value='CONFIRMED'>Confirmed vulnerability · CONFIRMED</option><option value='SECURE'>Tested check passed · SECURE</option><option value='PUBLIC'>Public by policy · PUBLIC</option><option value='AUTHORIZED'>Authorized by policy · AUTHORIZED</option><option value='SUSPICIOUS'>Suspicious · SUSPICIOUS</option><option value='INCONCLUSIVE'>Inconclusive · INCONCLUSIVE</option><option value='SKIPPED'>Skipped · SKIPPED</option><option value='ERROR'>Error · ERROR</option></select>
     </label>
   </div>
-  <noscript><p class="meta">启用浏览器 JavaScript 后可使用搜索和筛选；全部报告内容已保存在此文件中。</p></noscript>
-  <p class="meta" id="filter-count" role="status" aria-live="polite">端点结果 5/5 条 · 确认漏洞 1/1 条</p>
-  <h2>端点结果</h2>
-  <div style="overflow:auto" role="region" aria-label="端点结果，可横向滚动" tabindex="0"><table>
-    <thead><tr><th>结论</th><th>检查</th><th>端点</th><th>访问与变化说明</th></tr></thead>
-    <tbody><tr data-audit-item='result' data-verdict='PUBLIC' data-endpoint='GET /api/public/articles/{article_id}'><td><span class='pill' style='background:#0284c7' title='允许公开访问'>PUBLIC</span></td><td>BOLA</td><td><code>GET /api/public/articles/{article_id}</code></td><td><p class='result-summary'>Visitor 身份访问配置为 Owner 的资源：http://127.0.0.1:<port>/api/public/articles/101。</p><p class='result-summary'>本次结果为按配置允许公开访问，请核对该资源的公开范围。</p><p class='meta'>执行分类：已完成有效检查并获得确定结论 · 请求尝试：3 次。</p><p class='meta'>依据：The endpoint is explicitly configured as public, and the complete Owner, Visitor and Anonymous JSON responses are identical</p><details><summary>修复方向、复验步骤和证据</summary><div class='guidance'><p><strong>修复方向：</strong>服务端按当前登录身份校验资源归属、团队共享和管理员权限；未获授权时拒绝返回资源数据。</p><strong>安全复验步骤</strong><ol><li>在测试环境准备 Owner、Visitor 两个独立账户和各自的有效资源；先明确各身份按业务策略应被允许还是拒绝。</li><li>分别用 Owner、Visitor 和 Anonymous 读取 Owner 的同一资源，核对允许与拒绝结果及响应数据。凭据从本地安全配置加载。</li><li>同时验证 Visitor 可访问自身资源，以及合法团队共享、管理员访问按策略成功；重新扫描并比较结论。</li></ol></div><pre>{
+  <noscript><p class="meta">Enable JavaScript for instant search and filtering; all report data is already embedded offline in this file.</p></noscript>
+  <p class="meta" id="filter-count" role="status" aria-live="polite">Endpoint results 5/5 · Confirmed findings 1/1</p>
+  <h2>Endpoint Results</h2>
+  <div style="overflow:auto" role="region" aria-label="Endpoint results, horizontally scrollable" tabindex="0"><table>
+    <thead><tr><th>Verdict</th><th>Check</th><th>Endpoint</th><th>Authorization & State Evidence</th></tr></thead>
+    <tbody><tr data-audit-item='result' data-verdict='PUBLIC' data-endpoint='GET /api/public/articles/{article_id}'><td><span class='pill' style='background:#0284c7' title='Public by policy'>PUBLIC</span></td><td>BOLA</td><td><code>GET /api/public/articles/{article_id}</code></td><td><p class='result-summary'>Visitor requested a resource configured as belonging to Owner: http://127.0.0.1:<port>/api/public/articles/101.</p><p class='result-summary'>Resource is marked expected_public by configuration; verify intended public exposure scope.</p><p class='meta'>Category: Completed with conclusive verdict · Requests attempted: 3.</p><p class='meta'>Basis: The endpoint is explicitly configured as public, and the complete Owner, Visitor and Anonymous JSON responses are identical</p><details><summary>Remediation, Retest Steps & Evidence</summary><div class='guidance'><p><strong>Remediation: </strong>Verify resource ownership, team sharing, and administrative scope against the authenticated caller on every request; reject unauthorized access before returning resource data.</p><strong>Safe Retest Steps</strong><ol><li>Provision two distinct test accounts (Owner and Visitor), each with its own valid resource.</li><li>Request the Owner&#x27;s resource as Owner, Visitor, and Anonymous, verifying both status codes and response bodies.</li><li>Confirm Visitor still reads its own resource and intended shared/admin access continues to work.</li></ol></div><pre>{
   &quot;requests_attempted&quot;: 3,
   &quot;target_url&quot;: &quot;http://127.0.0.1:<port>/api/public/articles/101&quot;,
   &quot;visitor_self_url&quot;: null,
@@ -195,7 +198,7 @@
     &quot;policy_scope&quot;: &quot;Configured Owner/Visitor identities and selected resource pair only&quot;
   },
   &quot;reason_category&quot;: &quot;conclusive&quot;
-}</pre></details></td></tr><tr data-audit-item='result' data-verdict='SECURE' data-endpoint='GET /api/documents/{doc_uuid}'><td><span class='pill' style='background:#059669' title='所测检查通过'>SECURE</span></td><td>BOLA</td><td><code>GET /api/documents/{doc_uuid}</code></td><td><p class='result-summary'>Visitor 身份访问配置为 Owner 的资源：http://127.0.0.1:<port>/api/documents/550e8400-e29b-41d4-a716-446655440000。</p><p class='result-summary'>本次对照显示未授权身份的访问被拒绝；结论仅限所测身份和资源。</p><p class='meta'>执行分类：已完成有效检查并获得确定结论 · 请求尝试：4 次。</p><p class='meta'>依据：Both the Visitor cross-resource request and the Anonymous request were explicitly denied without business data in the body: HTTP authentication denial status 403</p><details><summary>修复方向、复验步骤和证据</summary><div class='guidance'><p><strong>修复方向：</strong>服务端按当前登录身份校验资源归属、团队共享和管理员权限；未获授权时拒绝返回资源数据。</p><strong>安全复验步骤</strong><ol><li>在测试环境准备 Owner、Visitor 两个独立账户和各自的有效资源；先明确各身份按业务策略应被允许还是拒绝。</li><li>分别用 Owner、Visitor 和 Anonymous 读取 Owner 的同一资源，核对允许与拒绝结果及响应数据。凭据从本地安全配置加载。</li><li>同时验证 Visitor 可访问自身资源，以及合法团队共享、管理员访问按策略成功；重新扫描并比较结论。</li></ol></div><pre>{
+}</pre></details></td></tr><tr data-audit-item='result' data-verdict='SECURE' data-endpoint='GET /api/documents/{doc_uuid}'><td><span class='pill' style='background:#059669' title='Tested check passed'>SECURE</span></td><td>BOLA</td><td><code>GET /api/documents/{doc_uuid}</code></td><td><p class='result-summary'>Visitor requested a resource configured as belonging to Owner: http://127.0.0.1:<port>/api/documents/550e8400-e29b-41d4-a716-446655440000.</p><p class='result-summary'>Unauthorized cross-identity access was cleanly denied; scoped to the tested identities and resource.</p><p class='meta'>Category: Completed with conclusive verdict · Requests attempted: 4.</p><p class='meta'>Basis: Both the Visitor cross-resource request and the Anonymous request were explicitly denied without business data in the body: HTTP authentication denial status 403</p><details><summary>Remediation, Retest Steps & Evidence</summary><div class='guidance'><p><strong>Remediation: </strong>Verify resource ownership, team sharing, and administrative scope against the authenticated caller on every request; reject unauthorized access before returning resource data.</p><strong>Safe Retest Steps</strong><ol><li>Provision two distinct test accounts (Owner and Visitor), each with its own valid resource.</li><li>Request the Owner&#x27;s resource as Owner, Visitor, and Anonymous, verifying both status codes and response bodies.</li><li>Confirm Visitor still reads its own resource and intended shared/admin access continues to work.</li></ol></div><pre>{
   &quot;requests_attempted&quot;: 4,
   &quot;target_url&quot;: &quot;http://127.0.0.1:<port>/api/documents/550e8400-e29b-41d4-a716-446655440000&quot;,
   &quot;visitor_self_url&quot;: &quot;http://127.0.0.1:<port>/api/documents/7d444840-9dc0-11d1-b245-5ffdce74fad2&quot;,
@@ -300,7 +303,7 @@
     &quot;policy_scope&quot;: &quot;Configured Owner/Visitor identities and selected resource pair only&quot;
   },
   &quot;reason_category&quot;: &quot;conclusive&quot;
-}</pre></details></td></tr><tr data-audit-item='result' data-verdict='CONFIRMED' data-endpoint='GET /api/users/{user_id}/profile'><td><span class='pill' style='background:#dc2626' title='确认漏洞'>CONFIRMED</span></td><td>BOLA</td><td><code>GET /api/users/{user_id}/profile</code></td><td><p class='result-summary'>Visitor 身份访问配置为 Owner 的资源：http://127.0.0.1:<port>/api/users/1001/profile。</p><p class='result-summary'>已确认对象级越权：双方响应的业务值一致；双方响应存在较高的非公开业务值重合。</p><p class='meta'>执行分类：已完成有效检查并获得确定结论 · 请求尝试：4 次。</p><p class='meta'>依据：The Anonymous request was explicitly denied, while the unauthorized Visitor received concrete values or resource identifiers matching the Owner resource</p><details><summary>修复方向、复验步骤和证据</summary><div class='guidance'><p><strong>修复方向：</strong>服务端按当前登录身份校验资源归属、团队共享和管理员权限；未获授权时拒绝返回资源数据。</p><strong>安全复验步骤</strong><ol><li>在测试环境准备 Owner、Visitor 两个独立账户和各自的有效资源；先明确各身份按业务策略应被允许还是拒绝。</li><li>分别用 Owner、Visitor 和 Anonymous 读取 Owner 的同一资源，核对允许与拒绝结果及响应数据。凭据从本地安全配置加载。</li><li>同时验证 Visitor 可访问自身资源，以及合法团队共享、管理员访问按策略成功；重新扫描并比较结论。</li></ol></div><pre>{
+}</pre></details></td></tr><tr data-audit-item='result' data-verdict='CONFIRMED' data-endpoint='GET /api/users/{user_id}/profile'><td><span class='pill' style='background:#dc2626' title='Confirmed vulnerability'>CONFIRMED</span></td><td>BOLA</td><td><code>GET /api/users/{user_id}/profile</code></td><td><p class='result-summary'>Visitor requested a resource configured as belonging to Owner: http://127.0.0.1:<port>/api/users/1001/profile.</p><p class='result-summary'>Confirmed object-level authorization flaw: exact non-public business value match; high overlap of non-public business values.</p><p class='meta'>Category: Completed with conclusive verdict · Requests attempted: 4.</p><p class='meta'>Basis: The Anonymous request was explicitly denied, while the unauthorized Visitor received concrete values or resource identifiers matching the Owner resource</p><details><summary>Remediation, Retest Steps & Evidence</summary><div class='guidance'><p><strong>Remediation: </strong>Verify resource ownership, team sharing, and administrative scope against the authenticated caller on every request; reject unauthorized access before returning resource data.</p><strong>Safe Retest Steps</strong><ol><li>Provision two distinct test accounts (Owner and Visitor), each with its own valid resource.</li><li>Request the Owner&#x27;s resource as Owner, Visitor, and Anonymous, verifying both status codes and response bodies.</li><li>Confirm Visitor still reads its own resource and intended shared/admin access continues to work.</li></ol></div><pre>{
   &quot;requests_attempted&quot;: 4,
   &quot;target_url&quot;: &quot;http://127.0.0.1:<port>/api/users/1001/profile&quot;,
   &quot;visitor_self_url&quot;: &quot;http://127.0.0.1:<port>/api/users/1002/profile&quot;,
@@ -418,14 +421,14 @@
     &quot;policy_scope&quot;: &quot;Configured Owner/Visitor identities and selected resource pair only&quot;
   },
   &quot;reason_category&quot;: &quot;conclusive&quot;
-}</pre></details></td></tr><tr data-audit-item='result' data-verdict='INCONCLUSIVE' data-endpoint='PATCH /api/users/{user_id}/settings'><td><span class='pill' style='background:#7c3aed' title='证据不足'>INCONCLUSIVE</span></td><td>MASS_ASSIGNMENT</td><td><code>PATCH /api/users/{user_id}/settings</code></td><td><p class='result-summary'>写入检查：核对配置字段是否被持久保存；具体变更字段未记录。</p><p class='result-summary'>本次结论：证据不足。恢复未通过核验；暂停写入测试，先人工核对并恢复该测试资源。</p><p class='meta'>执行分类：安全策略阻止执行 · 请求尝试：0 次。</p><p class='meta'>依据：Authoritative resource state cannot be verified; no write was sent. Ordinary HTTP readbacks and consistency declarations are insufficient.</p><details><summary>修复方向、复验步骤和证据</summary><div class='guidance'><p><strong>修复方向：</strong>为当前身份明确允许更新的字段；在服务端拒绝或忽略权限、角色等未授权字段，并按业务策略校验更新权限。</p><strong>安全复验步骤</strong><ol><li>仅在自己持有且可丢弃的内部测试资源上复验；先确认独立权威状态观察能力、完整原状态和恢复路径可用。普通外部 API 的 PATCH / PUT 保持阻断。</li><li>核对该字段的测试值、完整快照和独立权威实际状态；PUT 必须使用完整替换文档，不能复制局部字段作为 PUT 请求。</li><li>恢复原状态并核对独立权威实际状态；若结果不一致或无法核验，保留 rollback_verified=false 并暂停后续写入测试。</li></ol></div><pre>{
+}</pre></details></td></tr><tr data-audit-item='result' data-verdict='INCONCLUSIVE' data-endpoint='PATCH /api/users/{user_id}/settings'><td><span class='pill' style='background:#7c3aed' title='Inconclusive'>INCONCLUSIVE</span></td><td>MASS_ASSIGNMENT</td><td><code>PATCH /api/users/{user_id}/settings</code></td><td><p class='result-summary'>Write check: verifying whether unauthorized fields persist; exact mutated field not recorded.</p><p class='result-summary'>Verdict: Inconclusive. Rollback verification failed; active write checks were halted—inspect and restore the test resource manually.</p><p class='meta'>Category: Blocked by safety policy · Requests attempted: 0.</p><p class='meta'>Basis: Authoritative resource state cannot be verified; no write was sent. Ordinary HTTP readbacks and consistency declarations are insufficient.</p><details><summary>Remediation, Retest Steps & Evidence</summary><div class='guidance'><p><strong>Remediation: </strong>Bind incoming PATCH/PUT payloads to an explicit allowlist of user-editable fields and reject or ignore privileged attributes such as role, permissions, or ownership.</p><strong>Safe Retest Steps</strong><ol><li>Re-test only against disposable internal fixtures with independent authoritative state verification; external --target PATCH/PUT checks remain blocked.</li><li>Compare the injected field against full snapshots and authoritative backend state; never replay a partial probe as a PUT replacement.</li><li>Restore the original state and verify authoritative backend restoration before running further checks.</li></ol></div><pre>{
   &quot;reason_category&quot;: &quot;safety_policy&quot;,
   &quot;requests_attempted&quot;: 0,
   &quot;requests_sent&quot;: 0,
   &quot;rollback_verified&quot;: false,
   &quot;recovery_sent&quot;: false,
   &quot;safety_signal&quot;: &quot;unverified_state_authority&quot;
-}</pre></details></td></tr><tr data-audit-item='result' data-verdict='INCONCLUSIVE' data-endpoint='PATCH /api/users/{user_id}/nickname'><td><span class='pill' style='background:#7c3aed' title='证据不足'>INCONCLUSIVE</span></td><td>MASS_ASSIGNMENT</td><td><code>PATCH /api/users/{user_id}/nickname</code></td><td><p class='result-summary'>写入检查：核对配置字段是否被持久保存；具体变更字段未记录。</p><p class='result-summary'>本次结论：证据不足。恢复未通过核验；暂停写入测试，先人工核对并恢复该测试资源。</p><p class='meta'>执行分类：安全策略阻止执行 · 请求尝试：0 次。</p><p class='meta'>依据：Authoritative resource state cannot be verified; no write was sent. Ordinary HTTP readbacks and consistency declarations are insufficient.</p><details><summary>修复方向、复验步骤和证据</summary><div class='guidance'><p><strong>修复方向：</strong>为当前身份明确允许更新的字段；在服务端拒绝或忽略权限、角色等未授权字段，并按业务策略校验更新权限。</p><strong>安全复验步骤</strong><ol><li>仅在自己持有且可丢弃的内部测试资源上复验；先确认独立权威状态观察能力、完整原状态和恢复路径可用。普通外部 API 的 PATCH / PUT 保持阻断。</li><li>核对该字段的测试值、完整快照和独立权威实际状态；PUT 必须使用完整替换文档，不能复制局部字段作为 PUT 请求。</li><li>恢复原状态并核对独立权威实际状态；若结果不一致或无法核验，保留 rollback_verified=false 并暂停后续写入测试。</li></ol></div><pre>{
+}</pre></details></td></tr><tr data-audit-item='result' data-verdict='INCONCLUSIVE' data-endpoint='PATCH /api/users/{user_id}/nickname'><td><span class='pill' style='background:#7c3aed' title='Inconclusive'>INCONCLUSIVE</span></td><td>MASS_ASSIGNMENT</td><td><code>PATCH /api/users/{user_id}/nickname</code></td><td><p class='result-summary'>Write check: verifying whether unauthorized fields persist; exact mutated field not recorded.</p><p class='result-summary'>Verdict: Inconclusive. Rollback verification failed; active write checks were halted—inspect and restore the test resource manually.</p><p class='meta'>Category: Blocked by safety policy · Requests attempted: 0.</p><p class='meta'>Basis: Authoritative resource state cannot be verified; no write was sent. Ordinary HTTP readbacks and consistency declarations are insufficient.</p><details><summary>Remediation, Retest Steps & Evidence</summary><div class='guidance'><p><strong>Remediation: </strong>Bind incoming PATCH/PUT payloads to an explicit allowlist of user-editable fields and reject or ignore privileged attributes such as role, permissions, or ownership.</p><strong>Safe Retest Steps</strong><ol><li>Re-test only against disposable internal fixtures with independent authoritative state verification; external --target PATCH/PUT checks remain blocked.</li><li>Compare the injected field against full snapshots and authoritative backend state; never replay a partial probe as a PUT replacement.</li><li>Restore the original state and verify authoritative backend restoration before running further checks.</li></ol></div><pre>{
   &quot;reason_category&quot;: &quot;safety_policy&quot;,
   &quot;requests_attempted&quot;: 0,
   &quot;requests_sent&quot;: 0,
@@ -434,8 +437,8 @@
   &quot;safety_signal&quot;: &quot;unverified_state_authority&quot;
 }</pre></details></td></tr></tbody>
   </table></div>
-  <p id="no-matching-results" class="empty" hidden>没有匹配的端点结果。</p>
-  <h2>确认的漏洞</h2>
+  <p id="no-matching-results" class="empty" hidden>No matching endpoint results.</p>
+  <h2>Confirmed Vulnerabilities</h2>
 
                 <article class="finding" data-audit-item="finding" data-verdict="CONFIRMED"
                          data-endpoint="GET /api/users/{user_id}/profile">
@@ -447,13 +450,13 @@
                     </div>
                     <span class="severity">High</span>
                   </div>
-                  <p>Visitor 身份访问配置为 Owner 的资源：http://127.0.0.1:<port>/api/users/1001/profile。</p>
-                  <p class="verification">已确认对象级越权：双方响应的业务值一致；双方响应存在较高的非公开业务值重合。</p>
-                  <p class="meta">依据：The Anonymous request was explicitly denied, while the unauthorized Visitor received concrete values or resource identifiers matching the Owner resource</p>
-                  <div class='guidance'><p><strong>修复方向：</strong>服务端按当前登录身份校验资源归属、团队共享和管理员权限；未获授权时拒绝返回资源数据。</p><strong>安全复验步骤</strong><ol><li>在测试环境准备 Owner、Visitor 两个独立账户和各自的有效资源；先明确各身份按业务策略应被允许还是拒绝。</li><li>分别用 Owner、Visitor 和 Anonymous 读取 Owner 的同一资源，核对允许与拒绝结果及响应数据。凭据从本地安全配置加载。</li><li>同时验证 Visitor 可访问自身资源，以及合法团队共享、管理员访问按策略成功；重新扫描并比较结论。</li></ol></div>
-                  <section class='reproduction' aria-label='cURL 复现模板'><p><strong>cURL 复现模板（请填入授权测试凭据）</strong></p><button type='button' data-copy-curl aria-live='polite'>复制 cURL</button><pre class='curl-template'>curl --globoff -X GET http://127.0.0.1:<port>/api/users/1001/profile -H &#x27;Authorization: Bearer &lt;VISITOR_TOKEN&gt;&#x27;</pre><p class='meta'>POSIX shell cURL template · 仅用于明确授权的测试环境。</p><p class='meta'>POSIX shell；认证值为 Visitor 占位符，请填入授权测试凭据。</p></section>
+                  <p>Visitor requested a resource configured as belonging to Owner: http://127.0.0.1:<port>/api/users/1001/profile.</p>
+                  <p class="verification">Confirmed object-level authorization flaw: exact non-public business value match; high overlap of non-public business values.</p>
+                  <p class="meta">Basis: The Anonymous request was explicitly denied, while the unauthorized Visitor received concrete values or resource identifiers matching the Owner resource</p>
+                  <div class='guidance'><p><strong>Remediation: </strong>Verify resource ownership, team sharing, and administrative scope against the authenticated caller on every request; reject unauthorized access before returning resource data.</p><strong>Safe Retest Steps</strong><ol><li>Provision two distinct test accounts (Owner and Visitor), each with its own valid resource.</li><li>Request the Owner&#x27;s resource as Owner, Visitor, and Anonymous, verifying both status codes and response bodies.</li><li>Confirm Visitor still reads its own resource and intended shared/admin access continues to work.</li></ol></div>
+                  <section class='reproduction' aria-label='cURL reproduction template'><p><strong>cURL Reproduction Template (supply authorized test credentials)</strong></p><button type='button' data-copy-curl aria-live='polite'>Copy cURL</button><pre class='curl-template'>curl --globoff -X GET http://127.0.0.1:<port>/api/users/1001/profile -H &#x27;Authorization: Bearer &lt;VISITOR_TOKEN&gt;&#x27;</pre><p class='meta'>POSIX shell cURL template · Use only against explicitly authorized test environments.</p><p class='meta'>POSIX shell; authentication values are Visitor placeholders — supply authorized test credentials.</p></section>
                   <details>
-                    <summary>查看已最小化的证据</summary>
+                    <summary>View Minimized Evidence</summary>
                     <pre>{
   &quot;requests_attempted&quot;: 4,
   &quot;target_url&quot;: &quot;http://127.0.0.1:<port>/api/users/1001/profile&quot;,
@@ -575,7 +578,7 @@
                   </details>
                 </article>
 
-  <p id="no-matching-findings" class="empty" hidden>没有匹配的确认漏洞。</p>
+  <p id="no-matching-findings" class="empty" hidden>No matching confirmed vulnerabilities.</p>
 </main>
 <script>
   (() => {
@@ -626,8 +629,8 @@
           if (restoreButtonFocus && typeof button.focus === 'function') {
             try { button.focus(); } catch { /* Preserve the copy status. */ }
           }
-          button.textContent = copied ? '已复制' : '复制失败，请手动选择';
-          resetTimer = setTimeout(() => { button.textContent = '复制 cURL'; }, 2500);
+          button.textContent = copied ? 'Copied' : 'Copy failed; select manually';
+          resetTimer = setTimeout(() => { button.textContent = 'Copy cURL'; }, 2500);
         }
       });
     });
@@ -644,7 +647,7 @@
         if (!item.hidden) visible[item.dataset.auditItem] += 1;
       });
       document.getElementById('filter-count').textContent =
-        `端点结果 ${visible.result}/${totals.result} 条 · 确认漏洞 ${visible.finding}/${totals.finding} 条`;
+        `Endpoint results ${visible.result}/${totals.result} · Confirmed findings ${visible.finding}/${totals.finding}`;
       document.getElementById('no-matching-results').hidden = !totals.result || visible.result > 0;
       document.getElementById('no-matching-findings').hidden = !totals.finding || visible.finding > 0;
     }

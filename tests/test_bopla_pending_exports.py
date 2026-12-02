@@ -77,7 +77,7 @@ class PendingPropertyExportTests(unittest.TestCase):
             self.assertEqual([], errors)
             self.assertEqual(1, auditor.stats["confirmed"], "The writer genuinely added its later finding")
             rendered = output.read_text(encoding="utf-8")
-            card = re.search(r'<div class="label">确认漏洞</div>\s*<div class="value"[^>]*>(\d+)</div>', rendered)
+            card = re.search(r'<div class="label">Confirmed Flaws</div>\s*<div class="value"[^>]*>(\d+)</div>', rendered)
             finding_snapshot = re.search(r"const totals = \{result: \d+, finding: (\d+)\}", rendered)
             self.assertIsNotNone(card)
             self.assertIsNotNone(finding_snapshot)

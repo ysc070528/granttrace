@@ -8,9 +8,9 @@ on:
       tag:
         description: Existing official release to publish
         required: true
-        default: v2.8.0
+        default: v2.8.1
         type: choice
-        options: [v2.4.0, v2.4.1, v2.5.0, v2.5.1, v2.5.2, v2.5.3, v2.6.0, v2.7.0, v2.7.1, v2.8.0]
+        options: [v2.4.0, v2.4.1, v2.5.0, v2.5.1, v2.5.2, v2.5.3, v2.6.0, v2.7.0, v2.7.1, v2.8.0, v2.8.1]
 
 permissions:
   contents: read
@@ -57,9 +57,9 @@ jobs:
                       "Manual publishing must run the reviewed workflow from main")
               tag = event.get("inputs", {}).get("tag")
               require(tag in ("v2.4.0", "v2.4.1", "v2.5.0", "v2.5.1", "v2.5.2", "v2.5.3", "v2.6.0", "v2.7.0", "v2.7.1",
-                              "v2.8.0"),
+                              "v2.8.0", "v2.8.1"),
                       "Manual publishing only supports v2.4.0, v2.4.1, v2.5.0, v2.5.1, v2.5.2, v2.5.3, v2.6.0, v2.7.0, "
-                      "v2.7.1 or v2.8.0")
+                      "v2.7.1, v2.8.0 or v2.8.1")
           elif os.environ["GITHUB_EVENT_NAME"] == "release":
               release = event["release"]
               require(event["action"] == "published"
@@ -103,13 +103,13 @@ jobs:
           PY
 
       - name: Checkout the resolved release commit
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ steps.release.outputs.commit }}
           persist-credentials: false
 
       - name: Setup Python
-        uses: actions/setup-python@v7
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: "3.12"
 
@@ -193,7 +193,7 @@ jobs:
           python -m twine check --strict dist/*
 
       - name: Upload validated distributions
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: distributions
           path: dist/*
@@ -212,7 +212,7 @@ jobs:
       id-token: write
     steps:
       - name: Download the validated build artifact
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
         with:
           name: distributions
           path: dist
@@ -241,7 +241,7 @@ jobs:
           PY
 
       - name: Publish to PyPI using Trusted Publishing
-        uses: pypa/gh-action-pypi-publish@release/v1
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # release/v1
         with:
           packages-dir: dist/
           print-hash: true

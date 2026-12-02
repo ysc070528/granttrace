@@ -96,6 +96,7 @@ def _normalise_json(text: str, *, sort_results: bool = False) -> str:
 
 
 def _normalise_html(text: str) -> str:
+    text = re.sub(r"Generated: [^<]*", "Generated: <generated_at>", text)
     text = re.sub(r"生成时间：[^<]*", "生成时间：<generated_at>", text)
     return "\n".join(line.rstrip() for line in text.splitlines()) + "\n"
 

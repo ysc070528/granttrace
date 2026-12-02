@@ -3,148 +3,37 @@
 Detailed historical release verification records are archived in
 [release verification history](docs/history/release-verification-history.md).
 
+## v2.8.1 pre-release acceptance - 2026-12-02
+
+Status: **release candidate prepared on `release/v2.8.1`** (see [CHANGELOG.md](CHANGELOG.md) for the full 2.8.1 scope).
+
+| Check | Result |
+|---|---|
+| Full regression suite & coverage | `unittest` and `pytest` suites (2,042 tests, 0 failures, 0 errors); branch-aware coverage **92.25%** across 12,452 statements and 6,140 branches (required minimum 80%) |
+| Static analysis | `ruff check .` (0 issues) and `mypy` across 37 source files (0 issues) |
+| Acceptance scripts | All 7 CI integration scripts exited 0: `verify_pr42_adversarial.py`, `verify_pr43_integration.py`, `verify_authorization_coverage.py` (authoritative and `--generic-http`), `verify_business_scenarios.py`, `verify_examples.py`, `verify_ci_gate.py` and `verify_install.py` |
+| Unpacked `sdist` & isolated wheel install | Built wheel and `sdist` via `setuptools.build_meta`; unpacked `sdist` outside the Git checkout and ran `pytest` (100% passed, 0 failures, 0 errors); verified fresh external virtual-environment wheel install via `scripts/verify_install.py --wheel` |
+| Documentation & workflows | 44 Markdown files, 248 internal and same-repository links and anchors (0 broken links or anchors); all GitHub Actions pinned to 40-character commit SHAs |
+
 ## v2.8.0 release and post-release verification - 2026-12-02
 
 Status: **published** ([GitHub Release `v2.8.0`](https://github.com/ysc070528/granttrace/releases/tag/v2.8.0) and [PyPI `granttrace 2.8.0`](https://pypi.org/project/granttrace/2.8.0/)).
 Release commit: `71481d6c40cc3c4bdb83a981896e5a613b4908f3` on `main` (the GitHub-signed Squash merge of [#119](https://github.com/ysc070528/granttrace/pull/119)).
 
-Beyond the 2026-11-30 pre-release candidate below, `71481d6c` closes the release-blocker review items and follow-ups (#119):
+Earlier pre-release candidate records (`4914f03` and `1908513`, neither tagged) are archived in [release verification history](docs/history/release-verification-history.md). In addition to the 2.8.0 read-only request classification (`WRITE` / `READ` / `UNKNOWN`), caller credential isolation, `granttrace diff`, and CI regression gate, `71481d6c` includes the final pre-release security fixes (#119):
 
-- **IND-06** (shared gateway headers): `BROKEN_AUTH` and Anonymous `BOPLA` field rules report `INCONCLUSIVE` (`anonymous_without_shared_gateway_header`) when the Owner sends an authorized shared gateway header that Anonymous omits.
-- **IND-05** (credential acceptance): Visitor and role denials conclude `SECURE` only when credential acceptance is shown; HTTP `401` is never excused by an own-resource baseline (`subject_denied_with_401`), per-request tracing fields (`request_id`, `trace_id`, `timestamp`, including empty/null values) are stripped across clean HTTP `401`/`403`/`404` and HTTP `200` soft-denial JSON envelopes and RFC 9457 problem bodies (`subject_denial_same_as_anonymous`), and Visitor `BOPLA` without `visitor_self` requires a complete, decidable Anonymous control observation.
-- **IND-03** (GET & action-switch vocabulary): `charge`, `payout` and `open` (including plural verb prose such as `"Opens all tickets"` / `"Open all tickets"`, and query/body action switches such as `?action=openTicket`, `?action=v1.openTicket` and `?action=tickets.openticket`) are refused as write signals while read noun/adjective phrases stay allowed.
+- **Shared gateway headers and anonymous baseline**: `BROKEN_AUTH` and Anonymous `BOPLA` field rules report `INCONCLUSIVE` (`anonymous_without_shared_gateway_header`) when the Owner sends an authorized shared gateway header that Anonymous omits.
+- **Credential acceptance before concluding `SECURE`**: Visitor and role denials conclude `SECURE` only when credential acceptance is shown; HTTP `401` is never excused by an own-resource baseline (`subject_denied_with_401`), per-request tracing fields (`request_id`, `trace_id`, `timestamp`, including empty/null values) are stripped across clean HTTP `401`/`403`/`404` and HTTP `200` soft-denial JSON envelopes and RFC 9457 problem bodies (`subject_denial_same_as_anonymous`), and Visitor `BOPLA` without `visitor_self` requires a complete, decidable Anonymous control observation.
+- **Expanded GET and action-switch write vocabulary**: `charge`, `payout` and `open` (including plural verb prose such as `"Opens all tickets"` / `"Open all tickets"`, and query/body action switches such as `?action=openTicket`, `?action=v1.openTicket` and `?action=tickets.openticket`) are refused as write signals while read noun/adjective phrases stay allowed.
 - **Documentation**: English and Chinese guides align on request order, 2.8.0 `INCONCLUSIVE` compatibility notes, and `summary` veto / `specification_metadata_clearance` rules.
+- **Live benchmark case studies**: VAmPI (`f16052d`, vulnerable and secure modes, 17 checks, 14 GET requests per mode) and OWASP crAPI (`v1.1.6`, standard and field-rule scans, 53 checks, 43 GET requests per scan) were verified on `127.0.0.1` (#117).
 
 | Check | Result |
 |---|---|
 | CI on `main` (`71481d6c`) | GrantTrace CI [run 46811239397](https://github.com/ysc070528/granttrace/actions/runs/46811239397) (Ruff, Mypy, tests on 3.9 / 3.12 / 3.14, runtime dependency audit), CodeQL [run 46811239523](https://github.com/ysc070528/granttrace/actions/runs/46811239523) (`0` open alerts) and Windows x64 portable [run 46811239516](https://github.com/ysc070528/granttrace/actions/runs/46811239516): all passed |
-| Local 6-interpreter matrix | Full `unittest` and `pytest` suites (2,029 tests, >25,100 subtests), >92.4% branch coverage, all 7 CI integration scripts, `ruff check .`, `mypy` (35 source files, 0 issues), `pip-audit --strict` (0 vulnerabilities), `vocab_eval.py` (zero drift), `probe_core.py` (16 PASS / 0 FAIL / 0 GAP), and all 1,421 real-specification operations passed under an active loopback-only socket guard |
+| Local 6-interpreter matrix | Full `unittest` and `pytest` suites (2,029 tests, >25,100 subtests), >92.4% branch coverage, all 7 CI integration scripts (`verify_pr42_adversarial.py`, `verify_pr43_integration.py`, `verify_authorization_coverage.py`, `verify_business_scenarios.py`, `verify_examples.py`, `verify_ci_gate.py`, `verify_install.py`), `ruff check .`, `mypy` (35 source files, 0 issues), `pip-audit --strict` (0 vulnerabilities), and all 1,421 real-specification operations (`tests/test_real_spec_snapshot.py`) passed under an active loopback-only socket guard |
 | Windows x64 portable (`71481d6c`) | Built on Windows Server 2025 (`python 3.14.5`, `pyinstaller 6.22.3`): `GrantTrace-v2.8.0-Windows-x64.zip` (`10,986,173` bytes, SHA-256 `e8ba355ddf8046e392fcaa04240bc83c5e2eacaef732cdddb88c307e9e895c5a`), `granttrace.exe` (`3,371,568` bytes, SHA-256 `5bc9b38673fd6488737ae5664c0face366e7dbfe7f5bd6cd8dcb7c7c72947f8f`). Verified both in CI and downloaded onto a local Windows x64 host with `scripts/verify_windows_portable.py` (extracted into paths with spaces and Chinese characters outside the checkout, Python stripped from child `PATH`, active and `--read-only` demos, YAML `--dry-run`, `diff` security gate exit codes 0/1/2/3, workflow-command escaping, `Start-Demo.bat`, and `0` lingering processes) |
-| PyPI Trusted Publishing & smoke check | Published from tag `v2.8.0` via OIDC in [run 46813362662](https://github.com/ysc070528/granttrace/actions/runs/46813362662). Installed `granttrace==2.8.0` from `https://pypi.org/simple` into a fresh virtual environment outside the checkout: `granttrace --version` reported `GrantTrace 2.8.0`, and `granttrace demo` completed with verified rollback, restored database and closed loopback port |
-
-## v2.8.0 pre-release acceptance - 2026-11-30 (superseded)
-
-Superseded by the `71481d6c` release verification above; candidate `4914f03` was never tagged.
-
-Status at the time: **pre-release candidate `4914f03` on `release/v2.8.0`.** It was main `ae7b18a`, the merge of #116,
-plus `4914f03`, which folded the Unreleased notes into the 2.8.0 section of the
-changelog. The first 2.8.0
-candidate of 2026-11-15 (below) was never tagged.
-
-This candidate adds to that one:
-
-- The read-only request policy with `WRITE` / `READ` / `UNKNOWN` read
-  classification and operator authorizations (#107, #108, #113, #115).
-- Session cookie authentication and identity isolation (#101, #116).
-- Report comparison fixes (#102).
-- The UNKNOWN-read guidance (#112).
-- The real-specification snapshot of eight public specifications (#111, #114).
-
-Environment: Linux x86_64 container with 4 cores.
-
-- CPython **3.9.25**, **3.10.20** and **3.14.6** (uv standalone builds), and
-  **3.11.18**, **3.12.3** and **3.13.18**.
-- PyYAML **6.0.3**; pytest **9.2.0** (**8.4.2** on 3.9); coverage **7.18.0**
-  (**7.16.2** on 3.10, **7.10.7** on 3.9).
-- Ruff **0.17.6**, Mypy **2.3.1**, build **1.6.1**, Twine **7.0.0**,
-  pip-audit **2.10.1**.
-
-Each interpreter ran in its own clean worktree of `4914f03`. No Windows host was
-used locally.
-
-| Check | Result |
-|---|---|
-| Full regression suite | pytest: the full suite passed on all six interpreters. Full unittest (1,984 tests) passed on all six |
-| Branch-aware coverage | 92.33% on 3.9, 92.44% on 3.10 and 92.45% on 3.11 to 3.14 (unittest under coverage); required minimum 80% |
-| Mypy / Ruff | No Mypy issues in 35 source files; Ruff passed |
-| Acceptance scripts | On each of the six interpreters, every script exited 0: `verify_pr42_adversarial.py`, `verify_pr43_integration.py`, `verify_authorization_coverage.py` (authoritative and `--generic-http`), `verify_business_scenarios.py`, `verify_examples.py` and `verify_ci_gate.py` |
-| Real specifications | `tests/test_real_spec_snapshot.py`: the read classification of all 1,421 GET/HEAD operations of eight public specifications (crAPI, VAmPI, Swagger Petstore, GitHub, Stripe, NetBox, Azure Compute and Storage) matches the committed snapshot |
-| Case studies, live | Rerun on `ae7b18a` by their own Reproduce steps on 127.0.0.1 (#117). **VAmPI** `f16052d`, both modes: the same 17 verdicts, 14 GET requests per mode by VAmPI's access log, and the debug field rule `CONFIRMED` for the Visitor and Anonymous. **crAPI** v1.1.6 with the six recorded image digests: the same 53 verdicts in the standard and field-rule scans, and 43 GET requests each by GrantTrace's User-Agent in the gateway log (one more line there was Docker's health check). `--dry-run` sent nothing to either target. With the published 2.7.1, the configuration the current VAmPI helper writes fails validation (unknown key `read_authorizations`); the Reproduce sections now say to install GrantTrace from the same checkout |
-| Runtime dependency audit | `pip-audit --strict` on the runtime requirement (`PyYAML>=6.0`): no known vulnerabilities |
-| Generated examples | `verify_examples.py` passed on all six interpreters: the committed demo reports still match a fresh `granttrace demo` run |
-| 2.7.1 compatibility | The 2.7.1 wheel from PyPI and the 2.8.0 candidate wheel ran the demo, active and `--read-only`, without `GRANTTRACE_COMPARISON_KEY`. After normalising version, port and times, the results and the HTML report rows are identical record for record. The read-only JSON lists two results in another order. Scans differ from 2.7.1 as the changelog's compatibility notes describe |
-| Wheel / sdist | Isolated `python -m build` from `git archive` of `4914f03`; `twine check --strict` passed for both. **Wheel:** 46 files (2.7.1: 43); the new ones are `core/identity_auth.py`, `core/report_diff.py` and `core/report_gate.py`; no tests, caches or local configurations. **Sdist:** 248 files (2.7.1: 181), 67 added and none removed. Beyond tests and test data, the additions are those three modules, the diff, gate and read-only policy docs, the PR96 audit, `examples/github-actions/` and `examples/shared-gateway-key/`, and `scripts/benchmark_request_policy.py`, `scripts/update_real_spec_snapshot.py` and `scripts/verify_ci_gate.py`; no `.local.json` or caches. **Metadata:** `Version: 2.8.0`, the unchanged `Summary`, `Requires-Python: >=3.9`, `Requires-Dist: PyYAML>=6.0`, `License-Expression: Apache-2.0` |
-| Clean installations | `scripts/verify_install.py --wheel` with the built wheel, outside the checkout, passed on 3.9.25, 3.10.20, 3.11.18, 3.12.3, 3.13.18 and 3.14.6; the installed command, package metadata and runtime all report 2.8.0 |
-| Publishing workflow | `release.yml` lists v2.8.0 for manual runs and defaults to it. It runs only on `release: published` and manual dispatch, so merging does not publish |
-| Version consistency | `pyproject.toml`, `core.__version__`, the CLI, the installed metadata and `scripts/source_version.py` say 2.8.0. The Windows workflow derives the ZIP and artifact names (`GrantTrace-v2.8.0-Windows-x64`) from it |
-| Windows x64 portable | Built and verified by the Windows workflow on this pull request's head; see its CI. The ZIP for the Release comes from the run on the release commit |
-| Secrets | A pattern scan of the 157 files changed since v2.7.1, the real-specification fixtures included, found no keys, tokens or JWTs |
-| Documentation | 33 Markdown files: 122 relative links and anchors and 22 same-repository links, 0 problems |
-
-Local candidate hashes, built from `4914f03` in the container:
-
-```text
-de57785f47e352149dbf04dfcca6c879126adc2dfff185f8071da6cec595a8bc  granttrace-2.8.0-py3-none-any.whl
-c310f830479a522525ef3916117e89909e2f95a35dd5174a0c46880e9a712d12  granttrace-2.8.0.tar.gz
-```
-
-The publishing workflow builds the uploaded distributions from the tag. The
-Release's Windows ZIP and `SHA256SUMS.txt` come from the Windows workflow run on
-the release commit itself.
-
-Completed in the `71481d6c` release verification above (per [release checklist](docs/release-checklist.md)):
-
-1. CI on the release commit (`71481d6c`).
-2. The `v2.8.0` tag and the GitHub Release with the verified Windows assets.
-3. PyPI publishing via Trusted Publishing OIDC.
-4. Post-release PyPI installation and isolated Windows x64 portable verification.
-
-## v2.8.0 pre-release acceptance, first candidate - 2026-11-15 (superseded)
-
-Superseded by the 2026-11-30 acceptance above; this candidate was never tagged.
-
-Status: **accepted for release; v2.8.0 is not published.** Release candidate:
-commit `1908513` (head of PR #98: main `662fbb2`, the merge of #97, plus the
-release preparation `74be398` and the test fixture fix `1908513`); the commit
-after it adds only this record. PyPI's latest is 2.7.1; there is no `v2.8.0`
-tag or Release.
-
-Environment: Linux x86_64 container; CPython **3.9.25**, **3.10.20**,
-**3.11.18**, **3.12.3**, **3.13.18** and **3.14.6**; PyYAML **6.0.3**, pytest
-**9.2.0** (**8.4.2** on 3.9), coverage **7.17.3** (**7.16.2** on 3.10, **7.10.7**
-on 3.9), Ruff **0.17.5**, Mypy **2.4.1**, build **1.6.1**, Twine **7.0.0**,
-setuptools **84.2.1**, wheel **0.48.0**, pip-audit **2.10.1**. The Windows package
-was built and checked by the GitHub-hosted `windows-2025` runner; no Windows host
-was used locally.
-
-| Check | Result |
-|---|---|
-| CI on main after #97 (`662fbb2`) | GrantTrace CI [run 43685707185](https://github.com/ysc070528/granttrace/actions/runs/43685707185), CodeQL [run 43685707058](https://github.com/ysc070528/granttrace/actions/runs/43685707058) and Windows x64 portable [run 43685707070](https://github.com/ysc070528/granttrace/actions/runs/43685707070): all passed |
-| CI on the candidate (`1908513`) | 9 of 9 passed: Ruff, Mypy, tests on 3.9 / 3.12 / 3.14 and runtime dependency audit ([run 43686949140](https://github.com/ysc070528/granttrace/actions/runs/43686949140)), Windows x64 portable ([run 43686949120](https://github.com/ysc070528/granttrace/actions/runs/43686949120)), Analyze Python ([run 43686949141](https://github.com/ysc070528/granttrace/actions/runs/43686949141)) and CodeQL. On the first candidate `74be398` the GrantTrace CI failed ([run 43686375296](https://github.com/ysc070528/granttrace/actions/runs/43686375296)): the diff compatibility test read the regenerated example as a 2.7.1 report; `1908513` gives it the 2.7.1 release's report as a fixture |
-| Full regression suite | pytest: 1472 tests passed on 3.9.25 (pytest 8); 10525 passed, subtests counted, on 3.10.20, 3.11.18, 3.12.3, 3.13.18 and 3.14.6. Full unittest (1472 tests) passed on all six |
-| Branch-aware coverage | 91.04% on 3.10 to 3.14 and 90.95% on 3.9 (unittest under coverage); required minimum 80%. `core/report_gate.py` alone: 100% with its tests |
-| Mypy / Ruff | No Mypy issues in 34 source files; Ruff passed |
-| Acceptance scripts | On each of the six interpreters: PR42 adversarial (28 tests); PR43 integration (source `1908513`); authorization coverage, authoritative and generic HTTP; business scenarios 6 / 6 (0 false positives, false negatives or inconclusive results); JSON / YAML examples; and the new `verify_ci_gate.py` on real scans of the bundled mock (a reintroduced BOLA exits 1; unchanged, persisting and fixed exit 0 verified; a failing endpoint exits 3 for `--fail-on-new` and 1 for coverage; an unreachable target exits 3; unkeyed scans exit 3, 3 and, with the allowance, 1) |
-| Runtime dependency audit | `pip-audit --strict` on the candidate: no known vulnerabilities (PyYAML 6.0.3) |
-| Generated examples | Regenerated without `GRANTTRACE_COMPARISON_KEY`; they declare 2.8.0 and have no `comparison_context`. Against the 2.7.1 files only the version, generation time, loopback port, result order and the User-Agent's version differ: 5 operations, 2 confirmed, 100% conclusive coverage, identical stats |
-| Wheel / sdist | Isolated `python -m build` from `git archive` of `1908513`; `twine check --strict` passed for both. Wheel: 45 files (2.7.1: 43), the new ones `core/report_diff.py` and `core/report_gate.py`; no tests, caches or local configurations. Sdist: 212 entries (2.7.1: 196); new are the two modules, the diff / gate docs and audit, `scripts/verify_ci_gate.py`, the new tests and fixture and the example workflow; none is missing. All 39 wheel source files and 186 non-generated sdist files are byte-identical to the commit. Metadata: `Version: 2.8.0`, the unchanged `Summary`, `Requires-Python: >=3.9`, `Requires-Dist: PyYAML>=6.0`, `License-Expression: Apache-2.0`; the long description covers `diff` and the gate |
-| Tests from the sdist | As for 2.7.1, the sdist does not ship `tests/snapshots/`, `packaging/` or `.github/`, so the tests reading them fail when run from it (2.7.1: 3, 2.8.0: 4, the new one reading `.github/workflows/test.yml`); all others pass |
-| Clean installations | The wheel in new virtual environments on CPython 3.9.25, 3.10.20, 3.11.18, 3.12.3, 3.13.18 and 3.14.6, and the sdist on 3.13.18, each outside the checkout, with one acceptance script through the installed `granttrace` command: `GrantTrace 2.8.0`, `core` from `site-packages`; the demo exits 0 (BOLA and mass assignment confirmed, rollback verified, database restored, server stopped), writes `comparison_context` only with a key and never the key; a weak key stops the demo and a real scan with exit 2 before any request; a dry run does not read the key; a non-loopback scan without identities is refused with exit 2. `scripts/verify_install.py --wheel` with the built wheel passed on 3.9.25, 3.10.20, 3.13.18 and 3.14.6 (run from the base interpreter on 3.9 and 3.10, whose uv standalone builds cannot create a venv inside a venv) |
-| `granttrace diff` (installed) | Real scans of the bundled mock through the installed command: new, persisting, resolved and not comparable; `--assume-same-identities` alone leaves `configuration_unverified`; with `--assume-same-configuration` the finding is new and both assumptions are recorded on it; a changed port blocks with `target_changed` until `--assume-same-target`. Plans, SARIF and missing files exit 2, `--export-json` cannot overwrite an input, and the comparison JSON holds no tokens, URLs or key |
-| CI gate (installed) | Exit 0: unchanged, persisting and fixed, verified. Exit 1: new finding; coverage lost; a regression on allowed assumptions, labelled `verified: false`. Exit 2: `--gate-allow-assumptions` alone; a missing report. Exit 3: unkeyed reports; assumptions not allowed; unreachable target; a failing endpoint (`no_longer_verified`). `--github-actions` prints only its stop / resume pair and annotations and writes the step summary |
-| Workflow command injection | Role names with `##[set-output ...]`, `##[error]`, `##[stop-commands]`, `##[add-mask]` and `::set-output` run nothing in the default, gate, `--github-actions` and gate + `--github-actions` modes of the installed command, checked with the runner model in `tests/github_runner.py`; the marker is shown as `##\u005b`. The 250 hostile report pairs and runner-model tests of `tests/test_workflow_command_injection.py` pass on all six interpreters |
-| 2.7.1 compatibility | Without a key, the 2.7.1 and 2.8.0 wheels scanning the same mock give identical exit codes, console output, JSON, HTML and SARIF (read-only and `--allow-write-tests`), after normalising port, paths, version and times. A genuine 2.7.1 report compares with a 2.8.0 report only with the three assumptions |
-| Publishing workflow | `release.yml` accepts v2.8.0 for manual runs and defaults to it. Its validation step, run with the GitHub API and `git ls-remote` mocked: a manual run for v2.8.0 before an official Release fails on the Release lookup; non-main refs, tags outside the list, drafts and prereleases are refused; after the official Release both the manual and the `release` path resolve version 2.8.0. It runs only on `release: published` and manual dispatch, so merging does not publish |
-| Version consistency | `pyproject.toml`, `core.__version__`, CLI, HTML and JSON reports and the HTTP User-Agent say 2.8.0. The Windows build and verification scripts, the Windows workflow's ZIP and artifact names (`GrantTrace-v2.8.0-Windows-x64`) and the packaged README and launcher derive it through `scripts/source_version.py`; the release-version guard found and the preparation removed a copied `"2.8.0"` in the Windows verifier |
-| Windows x64 portable | Built from `1908513` (clean tree) in run 43686949120 on Windows Server 2025 with Python 3.14.5 and PyInstaller 6.22.3: `GrantTrace-v2.8.0-Windows-x64.zip`, 10,811,812 bytes, SHA256 `271d2e7702e12ef8e084bead30bbf0c992a2c8e79f4167c0dc15137d0c130bad`; `granttrace.exe` 3,198,262 bytes, SHA256 `aad252f4efe8a97a778caea3bfd56afb24e7c2e2bd6c2341f6121cf2441af737`. `scripts/verify_windows_portable.py` passed: extraction to paths with spaces and Chinese characters outside the checkout, no Python on the child PATH, `--version` and `--help`, active and read-only demos, an offline YAML plan, `diff` on demo reports (blocked, assumed, keyed), the gate's exit codes 0, 1, 2 and 3 and step summary, escaped workflow-command markers, `Start-Demo.bat`, the loopback port closed and no package process left. The artifact host is not reachable from this environment, so the ZIP was not downloaded and rehashed here, and no one double-clicked it on a clean Windows machine |
-| Secrets | A pattern scan of the 33 files changed since v2.7.1 found no keys, tokens or JWTs; the example reports and the 2.7.1 fixture hold no bearer tokens |
-| Documentation | 31 Markdown files, 160 relative and same-repository links and anchors: 0 problems. 61 external links reachable from this environment returned HTTP 200; the others are blocked here by policy (third-party repositories, Actions run pages, some documentation hosts), not reported broken. The README quick start (draft, validation, dry run with 0 requests, refusal without identities) and the CI gate examples, including treating exit 3 as a warning, behave as documented with the installed 2.8.0 |
-
-Local candidate hashes, built from `1908513` in the container:
-
-```text
-2277410ca7ba746d917306075b2e5487a074304e99704842780b59e96cfacb57  granttrace-2.8.0-py3-none-any.whl
-0e3d884da914869767f99c9ce39b2c9cfce11dd8bfc8d12132014d03cfcb2c88  granttrace-2.8.0.tar.gz
-```
-
-The publishing workflow builds the uploaded distributions from the tag. The
-Release's Windows ZIP and `SHA256SUMS.txt` come from the Windows workflow run on
-the release commit itself; their hashes differ from the builds above because the
-build records its source commit.
-
-Still to do: CI on the release commit, then the tag, the GitHub Release with the
-Windows assets, PyPI publishing and the post-release checks in the
-[release checklist](docs/release-checklist.md), including a clean Windows machine.
+| PyPI Trusted Publishing & smoke check | Published from tag `v2.8.0` via OIDC in [run 46813362662](https://github.com/ysc070528/granttrace/actions/runs/46813362662). Published PyPI distributions: `granttrace-2.8.0-py3-none-any.whl` (SHA-256 `b899cdcd4778cc3863b2fd5cc084aaec2471deb161a50983ad12dde9cf46cb06`) and `granttrace-2.8.0.tar.gz` (SHA-256 `ecb5fde6a125bd6c17df19a5454b917904e7316e822dbf10d42d34e056502d20`). Installed `granttrace==2.8.0` from `https://pypi.org/simple` into a fresh virtual environment outside the checkout: `granttrace --version` reported `GrantTrace 2.8.0`, and `granttrace demo` completed with verified rollback, restored database and closed loopback port |
 
 ## v2.7.1 post-release verification - 2026-11-13
 
@@ -443,7 +332,7 @@ This documentation correction adds no new installation or runtime acceptance.
 | Fresh PyPI installation | **Passed** in an independent new venv from public PyPI with `granttrace==2.5.3`; version, help, packaged Demo, HTML/JSON reports, rollback, database restoration and local service shutdown were recorded. |
 | Official Windows ZIP SHA256 | **Passed**: the downloaded official ZIP's actual SHA256 matched the official checksum. The record does not separately establish comparison with GitHub asset digests. |
 | Manual Windows portable launch and report inspection | **Passed** on the current Windows host: extracted the official ZIP, ran `Start-Demo.bat`, generated reports and opened the HTML report. The record does not specify a double-click in a path containing spaces or Chinese characters. |
-| PATH isolation | **Passed** on Windows 10 Home China with the session PATH restricted to `%SystemRoot%\System32;%SystemRoot`: version, Demo, rollback, database restoration and local service shutdown succeeded. This is not clean-machine acceptance. |
+| PATH isolation | **Passed** on Windows 10 Home China with the session PATH restricted to `%SystemRoot%\System32;%SystemRoot%`: version, Demo, rollback, database restoration and local service shutdown succeeded. This is not clean-machine acceptance. |
 | Public PyPI wheel/sdist integrity | **Pending**: download the published wheel/sdist and compare calculated SHA256 with the public PyPI JSON metadata. Publishing-job hashes and a successful PyPI installation do not establish this check. |
 | Clean-machine Windows acceptance | **Pending**: test the public portable package on a fresh Windows device without an existing Python/development environment and record the tested OS and results. PATH isolation on the current host does not satisfy this requirement. |
 
@@ -581,8 +470,8 @@ CI results are associated with the commit recorded by each workflow run.
 
 ## Safety verification
 
-- The default audit mode is read-only.
-- Active PATCH tests require explicit opt-in and an operation allowlist.
+- The default audit mode is read-only: documented `GET`/`HEAD` operations require `READ` evidence or explicit operator authorization, and writes against external CLI targets are refused (`unverified_state_authority`).
+- Active PATCH tests run only in the built-in disposable `granttrace demo` (or controlled internal harnesses with authoritative state observation), requiring explicit opt-in and an operation allowlist.
 - Active tests save the original state and use independent GET readback.
 - Restoration is attempted when needed and the observed restored state is verified.
 - Unverified recovery or asynchronous outcomes halt subsequent writes.
@@ -642,7 +531,7 @@ Windows build and smoke commands are documented in
 
 ### PATH 隔离测试
 
-- [x] 在 Windows 10 Home China 环境中，将当前 PowerShell 会话的 PATH 临时限制为 `%SystemRoot%\System32;%SystemRoot` 后，便携版 `granttrace.exe --version` 正确输出 `GrantTrace 2.5.3`。
+- [x] 在 Windows 10 Home China 环境中，将当前 PowerShell 会话的 PATH 临时限制为 `%SystemRoot%\System32;%SystemRoot%` 后，便携版 `granttrace.exe --version` 正确输出 `GrantTrace 2.5.3`。
 - [x] 在相同 PATH 限制下运行 `granttrace.exe demo`，Demo 成功完成。
 - [x] 验证结果：`Rollback verified: yes`、`Mock database restored: yes`、`Local server stopped: yes`。
 

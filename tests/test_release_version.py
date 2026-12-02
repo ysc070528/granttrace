@@ -123,6 +123,7 @@ class WindowsPortableVersionTests(unittest.TestCase):
         self.assertEqual(build.VERSION, core.__version__)
         self.assertEqual(build.PACKAGE_NAME, f"GrantTrace-v{core.__version__}-Windows-x64")
 
+    @unittest.skipUnless((ROOT / ".github" / "workflows").is_dir(), "repository checkout only")
     def test_workflow_uses_the_resolved_version_everywhere(self):
         text = (ROOT / ".github" / "workflows" / "windows-package.yml").read_text(encoding="utf-8")
         self.assertIn("python scripts/source_version.py", text)

@@ -225,7 +225,7 @@ def sanitize_ref_url(url: Any) -> str:
         return ""
     try:
         parsed = urlsplit(url)
-        if parsed.scheme or parsed.netloc:
+        if parsed.netloc or "://" in url or (parsed.scheme and "@" not in parsed.path.partition("/")[0]):
             netloc = parsed.netloc
             if "@" in netloc:
                 netloc = netloc.rsplit("@", 1)[-1]
@@ -252,6 +252,10 @@ def sanitize_ref_url(url: Any) -> str:
             ))
         if "?" in url or "@" in url:
             path, sep, query = url.partition("?")
+            head, slash, tail = path.partition("/")
+            if "@" in head:
+                head = head.rsplit("@", 1)[-1]
+                path = f"{head}/{tail}" if slash else head
             if sep:
                 pairs = []
                 for item in query.split("&"):
@@ -263,6 +267,7 @@ def sanitize_ref_url(url: Any) -> str:
                     else:
                         pairs.append(f"{item}=[REDACTED]")
                 return f"{path}?{'&'.join(pairs)}"
+            return path
         return url
     except Exception:
         return "[REDACTED_URL]"
@@ -299,8 +304,14 @@ class RemoteRefConfig:
     max_docs: int = 4
     max_depth: int = 10
     timeout: float = 3.0
-    allow_loopback_for_testing: bool = False  # Maintained for internal structure
+    allow_loopback_for_testing: bool = False  # Always rejected; retained only for signature compatibility
     session: RemoteRefSession = field(default_factory=RemoteRefSession)
+
+    def __post_init__(self) -> None:
+        if self.allow_loopback_for_testing:
+            raise RemoteRefSecurityError(
+                "Loopback address resolution cannot be enabled for remote references"
+            )
 
     @classmethod
     def create(
@@ -604,8 +615,14 @@ class RemoteRefFetcher:
         if any(ord(c) < 32 or ord(c) >= 127 for c in hostname):
             raise RemoteRefSecurityError(f"Control or non-ASCII characters in host: {clean_url}")
 
-        # Port validation: only standard 443 permitted
-        port = parsed.port or 443
+        # Port validation: only standard 443 permitted (explicit :0 or invalid port is rejected)
+        try:
+            raw_port = parsed.port
+        except ValueError as exc:
+            raise RemoteRefSecurityError(
+                f"Invalid port in remote $ref URL: {clean_url}"
+            ) from exc
+        port = 443 if raw_port is None else raw_port
         if port != 443:
             raise RemoteRefSecurityError(
                 f"Non-standard port {port} is forbidden for remote $ref: {clean_url}"
@@ -717,8 +734,9 @@ class RemoteRefFetcher:
             if parsed_query:
                 req_path = f"{path}?{parsed_query}"
 
+            host_header = f"[{hostname}]" if ":" in hostname and not hostname.startswith("[") else hostname
             headers = {
-                "Host": hostname,
+                "Host": host_header,
                 "User-Agent": f"GrantTrace-Schema-Fetcher/{__version__}",
                 "Accept": "application/json, application/yaml, text/yaml, */*",
                 "Connection": "close",

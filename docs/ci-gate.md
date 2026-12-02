@@ -3,7 +3,7 @@
 [中文](ci-gate.zh-CN.md) · [Back to the README](../README.md)
 
 `granttrace diff` compares two JSON scan reports offline (see
-[comparing scans](advanced.md#对比两次扫描granttrace-diff)). With one or more
+[comparing scans](advanced.md#对比两次扫描granttrace-diff) (Chinese)). With one or more
 `--fail-on-*` options it also decides whether a pipeline may continue: it fails
 on new confirmed findings, on a decrease in conclusive coverage, or on findings
 that cannot be compared, as you choose.
@@ -12,9 +12,11 @@ Without these options `granttrace diff` behaves exactly as before: the same
 terminal output, the same JSON, exit code 0 when the comparison is done and 2
 for invalid input.
 
-The gate **fails closed**. Results that are not comparable, verdicts without
-evidence and assumptions you stated never count as a pass. A pass means that the
-enabled conditions were not found; it does not show that the API is secure.
+The gate **fails closed**. Results that are not comparable and verdicts without
+evidence never count as a pass, and conclusions relying on assumptions you
+stated do not pass unless `--gate-allow-assumptions` is explicitly supplied
+(which labels the decision as unverified). A pass means that the enabled
+conditions were not found; it does not show that the API is secure.
 
 ## Quick start
 

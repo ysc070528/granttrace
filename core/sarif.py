@@ -7,6 +7,7 @@ has opted in to sensitive evidence.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 from ipaddress import ip_address
@@ -20,6 +21,8 @@ from core.evidence import sanitize_evidence, sanitize_operation_key, sanitize_te
 from core.models import parse_operation_key
 
 
+_RULE_HELP_URI = "https://github.com/ysc070528/granttrace/blob/main/docs/advanced.md#sarif-210"
+
 _RULES: tuple[dict[str, object], ...] = (
     {
         "id": "GT-BOLA-001",
@@ -31,7 +34,9 @@ _RULES: tuple[dict[str, object], ...] = (
         "help": {
             "text": "Validate the requesting identity's authorization for each resource before returning its data."
         },
-        "properties": {"tags": ["security", "authorization", "CWE-639"]},
+        "helpUri": _RULE_HELP_URI,
+        "defaultConfiguration": {"level": "error"},
+        "properties": {"tags": ["security", "authorization", "CWE-639"], "security-severity": "8.2"},
     },
     {
         "id": "GT-MASS-001",
@@ -43,7 +48,9 @@ _RULES: tuple[dict[str, object], ...] = (
         "help": {
             "text": "Explicitly allow writable fields and authorize each change before persisting it."
         },
-        "properties": {"tags": ["security", "mass-assignment", "CWE-915"]},
+        "helpUri": _RULE_HELP_URI,
+        "defaultConfiguration": {"level": "error"},
+        "properties": {"tags": ["security", "mass-assignment", "CWE-915"], "security-severity": "8.8"},
     },
     {
         "id": "GT-AUTH-001",
@@ -55,7 +62,9 @@ _RULES: tuple[dict[str, object], ...] = (
         "help": {
             "text": "Enforce authentication checks and reject unauthenticated requests with HTTP 401/403."
         },
-        "properties": {"tags": ["security", "authentication", "CWE-306"]},
+        "helpUri": _RULE_HELP_URI,
+        "defaultConfiguration": {"level": "error"},
+        "properties": {"tags": ["security", "authentication", "CWE-306"], "security-severity": "8.2"},
     },
     {
         "id": "GT-BFLA-001",
@@ -67,7 +76,12 @@ _RULES: tuple[dict[str, object], ...] = (
         "help": {
             "text": "Enforce strict role-based access control (RBAC) on administrative endpoints and reject unauthorized users with HTTP 403."
         },
-        "properties": {"tags": ["security", "authorization", "privilege-escalation", "CWE-285"]},
+        "helpUri": _RULE_HELP_URI,
+        "defaultConfiguration": {"level": "error"},
+        "properties": {
+            "tags": ["security", "authorization", "privilege-escalation", "CWE-285"],
+            "security-severity": "8.2",
+        },
     },
 )
 
@@ -81,7 +95,9 @@ _BOPLA_RULE: dict[str, object] = {
     "help": {
         "text": "Enforce field-level read permissions even when the object is public or shared."
     },
-    "properties": {"tags": ["security", "authorization", "CWE-200"]},
+    "helpUri": _RULE_HELP_URI,
+    "defaultConfiguration": {"level": "error"},
+    "properties": {"tags": ["security", "authorization", "CWE-200"], "security-severity": "7.5"},
 }
 
 _CHECK_RULES = {
@@ -223,9 +239,23 @@ class SarifReportGenerator:
                 message += f" at {endpoint}"
             if target is not None:
                 properties["target"] = target
+            fingerprint_payload = json.dumps(
+                [
+                    rule_id,
+                    check,
+                    properties.get("endpoint", ""),
+                    properties.get("fieldPath", ""),
+                    properties.get("ruleId", ""),
+                ],
+                separators=(",", ":"),
+                ensure_ascii=True,
+            ).encode("utf-8")
+            fingerprint = hashlib.sha256(fingerprint_payload).hexdigest()
             sarif_result: dict[str, object] = {
                 "ruleId": rule_id, "ruleIndex": index, "level": "error",
-                "message": {"text": message + "."}, "properties": properties,
+                "message": {"text": message + "."},
+                "partialFingerprints": {"granttraceFindingKey/v1": fingerprint},
+                "properties": properties,
             }
             if spec_uri is not None:
                 sarif_result["locations"] = [{"physicalLocation": {"artifactLocation": {"uri": spec_uri}}}]

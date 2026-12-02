@@ -116,7 +116,7 @@ depend on that body:
   location, name and email address, but without a clean anonymous denial BOLA
   stays `SUSPICIOUS`.
 - **Video lookup:** crAPI answers another user's video with 404, and the
-  operation sets [`not_found_is_denial`](../configuration.md#用-404-隐藏他人资源的-api).
+  operation sets [`not_found_is_denial`](../configuration.md#用-404-隐藏他人资源的-api) (Chinese).
   This would be `SECURE`; the anonymous body makes it `SUSPICIOUS`.
 - **Broken Authentication on the vehicle location:** `INCONCLUSIVE`.
 

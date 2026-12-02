@@ -1,8 +1,8 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "$id": "urn:granttrace:schema:config:2.8.0",
+  "$id": "urn:granttrace:schema:config:2.8.1",
   "title": "GrantTrace Configuration Schema",
-  "description": "JSON Schema specification for GrantTrace 2.8.0 read-only authorization, identity isolation, BOPLA and mass-assignment auditing configuration.",
+  "description": "JSON Schema specification for GrantTrace 2.8.1 read-only authorization, identity isolation, BOPLA and mass-assignment auditing configuration.",
   "type": "object",
   "additionalProperties": false,
   "properties": {
@@ -31,10 +31,19 @@
         },
         "roles": {
           "type": "object",
-          "description": "Additional named roles for the RBAC matrix. Names must not reuse owner, visitor, anonymous or roles; probes run only for operations with an explicit required_role.",
+          "description": "Additional named roles for the RBAC matrix. Names must not reuse owner, visitor, anonymous or roles (case-insensitive); probes run only for operations with an explicit required_role.",
           "propertyNames": {
             "pattern": "^[a-zA-Z0-9_.-]+$",
-            "not": {"enum": ["owner", "visitor", "anonymous", "roles"]}
+            "not": {
+              "enum": ["owner", "visitor", "anonymous", "roles"]
+            },
+            "allOf": [
+              {
+                "not": {
+                  "pattern": "^(?:[Oo][Ww][Nn][Ee][Rr]|[Vv][Ii][Ss][Ii][Tt][Oo][Rr]|[Aa][Nn][Oo][Nn][Yy][Mm][Oo][Uu][Ss]|[Rr][Oo][Ll][Ee][Ss])$"
+                }
+              }
+            ]
           },
           "additionalProperties": {
             "$ref": "#/definitions/role_identity"
@@ -50,7 +59,7 @@
       }
     },
     "write_allowlist": {
-      "description": "List of PATCH operations permitted for active mass-assignment testing",
+      "description": "List of PATCH or PUT operations permitted for active mass-assignment testing",
       "type": "array",
       "items": {
         "type": "string",
@@ -67,7 +76,7 @@
       "uniqueItems": true
     },
     "readbacks": {
-      "description": "Independent GET readback mappings required for allowlisted PATCH operations",
+      "description": "Independent GET readback mappings required for allowlisted PATCH or PUT operations",
       "type": "object",
       "additionalProperties": {
         "$ref": "#/definitions/readback_entry"
@@ -103,7 +112,7 @@
             "type": "string",
             "pattern": "^[!#$%&'*+.^_`|~0-9A-Za-z-]+$",
             "not": {
-              "pattern": "^(?:[Aa][Uu][Tt][Hh][Oo][Rr][Ii][Zz][Aa][Tt][Ii][Oo][Nn]|[Pp][Rr][Oo][Xx][Yy]-[Aa][Uu][Tt][Hh][Oo][Rr][Ii][Zz][Aa][Tt][Ii][Oo][Nn]|[Cc][Oo][Oo][Kk][Ii][Ee])$"
+              "pattern": "^(?:[Aa][Uu][Tt][Hh][Oo][Rr][Ii][Zz][Aa][Tt][Ii][Oo][Nn]|[Pp][Rr][Oo][Xx][Yy]-[Aa][Uu][Tt][Hh][Oo][Rr][Ii][Zz][Aa][Tt][Ii][Oo][Nn]|[Cc][Oo][Oo][Kk][Ii][Ee]|.*[Ss][Ee][Ss][Ss][Ii][Oo][Nn].*|.*[Ss][Ee][Ss][Ss][Ii][Dd].*|(?:.*[-_])?[Ss][Ii][Dd](?:[-_].*)?)$"
             }
           }
         }
@@ -224,7 +233,7 @@
         "field_map": {
           "type": "object",
           "minProperties": 1,
-          "description": "Mapping from PATCH payload field path to readback response field path",
+          "description": "Mapping from PATCH/PUT payload field path to readback response field path",
           "additionalProperties": {
             "type": "string"
           }
@@ -310,7 +319,8 @@
         "rule_id": {
           "type": "string",
           "minLength": 1,
-          "pattern": "^[^\\s\\u0000-\\u001f\\u007f](?:[^\\u0000-\\u001f\\u007f]*[^\\s\\u0000-\\u001f\\u007f])?$"
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9_.:-]{1,128}$"
         },
         "path": {
           "type": "string",
@@ -365,12 +375,14 @@
         "policy_id": {
           "type": "string",
           "minLength": 1,
-          "pattern": "^[^\\s\\u0000-\\u001f\\u007f](?:[^\\u0000-\\u001f\\u007f]*[^\\s\\u0000-\\u001f\\u007f])?$"
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9_.:-]{1,128}$"
         },
         "context_id": {
           "type": "string",
           "minLength": 1,
-          "pattern": "^[^\\s\\u0000-\\u001f\\u007f](?:[^\\u0000-\\u001f\\u007f]*[^\\s\\u0000-\\u001f\\u007f])?$"
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9_.:-]{1,128}$"
         },
         "resource_binding": {
           "type": "object",
@@ -454,7 +466,7 @@
         },
         "read_only": {
           "type": "boolean",
-          "description": "POST only: declares the operation side-effect free so the BOLA audit may send it. Its path, operationId or summary must also name a read action (search, query, lookup...) and must not name a mutation."
+          "description": "POST only: declares the operation side-effect free so the BOLA audit may send it. Its operationId must also supply positive read evidence (or the operation must be authorized in read_authorizations), and its path, operationId, summary, query and body must not match any write or side-effect signal."
         },
         "body": {
           "description": "POST only: literal JSON request body sent unchanged by Owner, Visitor and Anonymous. It is never reinterpreted as a per-identity map.",

@@ -16,7 +16,7 @@ class ExpandedReportBoundaryTests(unittest.TestCase):
         summary = SecurityReportGenerator._summarize({
             "check": "BROKEN_AUTH", "verdict": "CONFIRMED",
             "evidence": {"anonymous": {"status": 200, "body": '{"message":"public"}'}},
-        })
+        }, lang="zh-CN")
         self.assertIn("摘要不足", summary["verification"])
         self.assertIn("不能单独证明", summary["verification"])
         self.assertNotIn("已确认未授权访问", summary["verification"])
@@ -28,14 +28,14 @@ class ExpandedReportBoundaryTests(unittest.TestCase):
                 "owner_baseline_valid": True, "requires_auth": True,
                 "matched_private_data_paths": ["private_note"],
             }},
-        })
+        }, lang="zh-CN")
         self.assertIn("Owner 私有", summary["verification"])
         self.assertIn("有效 Owner 基线", summary["verification"])
 
     def test_admin_naming_does_not_supply_report_privilege_evidence(self):
         summary = SecurityReportGenerator._summarize({
             "check": "BFLA", "verdict": "CONFIRMED", "endpoint": "GET /admin/settings",
-        })
+        }, lang="zh-CN")
         self.assertIn("角色边界", summary["verification"])
         self.assertIn("不能单独证明", summary["verification"])
         self.assertTrue(any("Owner 身份本身不表示管理员" in step for step in summary["retest"]))
@@ -45,7 +45,7 @@ class ExpandedReportBoundaryTests(unittest.TestCase):
             "check": "MASS_ASSIGNMENT", "verdict": "CONFIRMED",
             "evidence": {"field": "role", "after": {"status": 200},
                          "rollback_verified": True, "recovery": {"status": 200}},
-        })
+        }, lang="zh-CN")
         self.assertIn("不能单独证明持久变化", summary["verification"])
         self.assertIn("独立权威状态证据", summary["verification"])
         self.assertIn("ACK 不构成证明", summary["verification"])
@@ -64,7 +64,7 @@ class ExpandedReportBoundaryTests(unittest.TestCase):
                    "evidence": {"target_url": "https://example.test/profile"}}
         template = build_reproduction_templates([finding], {
             "Authorization": "Bearer secret", "X-API-Key": "private-key", "Cookie": "sid=private",
-        })[0]
+        }, lang="zh-CN")[0]
         arguments = shlex.split(template.command)
         self.assertNotIn("-H", arguments)
         self.assertIn("匿名", template.note)

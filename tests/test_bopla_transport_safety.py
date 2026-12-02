@@ -274,7 +274,7 @@ class IndependentPropertyTransportTests(unittest.TestCase):
             SecurityReportGenerator.generate(auditor.stats, auditor.findings, api.target,
                                              str(output), results=auditor.results)
             html = output.read_text(encoding="utf-8")
-            self.assertTrue("收到响应" in html,
+            self.assertTrue("received responses" in html,
                             "Report must qualify a response-based lower bound; it is not actual sent request count")
 
     def test_disabled_property_configuration_retains_legacy_object_detection(self):

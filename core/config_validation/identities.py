@@ -13,6 +13,11 @@ from core.scan_safety import method_override_risk, read_only_body_risk
 # Identity and role headers are sent with every request, reads included.
 METHOD_OVERRIDE_MESSAGE = ("Header overrides the HTTP method to one that can change state; it would be "
                            "sent with every read request of this identity")
+_HEADER_NAME_TOKEN = re.compile(r"[!#$%&'*+\-.^_`|~0-9A-Za-z]+\Z")
+
+
+def _has_control_chars(value: str) -> bool:
+    return any(ord(c) < 32 or ord(c) == 127 for c in value)
 
 
 class IdentityChecks(ValidatorBase):
@@ -167,6 +172,28 @@ class IdentityChecks(ValidatorBase):
                     )
                 )
 
+        # id
+        role_id = role_info.get("id")
+        if role_id is not None:
+            if isinstance(role_id, bool) or not isinstance(role_id, (str, int)):
+                issues.append(
+                    ConfigIssue(
+                        path=f"identities.roles.{role_name}.id",
+                        message="Role id must be a string, integer, or null",
+                        expected="string, integer, or null",
+                        actual=safe_diagnostic_value(role_id),
+                    )
+                )
+            elif isinstance(role_id, str) and _has_control_chars(role_id):
+                issues.append(
+                    ConfigIssue(
+                        path=f"identities.roles.{role_name}.id",
+                        message="Role id must not contain line breaks or control characters",
+                        expected="clean identifier string",
+                        actual=safe_diagnostic_value(role_id),
+                    )
+                )
+
         # token
         token = role_info.get("token")
         if token is not None:
@@ -179,7 +206,7 @@ class IdentityChecks(ValidatorBase):
                         actual=safe_diagnostic_value(token),
                     )
                 )
-            elif any(c in token for c in "\r\n\t"):
+            elif _has_control_chars(token):
                 issues.append(
                     ConfigIssue(
                         path=f"identities.roles.{role_name}.token",
@@ -201,7 +228,7 @@ class IdentityChecks(ValidatorBase):
                         actual=safe_diagnostic_value(logical_role),
                     )
                 )
-            elif any(c in logical_role for c in "\r\n\t"):
+            elif _has_control_chars(logical_role):
                 issues.append(
                     ConfigIssue(
                         path=f"identities.roles.{role_name}.role",
@@ -247,13 +274,22 @@ class IdentityChecks(ValidatorBase):
                                 actual=safe_diagnostic_value(h_val),
                             )
                         )
-                    elif any(c in str(h_key) + str(h_val) for c in "\r\n\t"):
+                    elif _has_control_chars(str(h_key) + str(h_val)):
                         issues.append(
                             ConfigIssue(
                                 path=f"identities.roles.{role_name}.headers.{h_key}",
                                 message="Role header names and values must not contain line breaks or control characters",
                                 expected="single-line header key/value",
                                 actual=f"{safe_diagnostic_value(h_key)}: [VALUE WITH LINEBREAKS REDACTED]",
+                            )
+                        )
+                    elif not isinstance(h_key, str) or not _HEADER_NAME_TOKEN.fullmatch(h_key):
+                        issues.append(
+                            ConfigIssue(
+                                path=f"identities.roles.{role_name}.headers.{h_key}",
+                                message="Role header name must be a valid RFC 9110 HTTP token",
+                                expected="RFC 9110 header field-name token",
+                                actual=safe_diagnostic_value(h_key),
                             )
                         )
                     elif method_override_risk(h_key, h_val):
@@ -263,6 +299,30 @@ class IdentityChecks(ValidatorBase):
                                 message=METHOD_OVERRIDE_MESSAGE,
                                 expected="no method override, or GET / HEAD",
                                 actual=f"{safe_diagnostic_value(h_key)}: [VALUE REDACTED]",
+                            )
+                        )
+
+        # parameters
+        parameters = role_info.get("parameters")
+        if parameters is not None:
+            if not isinstance(parameters, dict):
+                issues.append(
+                    ConfigIssue(
+                        path=f"identities.roles.{role_name}.parameters",
+                        message="Role parameters must be an object",
+                        expected="dict / JSON object",
+                        actual=safe_diagnostic_value(parameters),
+                    )
+                )
+            else:
+                for p_k in parameters.keys():
+                    if not isinstance(p_k, str) or not p_k.strip() or _has_control_chars(p_k):
+                        issues.append(
+                            ConfigIssue(
+                                path=f"identities.roles.{role_name}.parameters",
+                                message="Parameter names must be non-empty strings without control characters",
+                                expected="non-empty string key",
+                                actual=safe_diagnostic_value(p_k),
                             )
                         )
 
@@ -326,7 +386,7 @@ class IdentityChecks(ValidatorBase):
                         actual=safe_diagnostic_value(token),
                     )
                 )
-            elif any(c in token for c in "\r\n\t"):
+            elif _has_control_chars(token):
                 issues.append(
                     ConfigIssue(
                         path=f"identities.{identity_name}.token",
@@ -349,7 +409,7 @@ class IdentityChecks(ValidatorBase):
                         actual=safe_diagnostic_value(ident_id),
                     )
                 )
-            elif isinstance(ident_id, str) and any(c in ident_id for c in "\r\n\t"):
+            elif isinstance(ident_id, str) and _has_control_chars(ident_id):
                 issues.append(
                     ConfigIssue(
                         path=f"identities.{identity_name}.id",
@@ -395,13 +455,22 @@ class IdentityChecks(ValidatorBase):
                                 actual=safe_diagnostic_value(h_val),
                             )
                         )
-                    elif any(c in str(h_key) + str(h_val) for c in "\r\n\t"):
+                    elif _has_control_chars(str(h_key) + str(h_val)):
                         issues.append(
                             ConfigIssue(
                                 path=f"identities.{identity_name}.headers.{h_key}",
                                 message="Identity header names and values must not contain line breaks or control characters",
                                 expected="single-line header key/value",
                                 actual=f"{safe_diagnostic_value(h_key)}: [VALUE WITH LINEBREAKS REDACTED]",
+                            )
+                        )
+                    elif not isinstance(h_key, str) or not _HEADER_NAME_TOKEN.fullmatch(h_key):
+                        issues.append(
+                            ConfigIssue(
+                                path=f"identities.{identity_name}.headers.{h_key}",
+                                message="Identity header name must be a valid RFC 9110 HTTP token",
+                                expected="RFC 9110 header field-name token",
+                                actual=safe_diagnostic_value(h_key),
                             )
                         )
                     elif method_override_risk(h_key, h_val):
@@ -428,7 +497,7 @@ class IdentityChecks(ValidatorBase):
                 )
             else:
                 for p_k in parameters.keys():
-                    if not isinstance(p_k, str) or not p_k.strip():
+                    if not isinstance(p_k, str) or not p_k.strip() or _has_control_chars(p_k):
                         issues.append(
                             ConfigIssue(
                                 path=f"identities.{identity_name}.parameters",
@@ -452,12 +521,21 @@ class IdentityChecks(ValidatorBase):
                 )
             else:
                 for k in auth_names:
-                    if any(c in k for c in "\r\n\t"):
+                    if _has_control_chars(k):
                         issues.append(
                             ConfigIssue(
                                 path=f"identities.{identity_name}.auth_header_names",
                                 message="Header names in auth_header_names must not contain line breaks or control characters",
                                 expected="clean header name",
+                                actual=safe_diagnostic_value(k),
+                            )
+                        )
+                    elif not _HEADER_NAME_TOKEN.fullmatch(k):
+                        issues.append(
+                            ConfigIssue(
+                                path=f"identities.{identity_name}.auth_header_names",
+                                message="Header names in auth_header_names must be valid RFC 9110 HTTP tokens",
+                                expected="RFC 9110 header field-name token",
                                 actual=safe_diagnostic_value(k),
                             )
                         )

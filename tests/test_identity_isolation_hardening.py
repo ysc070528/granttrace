@@ -555,7 +555,7 @@ class BindingUnverifiedTests(LoopbackHarness):
         self.assertIn("identity_isolation.shared_gateway_headers", output)
         html = (self.folder / "report.html").read_text(encoding="utf-8")
         self.assertIn("identity-isolation-notice", html)
-        self.assertIn("后端身份绑定未验证", html)
+        self.assertIn("backend identity binding is unverified", html)
         self.assertTrue(all(r["key"] == GATEWAY_KEY for r in self.seen if r["auth"]))
 
     def test_dry_run_plan_marks_the_authorized_header(self) -> None:

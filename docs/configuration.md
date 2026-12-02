@@ -1,6 +1,6 @@
 # 配置指南
 
-> 2.6.0 起的安全收紧（PR #42 / #43）：外部 CLI 的主动 PATCH / PUT 缺少权威状态核验实现，现有写开关、allowlist、field_map 和 `consistency: strong` 配置不能解除阻断。参数仍可解析；结果为 `INCONCLUSIVE`、不发 PATCH / PUT。内置 Demo 直接核对自有数据库，仅演示已有 PATCH。见 [复核与兼容性说明](pr42-state-authority-review.md) 和 [整合验收](pr43-integration-review.md)。
+> 2.6.0 起的安全边界：针对命令行指定的外部目标，由于无法独立观测服务端权威持久化状态，主动 PATCH / PUT 检查会在发出任何写请求前停止并记为 `INCONCLUSIVE`（`unverified_state_authority`）；现有的 `--allow-write-tests`、`write_allowlist`、`field_map` 和 `consistency: strong` 配置仍可解析，但不会解除该外部写入阻断。内置 `granttrace demo` 直接核验自有数据库，完整演示 PATCH 写入、独立读回与回滚。历史设计与复核记录归档于 [状态权威性复核](audits/pr42-state-authority-review.md) 与 [整合验收](audits/pr43-integration-review.md)。
 
 [返回项目首页](../README.zh-CN.md)
 
@@ -242,7 +242,7 @@ PUT 的配置能解析不表示可执行。普通外部 PUT 始终受权威状�
     `read_authorization_review.no_read_evidence`。
   - 处理方法：逐项确认后写入 `read_authorizations`；或者在测试环境中使用 `--authorize-unverified-reads`，
     它仍会拦截所有带写信号的操作。
-  - 详见 [read-only-request-policy.md](read-only-request-policy.md#operationids-generated-from-the-http-method)。
+  - 详见 [只读请求安全策略](read-only-request-policy.zh-CN.md#由-http-方法自动生成的-operationid)（英文完整规范：[read-only-request-policy.md](read-only-request-policy.md#operationids-generated-from-the-http-method)）。
 
 目标 URL 的路径（`--target`）中任何一段表明动作时（如 `https://host/x/delete-all/api/v1`），扫描在发送前拒绝该目标。
 确认该路径安全后，用 `--allow-action-target-path <目标路径>` 授权这个确切路径；路径不一致时仍拒绝。
@@ -366,12 +366,7 @@ POST 在 HTTP 语义上不是只读的。只有同时满足以下条件，GrantT
 
 1. `bola` 中该 POST 操作声明 `"read_only": true`（必须是布尔值 `true`）；
 2. 提供请求体：`body`（每个身份原样发送的字面请求体），或 `identity_bodies`（见下）；
-3. 操作的路径、operationId 或 summary 以读取动作开头（如 search、query、lookup、find、get、list），
-   且路径、operationId、summary、description 都不表明修改（create、update、delete、add、register、
-   login、send、approve 等），具体路径值（如 `{id}` 填入的值）同样不得表明修改；此外 operationId 须提供读取证据
-   （方法部分以读取动词开头；summary 不提供读取证据，只在命中写入或副作用规则时否决，用词表以外的措辞或被动语态描述的写入不会被识别），
-   否则该 POST 为 UNKNOWN，只有列入 `read_authorizations` 才会发送
-   （见[只读授权](#只读授权read_authorizations)）；
+3. 操作的路径、`operationId`、`summary`、`description` 及填入的具体路径值（如 `{id}` 的实际值）都不表明修改（create、update、delete、add、register、login、send、approve 等）；此外 `operationId` 须提供读取证据（方法部分以 search、query、lookup、find、get、list 等读取动词开头；summary 不提供读取证据，只在命中写入或副作用规则时否决，用词表以外的措辞或被动语态描述的写入不会被识别），否则该 POST 为 UNKNOWN，只有列入 `read_authorizations` 才会发送（见[只读授权](#只读授权read_authorizations)）；
 4. 读取动作不能"洗白"组合名称：`getOrCreateCart`、`findOrCreateUser`、`fetchOrGenerateKey`、
    `getOrInitializeSession`、`findOrInsertRow`、`getAndSet`、`getOrPut`、`getOrRefreshToken`、
    `getOrRotateKey`、`searchAndArchive`、`computeIfAbsent`、
@@ -426,18 +421,13 @@ POST 在 HTTP 语义上不是只读的。只有同时满足以下条件，GrantT
 查询字符串要求写入的 GET / HEAD / POST、请求体要求写入的 POST 都不会建立连接，结果记为 `ERROR`，原因写明
 "no request was sent"，不计入已发送的请求。
 
-以下情况**不会**被识别，声明 `read_only` 前须人工确认：
+以下情况静态词表**不会**识别为写入，声明 `read_only` 或加入 `read_authorizations` 前须人工确认：
 
-- 没有读取动作、单独表示"读取即消费"的名称，如 `pollMessages`、`receiveMessages`、`consumeEvents`、
-  `markAsRead`（这些词也常是名词：`PullRequests_List`、`PollResults_Get`）；路径或 summary 带读取动作时仍会发送；
-- 中间隔着词、且写入动词也常作名词的组合，如 `getNextAndLock`、`findExpiredAndClaim`；
-- 没有任何分隔的全小写或全大写名称，如 `getorcreatecart`、`GETORCREATECART`（无法可靠切分单词）；
-- 不以"资源不存在"为条件的写入描述，如 "Each search increments the quota"；
-- "export" 按读取（下载）处理：`queryAndExport`、"Search or export reports" 不会拒绝；
-- 过滤条件中的动作字段，如 `{"filter": {"action": "delete"}}`、`?action=delete`，会按写入拒绝（保守处理）；
-  动作开关（`action`、`op`、`command`、`mode` 等）的值若是 open、close 这类同形动作词加其作用对象
-  （`?action=openTicket`、`{"op": "closeAccount"}`）同样拒绝；单独的状态过滤值（`?mode=open`、`?status=closed`）
-  或其读取对象（`?action=openOrders`）照常发送；
+- 单独表示“拉取 / 接收即消费队列消息”的名称，如 `pollMessages`、`receiveMessages`：它们不含读取动词，默认归为 `UNKNOWN` 而被拒绝，但若你手动将其列入 `read_authorizations` 则会发送（注：`markAsRead`、`consumeEvents`、`getNextAndLock`、`findExpiredAndClaim`、`getorcreatecart`、`GETORCREATECART` 自 2.8.0 起已全部识别为 `WRITE` 拒绝）；
+- 长度不足 5 个字母的前缀动词与未知名词无分隔连写（如自定义短缩写），或使用领域专有隐语而未出现词表动作词；
+- 使用被动语态或词表以外措辞描述的副作用，如 `"The job is permanently deleted"`、`"Each search increments the quota"`；
+- `"export"` 按读取（下载）处理：`queryAndExport`、`"Search or export reports"` 不会拒绝；
+- 过滤条件中的动作字段，如 `{"filter": {"action": "delete"}}`、`?action=delete`，会按写入拒绝（保守处理）；动作开关（`action`、`op`、`command`、`mode` 等）的值若是 open、close 这类同形动作词加其作用对象（`?action=openTicket`、`{"op": "closeAccount"}`）同样拒绝；单独的状态过滤值（`?mode=open`、`?status=closed`）或其读取对象（`?action=openOrders`）照常发送；
 - 幂等（`Idempotency-Key`、PUT 语义）不代表只读，GrantTrace 从不据此放行。
 
 ### 2. 敏感字段线索（BOPLA 启发式）

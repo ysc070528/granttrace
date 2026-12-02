@@ -8,7 +8,11 @@ privately, as described in [SECURITY.md](SECURITY.md), not in a public issue.
 
 The command-line module is still `api_sentinel.py` and the auditor class
 `APISentinelAuditor`, names from the project's earlier days. They stay as they
-are: the `granttrace` command and existing imports depend on them.
+are for `2.x` compatibility (`granttrace` also provides a public `import granttrace`
+and `python -m granttrace` namespace shim that re-exports them). `test_suite.py`
+in the repository root is an optional standalone stress harness against a manually
+started local mock server (`python mock_server/server.py`); the automated
+regression suite lives under `tests/`.
 
 Use Python 3.9 or newer. Create a branch from the latest `main`, then install
 the development dependencies:

@@ -77,12 +77,12 @@ Each documented GET and HEAD operation, and each POST declared
   generation such as `items-read_items`), keeping snake_case method names with uppercase
   suffixes intact (`get_order_byID`, `fetch_Order`), and stripping FastAPI-style
   lowercase HTTP method suffixes on all-lowercase snake_case identifiers
-  (`read_item_items__item_id__get`) — leads with a read verb. The FastAPI tag is
-  split off only before a snake_case function name, and only when the whole
-  identifier does not already lead with a read verb: kebab-case names
-  (`get-user`, `list-for-org`) are read whole — leads with a read verb, or pairs
-  an action homograph with an object it reads (`openPrice`, `resolveHostname`; see
-  below). For `read_evidence()`, a summary never supplies read evidence: it vetoes
+  (`read_item_items__item_id__get`) — leads with a read verb, or pairs an action
+  homograph with an object it reads (`openPrice`, `resolveHostname`; see below).
+  (The FastAPI `{tag}-{route name}` prefix is split off only before a snake_case
+  function name, and only when the whole identifier does not already lead with a
+  read verb; kebab-case names such as `get-user` and `list-for-org` are read
+  whole.) For `read_evidence()`, a summary never supplies read evidence: it vetoes
   when it matches an existing write or side-effect rule, so noun
   phrases ("User details", "Health check") and summaries starting with `return`,
   `returns` or `download` ("Returns a user") remain READ, and when the operationId

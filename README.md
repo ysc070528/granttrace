@@ -1,9 +1,9 @@
 # GrantTrace
 
-![CI](https://github.com/ysc070528/granttrace/actions/workflows/test.yml/badge.svg)
+[![CI](https://github.com/ysc070528/granttrace/actions/workflows/test.yml/badge.svg)](https://github.com/ysc070528/granttrace/actions/workflows/test.yml)
 [![PyPI](https://img.shields.io/pypi/v/granttrace.svg)](https://pypi.org/project/granttrace/)
-![Python](https://img.shields.io/badge/python-3.9%2B-blue)
-![License](https://img.shields.io/badge/license-Apache--2.0-green)
+[![Python](https://img.shields.io/badge/python-3.9%2B-blue)](https://pypi.org/project/granttrace/)
+[![License](https://img.shields.io/badge/license-Apache--2.0-green)](https://github.com/ysc070528/granttrace/blob/main/LICENSE)
 
 **English** | [简体中文](https://github.com/ysc070528/granttrace/blob/main/README.zh-CN.md)
 
@@ -13,8 +13,8 @@ GrantTrace reads your OpenAPI specification, requests the same resources as an
 **Owner**, a **Visitor** and an **Anonymous** identity, and compares what each
 of them gets back. It reports BOLA / IDOR and related authorization flaws only
 when the responses prove them and plans every request offline first. Against
-your API it sends GET requests, plus query-style POSTs only where you declare
-them read-only; it never sends PATCH, PUT or DELETE.
+your API it sends GET and eligible HEAD requests, plus query-style POSTs only
+where you declare them read-only; it never sends PATCH, PUT or DELETE.
 
 <img src="https://raw.githubusercontent.com/ysc070528/granttrace/main/docs/assets/report-preview.png" alt="GrantTrace HTML report: summary, coverage and per-endpoint results" width="900">
 
@@ -37,27 +37,24 @@ the raw file and open it in a browser.
   explicitly denied, and the Visitor's response contains concrete values or
   identifiers from the Owner's resource. Weaker signals are reported as
   `SUSPICIOUS` or `INCONCLUSIVE`, never as vulnerabilities.
-- **Safe by default.** Scans are read-only. A GET is sent only when the
+- **Safe by default.** Scans are read-only. A GET or HEAD is sent only when the
   operation's operationId carries read evidence (leading with a read verb, or
   pairing an action homograph with an object it reads); a summary never turns an
   UNKNOWN operation into a read — it vetoes when it names a write, and when the
   operationId leads with a read verb it can disambiguate a clearable path
-  homograph (`specification_metadata_clearance`).
-  Operations whose paths, identifiers or descriptions name a side effect the
-  policy recognises are skipped before any request, and so are operations
-  without that read evidence (UNKNOWN) until you authorize them
-  (`read_authorizations`, or `--authorize-unverified-reads` for GET); each
-  authorized one is listed in the plan and the report. No authorization releases
-  a path, query, body or method-override signal, and writes against external
-  targets are refused.
+  homograph (`specification_metadata_clearance`). Operations naming a side
+  effect or lacking read evidence (`UNKNOWN`) are skipped until explicitly
+  authorized (`read_authorizations`, or `--authorize-unverified-reads` for GET
+  and HEAD); no authorization releases a path, query, body or method-override
+  signal, and writes against external targets are refused.
 - **Read-only POST, only when you vouch for it.** A query-style POST (search,
   lookup, query...) is compared across identities only after you declare
   `read_only: true` and give the request body. Its operationId must lead with
   a read action (or you authorize the operation in `read_authorizations`), its
-  path, operationId and summary must not name a mutation, including a compound
-  such as getOrCreate or findOrInsert, and the body must not ask for a write
-  (a GraphQL mutation, an upsert flag, a method override); otherwise nothing is
-  sent. These checks reduce risk but cannot prove a POST has no side effects.
+  path, operationId and summary must not name a mutation (including compounds
+  such as `getOrCreate` or `findOrInsert`), and the body must not ask for a
+  write; otherwise nothing is sent. These checks reduce risk but cannot prove a
+  POST has no side effects.
 - **Sensitive-field leads.** With `detect_sensitive_exposure`, unmasked
   sensitive-looking Owner fields (phone, salary, credentials...) that reach the
   Visitor are reported as leads. They are confirmed only on top of a confirmed
@@ -101,12 +98,13 @@ other than declared read-only queries; DELETE tests; writes against external API
 
 ## Install
 
-- **Python 3.9+ on macOS, Linux or Windows:** `python -m pip install granttrace`
+- **Isolated CLI install (recommended on Python 3.9+):** `pipx install granttrace` or `uv tool install granttrace`
+- **Virtual environment (`pip`):** `python -m pip install granttrace`
 - **Windows without Python:** download `GrantTrace-v<version>-Windows-x64.zip`
   from the [latest release](https://github.com/ysc070528/granttrace/releases/latest),
   unzip the whole archive and double-click `Start-Demo.bat`. The program is not
   code-signed yet, so SmartScreen may warn about it; check the download against
-  the release's `SHA256SUMS.txt`. See [Windows portable](https://github.com/ysc070528/granttrace/blob/main/docs/windows-portable.md).
+  the release's `SHA256SUMS.txt`. See [Windows portable](https://github.com/ysc070528/granttrace/blob/main/docs/windows-portable.md) (Chinese).
 
 This README describes the `main` branch; the
 [changelog](https://github.com/ysc070528/granttrace/blob/main/CHANGELOG.md) lists
@@ -141,48 +139,53 @@ granttrace --spec openapi.yaml --config config.local.json \
 A specification cannot say who owns a resource or who may read it: that comes
 from you. Shared resources and administrator access can be legitimate; declare
 them in the configuration rather than treating them as findings. The
-[configuration guide](https://github.com/ysc070528/granttrace/blob/main/docs/configuration.md)
+[configuration guide](https://github.com/ysc070528/granttrace/blob/main/docs/configuration.md) (Chinese)
 covers identities, API keys and cookies, policies and the evidence each check
 needs.
 
 ## Outputs
 
 - **HTML** (`-o report.html`; `granttrace_report.html` by default): summary,
-  coverage, one row per check and one card per confirmed finding.
+  coverage, one row per check and one card per confirmed finding. Interface text
+  defaults to English (`--report-lang zh-CN` renders Simplified Chinese).
 - **JSON** (`--export-json`): every result with its evidence, for automation.
 - **SARIF 2.1.0** (`--export-sarif`): confirmed findings only, for GitHub code
-  scanning. See [SARIF export](https://github.com/ysc070528/granttrace/blob/main/docs/advanced.md#sarif-导出).
+  scanning. See [SARIF export](https://github.com/ysc070528/granttrace/blob/main/docs/advanced.md#sarif-导出) (Chinese).
 - **Comparison** (`granttrace diff BASELINE.json CURRENT.json`): compares two
   JSON reports offline and lists confirmed findings as new, persisting, resolved
   or not comparable. A skipped or inconclusive result never counts as fixed.
   Findings are only compared when both scans provably used the same target,
   test accounts and configuration (set `GRANTTRACE_COMPARISON_KEY` for both
   scans), or when you state that explicitly. See
-  [comparing scans](https://github.com/ysc070528/granttrace/blob/main/docs/advanced.md#对比两次扫描granttrace-diff).
+  [comparing scans](https://github.com/ysc070528/granttrace/blob/main/docs/advanced.md#对比两次扫描granttrace-diff) (Chinese).
 - **Security gate for CI** (`granttrace diff ... --fail-on-new
   --fail-on-coverage-decrease`): stops a pipeline on new confirmed findings, a
   decrease in conclusive coverage or, optionally, findings that cannot be
   compared. Exit 1 means a regression was found, 3 that the gate could not
-  verify; results that are not comparable or rely on assumptions never pass.
-  `--github-actions` adds annotations and a step summary. See the
+  verify; by default, results that are not comparable or rely on assumptions do
+  not pass unless `--gate-allow-assumptions` is explicitly supplied (which
+  labels the decision as unverified). `--github-actions` adds annotations and a
+  step summary. See the
   [CI security gate](https://github.com/ysc070528/granttrace/blob/main/docs/ci-gate.md).
 
 <img src="https://raw.githubusercontent.com/ysc070528/granttrace/main/docs/assets/report-finding.png" alt="A confirmed BOLA finding with remediation, retest steps, a cURL template and redacted evidence" width="700">
 
-The HTML report's interface text is in Chinese for now; check reasons and
-evidence are in English.
+HTML reports are generated in English by default; pass `--report-lang zh-CN` for
+Simplified Chinese interface labels and remediation guidance.
 
 ## Safety
 
 Only test systems you are explicitly authorized to test. GrantTrace sends no
 PATCH, PUT or DELETE to your API and refuses writes to external targets, but
-static rules cannot prove that a GET, or a POST you declare read-only, has no
-side effects: the specification's wording is untrusted, and an operation you
-authorize is your decision. Review the dry-run plan, including its
+static rules cannot prove that a GET, a HEAD, or a POST you declare read-only
+has no side effects: the specification's wording is untrusted, and an operation
+you authorize is your decision. Review the dry-run plan, including its
 `read_authorization` record, before a scan. A target URL whose path names an
 action (`https://host/admin/reset/api`) is refused unless you authorize that
-exact path with `--allow-action-target-path <path>`. Report vulnerabilities in GrantTrace itself privately, as
-described in [SECURITY.md](https://github.com/ysc070528/granttrace/blob/main/SECURITY.md).
+exact path with `--allow-action-target-path <path>`. Ambient `HTTP(S)_PROXY`
+environment variables are ignored by default unless `--trust-env-proxy` is
+passed. Report vulnerabilities in GrantTrace itself privately, as described in
+[SECURITY.md](https://github.com/ysc070528/granttrace/blob/main/SECURITY.md).
 
 ## Documentation
 
@@ -199,6 +202,7 @@ described in [SECURITY.md](https://github.com/ysc070528/granttrace/blob/main/SEC
 - [Case study: crAPI](https://github.com/ysc070528/granttrace/blob/main/docs/case-studies/crapi.md): the same for OWASP's microservice API
 - [How GrantTrace compares](https://github.com/ysc070528/granttrace/blob/main/docs/comparison.md) with Autorize, AuthMatrix, ZAP and Akto
 - [Example reports and benchmark helpers](https://github.com/ysc070528/granttrace/blob/main/examples/README.md)
+- [Windows portable](https://github.com/ysc070528/granttrace/blob/main/docs/windows-portable.md) (Chinese)
 - [Verification records](https://github.com/ysc070528/granttrace/blob/main/VERIFICATION.md)
 
 ## Development

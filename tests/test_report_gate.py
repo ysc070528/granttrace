@@ -995,9 +995,12 @@ class ExampleWorkflowTests(unittest.TestCase):
         uploads = [step for step in steps if step.get("uses", "").startswith("actions/upload-artifact@")]
         self.assertEqual([step["with"]["path"] for step in uploads], ["${{ runner.temp }}/comparison.json"])
 
+    @unittest.skipUnless((ROOT / ".github" / "workflows").is_dir(), "repository checkout only")
     def test_the_example_uses_the_action_versions_of_this_repository(self):
         ours = (ROOT / ".github" / "workflows" / "test.yml").read_text(encoding="utf-8")
-        for action in re.findall(r"uses: (actions/[a-z-]+@v[0-9]+)", self.PATH.read_text(encoding="utf-8")):
+        actions = re.findall(r"uses: (actions/[a-z-]+@(?:[0-9a-f]{40}|v[0-9]+))", self.PATH.read_text(encoding="utf-8"))
+        self.assertTrue(actions)
+        for action in actions:
             self.assertIn(action, ours)
 
 

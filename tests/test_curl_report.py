@@ -75,11 +75,13 @@ class CurlReportTests(unittest.TestCase):
     def render(self, findings=None, results=None, templates=None):
         findings = [self.finding()] if findings is None else findings
         if templates is None:
-            templates = build_reproduction_templates(findings, {"Authorization": "Bearer NEVER_EXPORT_TOKEN"})
+            templates = build_reproduction_templates(
+                findings, {"Authorization": "Bearer NEVER_EXPORT_TOKEN"}, lang="zh-CN",
+            )
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory) / "report.html"
             SecurityReportGenerator.generate({}, findings, "https://example.test", str(output),
-                                             results=results or [], reproduction_templates=templates)
+                                             results=results or [], reproduction_templates=templates, lang="zh-CN")
             text = output.read_text(encoding="utf-8")
         parser = CurlReportParser()
         parser.feed(text)

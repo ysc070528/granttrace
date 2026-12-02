@@ -1,6 +1,26 @@
-# Security and safe operation
+# Security Policy
 
 [中文](SECURITY.zh-CN.md) · [Back to the README](README.md)
+
+## Supported Versions
+
+| Version | Supported |
+|---|---|
+| `2.8.x` | Supported |
+| `< 2.8` | Unsupported |
+
+## Reporting a Vulnerability
+
+To report a vulnerability in GrantTrace itself, use GitHub's
+[Private Vulnerability Reporting](https://github.com/ysc070528/granttrace/security/advisories/new)
+form rather than opening a public issue. Include the affected version, minimal
+redacted reproduction steps, and security impact; never include real credentials
+or production target data. Maintainers aim to acknowledge private reports within
+72 hours and coordinate disclosure once a fix is ready. If the form is
+unavailable to your account, contact the maintainer to request a private channel
+without disclosing vulnerability details publicly.
+
+## Safe Operation & Request Policy
 
 GrantTrace sends requests to the target named on the command line. Use it
 only against systems for which you have explicit authorization.
@@ -49,6 +69,8 @@ every request is sent below it. `--allow-action-target-path <target path>`
 authorizes exactly that path; the plan and the report record the authorization,
 and every request below the target is still checked.
 
+## Active Write Safeguards (Built-in Demo Only)
+
 Where the flow does run, every operation must be in the explicit write
 allowlist, and active checks require a JSON request schema plus a configured GET
 readback endpoint and explicit field mapping. When a change is observed, the
@@ -78,11 +100,17 @@ target requests. In CI, use --fail-on-error and an appropriate --min-coverage;
 --fail-on-suspicious also gates unresolved findings. Zero-check scans are not
 security passes.
 
+## Transport, TLS & Report Privacy
+
 TLS certificate verification is enabled by default. Use `--insecure` only for
 an isolated test environment. Plain HTTP is accepted automatically only for
-loopback targets; other HTTP targets require `--allow-http`.
+loopback targets; other HTTP targets require `--allow-http`. Ambient
+`HTTP_PROXY` / `HTTPS_PROXY` environment variables are ignored by default so
+test credentials are not forwarded to untrusted local proxies unless
+`--trust-env-proxy` is passed explicitly.
 
-Reports contain minimized and redacted evidence by default. The
+Reports contain minimized and redacted evidence by default, and HTML reports
+embed a strict offline `Content-Security-Policy` (`default-src 'none'`). The
 `--include-sensitive-evidence` option should be used only when the report will
 be stored with access controls appropriate for the target data.
 
@@ -91,11 +119,4 @@ query values, known credentials and common secret fields are sanitized at result
 boundaries. This is not a universal PII detector: arbitrary private free text,
 path identifiers and unrecognized business fields may remain. Treat minimized
 reports as sensitive too.
-
-To report a vulnerability in GrantTrace itself, use GitHub's
-[private vulnerability report form](https://github.com/ysc070528/granttrace/security/advisories/new).
-Describe the affected version, reproduction steps, impact, and a minimal
-redacted example. Do not include real credentials or target data. If the form is
-unavailable to your account, ask the owner for a private contact channel without
-disclosing vulnerability details in a public issue.
 

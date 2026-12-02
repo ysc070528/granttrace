@@ -1,5 +1,41 @@
 # Changelog
 
+## 2.8.1 - 2026-12-02
+
+### Added
+
+- HTML reports now render in **English by default**, with `--report-lang zh-CN`
+  available for Simplified Chinese (`--report-lang {en,zh-CN}`).
+- Added `--quiet` (`-q`) to suppress the ASCII banner and `--trust-env-proxy` to
+  opt into `HTTP(S)_PROXY` environment variables (`HttpTransport` now ignores
+  ambient proxy environment variables by default).
+- Added a `granttrace` Python package shim (`import granttrace`,
+  `python -m granttrace`) and `py.typed` markers while preserving
+  `api_sentinel` and `core` imports for `2.x` compatibility.
+- SARIF rules now include `helpUri`, `defaultConfiguration`,
+  `properties["security-severity"]`, and deterministic secret-free
+  `partialFingerprints["granttraceFindingKey/v1"]`; HTML reports include an
+  offline `Content-Security-Policy` (`default-src 'none'`) with a matching
+  inline script SHA-256 hash.
+
+### Fixed
+
+- Fixed PyPI `sdist` test completeness (`MANIFEST.in` now includes
+  `tests/snapshots/` and `packaging/windows/`, and repository-only workflow
+  tests skip cleanly outside a Git checkout).
+- Fixed `--dry-run` writing the ASCII banner to `stdout` instead of `stderr`,
+  and set `prog="granttrace"` with `allow_abbrev=False` on CLI parsers.
+- Fixed `UnicodeDecodeError` ordering in `--validate-config`, role `id` /
+  `parameters` validation and RFC 9110 header/control-character checks in
+  `core/config_validation/identities.py`, and JSON boolean-vs-integer comparisons
+  in `core/generator.py` and `core/diff.py`.
+- Fixed `core/remote_refs.py` port `:0` / invalid port handling, schemeless
+  `user:secret@host` redaction in `sanitize_ref_url()`, IPv6 literal `Host`
+  headers, `RemoteRefConfig(allow_loopback_for_testing=True)` direct construction,
+  and wall-clock streaming read deadlines in `HttpTransport`.
+- Fixed HTML report and cURL template wording for `BOPLA_EXPOSURE`, `RBAC` role
+  matrix findings, and authoritative `MASS_ASSIGNMENT` `SECURE` results.
+
 ## 2.8.0 - 2026-12-02
 
 Scans send only what they can show to be a read, identities must stay
@@ -249,9 +285,10 @@ read the upgrade and compatibility notes before upgrading from 2.7.1.
 - A `_method` or `X-HTTP-Method-Override` value in a query string or body is
   refused for every state-changing method in the IANA registry and PURGE, not
   only PUT, PATCH and DELETE.
-- A summary such as "Permanently deletes the job" (an adverb, the verb and its
-  own object) is recognised as naming a write. A bare plural object
-  ("Permanently deletes jobs older than 30 days") or the passive voice is not.
+- A summary with a manner adverb before a write verb ("Permanently deletes the
+  job", "Permanently deletes jobs older than 30 days") is recognised as naming a
+  write; passive-voice side-effect descriptions ("The job is permanently
+  deleted") are not.
 - A policy refusal is structured: `HTTPResult.refusal` names the reason, the
   signal and the policy layer (`auditor`, `transport_request`,
   `transport_base`, `transport_guard`). Every report record decided on a
@@ -406,10 +443,11 @@ read the upgrade and compatibility notes before upgrading from 2.7.1.
   differently is refused as `path_ambiguity` (fullwidth dots and slashes, the
   two-dot leader, the division and fraction slashes), and so is a query string
   whose NFKC form asks for a write (`upsert＝true`).
-- A target's earlier path segment that names an action, and a segment that is
-  a bare action homograph (a stage named `test`), are reported as warnings by
-  `--validate-config`, `--dry-run` (the plan's `target_warnings`) and the scan;
-  they are not refused.
+- A target path segment that is a bare action homograph (such as a stage named
+  `test`) is reported as a warning by `--validate-config`, `--dry-run` (the
+  plan's `target_warnings`) and the scan rather than refused, whereas segments
+  that name a vocabulary action are refused unless authorized with
+  `--allow-action-target-path`.
 - A POST is sent only to an operation declared `read_only: true` even when a
   subclass overrides `_request_risk`, `_transport_request_risk` or
   `_post_declaration_risk`: the auditor checks the declaration in its own
@@ -1298,3 +1336,19 @@ checks do not establish a universal rollback or privacy guarantee.
 
 The bundled mock remains intentionally vulnerable in one BOLA route and one
 mass-assignment route so the end-to-end flow can be verified safely on loopback.
+
+## Release comparisons
+
+- [Unreleased](https://github.com/ysc070528/granttrace/compare/v2.8.1...HEAD)
+- [2.8.1](https://github.com/ysc070528/granttrace/compare/v2.8.0...v2.8.1)
+- [2.8.0](https://github.com/ysc070528/granttrace/compare/v2.7.1...v2.8.0)
+- [2.7.1](https://github.com/ysc070528/granttrace/compare/v2.7.0...v2.7.1)
+- [2.7.0](https://github.com/ysc070528/granttrace/compare/v2.6.0...v2.7.0)
+- [2.6.0](https://github.com/ysc070528/granttrace/compare/v2.5.3...v2.6.0)
+- [2.5.3](https://github.com/ysc070528/granttrace/compare/v2.5.2...v2.5.3)
+- [2.5.2](https://github.com/ysc070528/granttrace/compare/v2.5.1...v2.5.2)
+- [2.5.1](https://github.com/ysc070528/granttrace/compare/v2.5.0...v2.5.1)
+- [2.5.0](https://github.com/ysc070528/granttrace/compare/v2.4.1...v2.5.0)
+- [2.4.1](https://github.com/ysc070528/granttrace/compare/v2.4.0...v2.4.1)
+- [2.4.0](https://github.com/ysc070528/granttrace/compare/v2.3.1...v2.4.0)
+- [2.3.1](https://github.com/ysc070528/granttrace/releases/tag/v2.3.1)
