@@ -179,7 +179,7 @@ def _verify_demo(auditor: APISentinelAuditor, server: DemoServer, read_only: boo
                                    if item["user_agent"].startswith("GrantTrace/")})}
 
 
-def run_demo(output_dir: Optional[str] = None, read_only: bool = False) -> int:
+def run_demo(output_dir: Optional[str] = None, read_only: bool = False, report_lang: str = "en") -> int:
     print(f"GrantTrace Demo {__version__}")
     try:
         comparison_key = comparison_key_from_environment()
@@ -220,15 +220,17 @@ def run_demo(output_dir: Optional[str] = None, read_only: bool = False) -> int:
         for identity_name in auditor.identities:
             reproduction_secrets.update(auditor.identity_headers(identity_name).values())
         reproduction_templates = build_reproduction_templates(
-            auditor.findings, auditor.identity_headers("visitor"), reproduction_secrets,
+            auditor.findings, auditor.identity_headers("visitor"), reproduction_secrets, lang=report_lang,
         )
         SecurityReportGenerator.generate(
             stats=auditor.stats, findings=auditor.findings, results=auditor.results,
-            target_url=server.target, output_path=str(html), reproduction_templates=reproduction_templates)
+            target_url=server.target, output_path=str(html), reproduction_templates=reproduction_templates,
+            lang=report_lang)
         payload = {"tool_version": __version__, "report_schema_version": 2,
                    "generated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
                    "elapsed_seconds": round(time.monotonic() - started, 3), "target": server.target,
                    "stats": auditor.stats, "results": auditor.results, "findings": auditor.findings,
+                   "read_authorization": auditor.read_authorization_record(),
                    "demo": verification}
         if comparison_key is not None:
             payload["comparison_context"] = build_comparison_context(
@@ -266,8 +268,17 @@ def run_demo(output_dir: Optional[str] = None, read_only: bool = False) -> int:
 
 def demo_main(argv: Sequence[str]) -> int:
     parser = argparse.ArgumentParser(
-        prog="granttrace demo", description="Bundled disposable loopback demo; no external targets or credentials")
+        prog="granttrace demo",
+        allow_abbrev=False,
+        description="Bundled disposable loopback demo; no external targets or credentials",
+    )
     parser.add_argument("--output-dir", metavar="PATH", help="Report parent directory; create a unique run subdirectory")
     parser.add_argument("--read-only", action="store_true", help="Compare identities without sending PATCH requests")
+    parser.add_argument(
+        "--report-lang",
+        choices=("en", "zh-CN"),
+        default="en",
+        help="HTML report language: en (default) or zh-CN",
+    )
     args = parser.parse_args(argv)
-    return run_demo(output_dir=args.output_dir, read_only=args.read_only)
+    return run_demo(output_dir=args.output_dir, read_only=args.read_only, report_lang=args.report_lang)

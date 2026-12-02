@@ -20,8 +20,8 @@ bundled mock, then copies the reports of a fresh demo run here.
 `tests/test_committed_examples.py` fails when the committed reports no longer
 match a fresh demo run.
 
-These reports were regenerated from the built-in demo for 2.8.0 and declare
-version 2.8.0; see [CHANGELOG.md](../CHANGELOG.md) for the changes since 2.7.1.
+These reports were regenerated from the built-in demo for 2.8.1 and declare
+version 2.8.1; see [CHANGELOG.md](../CHANGELOG.md) for the changes since 2.8.0.
 They were made without `GRANTTRACE_COMPARISON_KEY`, so the JSON report has no
 `comparison_context`.
 The demo's results are recorded in completion order, which can differ between
@@ -44,10 +44,13 @@ stops PATCH checks before any write and reports them as `INCONCLUSIVE` with the
 safety signal `unverified_state_authority`. That scan confirms only the BOLA
 issue, with 60% conclusive coverage.
 
-The HTML includes identity/resource and field/restoration summaries before raw
-evidence, remediation/retest guidance, and offline endpoint search/status filters.
-The JSON uses report_schema_version 2, including the optional AUTHORIZED result
-for an explicitly permitted identity/resource pair (not present in this fixture).
+The HTML report renders in English by default (`--report-lang zh-CN` renders
+Simplified Chinese) and includes identity/resource and field/restoration
+summaries before raw evidence, remediation/retest guidance, a strict offline
+`Content-Security-Policy`, and offline endpoint search/status filters.
+The JSON uses `report_schema_version` 2, including the top-level
+`read_authorization` summary and the optional `AUTHORIZED` result for an
+explicitly permitted identity/resource pair (not present in this fixture).
 See [VERIFICATION.md](../VERIFICATION.md) for the full test scope.
 
 These numbers describe only the bundled fixture. They are not a claim about

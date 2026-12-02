@@ -71,7 +71,7 @@ SIGKILL、进程崩溃、断电也不能依靠 Python finally 兑现恢复；测
 ## 5. 原剩余十二场景逐项分类
 
 分类规则先于统计：A=安全保护正确，不应放开；B=证据不足必须不确定；C=有泄露线索只能可疑；D=可安全修的实际检测缺陷；E=真值/口径调整。
-原定义和服务器行为来源为 [scripts/verify_authorization_coverage.py 的 SCENARIOS 与 Handler](../scripts/verify_authorization_coverage.py)，原始逐项结果来源 [authorization-coverage-results.json](authorization-coverage-results.json)。
+原定义和服务器行为来源为 [scripts/verify_authorization_coverage.py 的 SCENARIOS 与 Handler](../../scripts/verify_authorization_coverage.py)，原始逐项结果来源 [authorization-coverage-results.json](authorization-coverage-results.json)。
 
 | 场景 | 当前状态 | 分类 | 原因与处理 |
 |---|---|---|---|

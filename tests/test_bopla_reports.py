@@ -40,7 +40,7 @@ class BOPLAReportTests(unittest.TestCase):
             return json.loads(path.read_text(encoding="utf-8"))["runs"][0]
 
     def test_summary_explains_independent_field_permission_without_object_denial(self):
-        summary = SecurityReportGenerator._summarize(self.record())
+        summary = SecurityReportGenerator._summarize(self.record(), lang="zh-CN")
         self.assertIn("profile.private_note", summary["summary"])
         self.assertIn("visitor", summary["summary"])
         self.assertIn("字段级", summary["verification"])
@@ -54,14 +54,14 @@ class BOPLAReportTests(unittest.TestCase):
             with self.subTest(key=key):
                 item = self.record()
                 del item["evidence"]["decision_evidence"][key]
-                summary = SecurityReportGenerator._summarize(item)
+                summary = SecurityReportGenerator._summarize(item, lang="zh-CN")
                 self.assertIn("摘要不足", summary["verification"])
                 self.assertNotIn("已确认字段级", summary["verification"])
 
     def test_secure_summary_remains_scoped_to_one_field_identity_and_resource(self):
         item = self.record()
         item["verdict"] = "SECURE"
-        summary = SecurityReportGenerator._summarize(item)
+        summary = SecurityReportGenerator._summarize(item, lang="zh-CN")
         self.assertIn("本次", summary["verification"])
         self.assertIn("字段", summary["verification"])
         self.assertIn("整个对象", summary["verification"])
@@ -93,7 +93,7 @@ class BOPLAReportTests(unittest.TestCase):
 
     def test_bopla_anonymous_reproduction_never_uses_visitor_credentials(self):
         item = self.record("anonymous")
-        template = build_reproduction_templates([item], {"Authorization": "Bearer TEST-CREDENTIAL"})[0]
+        template = build_reproduction_templates([item], {"Authorization": "Bearer TEST-CREDENTIAL"}, lang="zh-CN")[0]
         arguments = shlex.split(template.command)
         self.assertNotIn("-H", arguments)
         self.assertIn("匿名", template.note)
@@ -135,7 +135,7 @@ class BOPLAReportTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory) / "report.html"
             SecurityReportGenerator.generate(stats, [], "https://example.test", str(output),
-                                             [item], secret_values=("4",))
+                                             [item], secret_values=("4",), lang="zh-CN")
             report = output.read_text(encoding="utf-8")
         self.assertIn("实际发送 HTTP 请求 4 次", report)
         self.assertIn("BOPLA 字段 4 个", report)

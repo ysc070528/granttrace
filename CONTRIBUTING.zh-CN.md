@@ -4,7 +4,7 @@
 
 所有参与本项目的成员与贡献者均须遵守[贡献者行为准则](CODE_OF_CONDUCT.zh-CN.md)（英文版：[CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)）。如发现 GrantTrace 自身的安全问题，请按 [SECURITY.zh-CN.md](SECURITY.zh-CN.md)（英文版：[SECURITY.md](SECURITY.md)）说明的方式私下报告，切勿提交公开 Issue。
 
-命令行入口模块仍命名为 `api_sentinel.py`，核心审计器类仍命名为 `APISentinelAuditor`（沿用项目早期名称）。请保持这两个名称不变：`granttrace` 命令入口与现有外部导入均依赖它们。
+命令行入口模块仍命名为 `api_sentinel.py`，核心审计器类仍命名为 `APISentinelAuditor`（沿用项目早期名称）。为保证 `2.x` 向后兼容，请保持这两个名称不变（仓库同时提供 `granttrace` 包命名空间垫片，支持 `import granttrace` 与 `python -m granttrace`）。仓库根目录下的 `test_suite.py` 是面向手动启动的本机 mock 服务（`python mock_server/server.py`）的可选独立压力测试脚本，常规自动化回归测试统一位于 `tests/` 目录。
 
 ## 开发环境准备
 

@@ -103,6 +103,8 @@ class OpenAPIParser:
                     data = json.load(handle)
         except json.JSONDecodeError as exc:
             raise ValueError(f"Invalid JSON specification '{file_path}': {exc}") from exc
+        except RecursionError as exc:
+            raise ValueError(f"Specification nesting exceeds recursion limit in '{file_path}'") from exc
 
         if not isinstance(data, dict):
             raise ValueError(f"OpenAPI document '{file_path}' must contain a mapping at its root")
@@ -195,13 +197,13 @@ class OpenAPIParser:
             return doc_url, fragment, cache_key
 
         if parsed.query:
-            raise ValueError(f"Query strings are not valid in local $ref values: {ref_uri}")
+            raise ValueError(f"Query strings are not valid in local $ref values: {clean_ref}")
 
         raw_document_path = unquote(parsed.path)
         if raw_document_path:
             candidate = Path(raw_document_path)
             if candidate.is_absolute():
-                raise ValueError(f"Absolute paths are not allowed in $ref values: {ref_uri}")
+                raise ValueError(f"Absolute paths are not allowed in $ref values: {clean_ref}")
             target_file = (base_context.parent / candidate).resolve()
         else:
             target_file = base_context.resolve()
@@ -209,9 +211,9 @@ class OpenAPIParser:
         try:
             common = Path(os.path.commonpath((str(self._spec_dir), str(target_file))))
         except ValueError as exc:
-            raise ValueError(f"$ref escapes the specification directory: {ref_uri}") from exc
+            raise ValueError(f"$ref escapes the specification directory: {clean_ref}") from exc
         if common != self._spec_dir:
-            raise ValueError(f"$ref escapes the specification directory: {ref_uri}")
+            raise ValueError(f"$ref escapes the specification directory: {clean_ref}")
 
         fragment = unquote(parsed.fragment)
         cache_key = f"{target_file}#{fragment}"
@@ -237,13 +239,14 @@ class OpenAPIParser:
 
         current: Any = document
 
+        clean_ref_display = sanitize_ref_url(str(ref_uri))
         if fragment:
             if not fragment.startswith("/"):
                 if isinstance(target_doc, str):
                     raise RemoteRefResolutionError(
-                        f"Only JSON Pointer fragments are supported in remote $ref: {ref_uri}"
+                        f"Only JSON Pointer fragments are supported in remote $ref: {clean_ref_display}"
                     )
-                raise ValueError(f"Only JSON Pointer fragments are supported in $ref: {ref_uri}")
+                raise ValueError(f"Only JSON Pointer fragments are supported in $ref: {clean_ref_display}")
             try:
                 for raw_part in fragment[1:].split("/"):
                     part = self._decode_pointer_part(raw_part)
@@ -251,7 +254,7 @@ class OpenAPIParser:
                         if not part.isdigit() or (len(part) > 1 and part.startswith("0")):
                             if isinstance(target_doc, str):
                                 raise RemoteRefResolutionError(
-                                    f"Invalid array index in JSON Pointer for remote $ref: {ref_uri}"
+                                    f"Invalid array index in JSON Pointer for remote $ref: {clean_ref_display}"
                                 )
                             raise ValueError("Invalid array index in JSON Pointer")
                         current = current[int(part)]
@@ -260,9 +263,9 @@ class OpenAPIParser:
             except (KeyError, IndexError, TypeError, ValueError) as exc:
                 if isinstance(target_doc, str):
                     raise RemoteRefResolutionError(
-                        f"Unresolved remote $ref '{ref_uri}' in '{doc_display}'"
+                        f"Unresolved remote $ref '{clean_ref_display}' in '{sanitize_ref_url(doc_display)}'"
                     ) from exc
-                raise ValueError(f"Unresolved $ref '{ref_uri}' in '{doc_display}'") from exc
+                raise ValueError(f"Unresolved $ref '{clean_ref_display}' in '{doc_display}'") from exc
 
         return current, target_doc, cache_key
 
@@ -276,26 +279,27 @@ class OpenAPIParser:
         remote_depth: int = 0,
     ) -> Tuple[Any, Union[Path, str], int]:
         """Resolve aliases while retaining the document context of the value."""
+        clean_ref_display = sanitize_ref_url(str(ref_uri))
         if max_depth <= 0:
             if isinstance(base_context, str) or remote_depth > 0:
                 raise RemoteRefLimitExceededError(
-                    f"Reference depth limit ({self.max_remote_depth}) exceeded resolving remote ref: {ref_uri}"
+                    f"Reference depth limit ({self.max_remote_depth}) exceeded resolving remote ref: {clean_ref_display}"
                 )
-            raise ValueError(f"Reference depth limit exceeded resolving ref: {ref_uri}")
+            raise ValueError(f"Reference depth limit exceeded resolving ref: {clean_ref_display}")
 
         target_doc, fragment, cache_key = self._reference_target(ref_uri, base_context)
         is_remote_step = isinstance(target_doc, str)
         current_remote_depth = remote_depth + (1 if is_remote_step else 0)
         if is_remote_step and current_remote_depth > self.max_remote_depth:
             raise RemoteRefLimitExceededError(
-                f"Remote reference depth limit ({self.max_remote_depth}) exceeded at depth {current_remote_depth}: {ref_uri}"
+                f"Remote reference depth limit ({self.max_remote_depth}) exceeded at depth {current_remote_depth}: {clean_ref_display}"
             )
 
         chain = set() if seen is None else set(seen)
         if cache_key in chain:
             if is_remote_step or isinstance(base_context, str):
                 raise RemoteRefResolutionError(
-                    f"Circular reference detected in remote $ref chain: {ref_uri}"
+                    f"Circular reference detected in remote $ref chain: {clean_ref_display}"
                 )
             return {"$ref": ref_uri}, target_doc, current_remote_depth
 
@@ -304,7 +308,7 @@ class OpenAPIParser:
             accumulated_remote_depth = remote_depth + depth_cost
             if accumulated_remote_depth > self.max_remote_depth:
                 raise RemoteRefLimitExceededError(
-                    f"Remote reference depth limit ({self.max_remote_depth}) exceeded via cached reference at depth {accumulated_remote_depth}: {ref_uri}"
+                    f"Remote reference depth limit ({self.max_remote_depth}) exceeded via cached reference at depth {accumulated_remote_depth}: {clean_ref_display}"
                 )
             return (
                 copy.deepcopy(self._ref_cache[cache_key]),
@@ -399,7 +403,8 @@ class OpenAPIParser:
         merged = dict(base)
         for key, value in branch.items():
             if key == "properties" and isinstance(value, dict):
-                properties = dict(merged.get("properties", {}))
+                existing_props = merged.get("properties")
+                properties = dict(existing_props) if isinstance(existing_props, dict) else {}
                 for name, child in value.items():
                     if name in properties and properties[name] != child:
                         properties[name] = {"allOf": [properties[name], child]}
@@ -407,7 +412,8 @@ class OpenAPIParser:
                         properties[name] = copy.deepcopy(child)
                 merged["properties"] = properties
             elif key == "required" and isinstance(value, list):
-                required = list(merged.get("required", []))
+                existing_req = merged.get("required")
+                required = list(existing_req) if isinstance(existing_req, list) else []
                 required.extend(item for item in value if item not in required)
                 merged["required"] = required
             elif key not in {"allOf", "oneOf", "anyOf", "if", "then", "else"}:

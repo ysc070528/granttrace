@@ -159,8 +159,8 @@ def validation_guidance(
         lines.extend((
             "[MODE] Active PATCH configuration is present; it is not enabled by this validation.",
             f"       Allowlisted PATCH operations: {summary.allowlisted_endpoints}; readback mappings: {summary.readbacks_count}.",
-            "[SAFETY] These entries remain inactive unless --allow-write-tests is explicitly supplied during a real scan. "
-            "Runtime safety and recovery conditions still apply.",
+            "[SAFETY] These entries remain inactive unless --allow-write-tests is explicitly supplied; against "
+            "external --target APIs, active PATCH/PUT checks still stop before any write (unverified_state_authority).",
         ))
     else:
         lines.extend(("[MODE] Read-only first-run path.", "       No PATCH operation is allowlisted."))

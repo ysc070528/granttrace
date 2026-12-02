@@ -1,7 +1,9 @@
 # PR #43 security integration and independent acceptance
 
-This is an unpublished change. Neither PR is merged. No tag, GitHub Release,
-PyPI upload, new external test API, or external active scan is part of acceptance.
+> Historical pre-merge acceptance record (archived; merged in v2.6.0). The notes below preserve the state at review time.
+
+This record was written before either PR was merged; no tag, GitHub Release,
+PyPI upload, new external test API, or external active scan was part of acceptance.
 
 ## Reviewed baseline and branch strategy
 
@@ -48,7 +50,7 @@ baseline also works in shallow CI without fetching old history.
 | Collection BOLA | Valid Owner baseline, private-data paths, exact typed Owner-private values in Visitor, clean anonymous denial, no sharing authorization for this pair. Owner ID need not occur. | Owner-ID text or substrings are not proof. Different data or absent IDs do not prove safety. Invalid/empty baseline and incomplete comparison remain inconclusive. Clean Visitor denial is scoped secure; explicit permitted sharing requires positive evidence and is authorized. |
 | PUT Mass Assignment | Internal direct actual-state authority, exact complete root document, full-document mutation and restore, actual post-write and post-restore verification. | Ordinary external PUT is blocked. Real replacement-server tests include nested objects, arrays, nulls and unmodeled sibling fields. Envelope/renaming/ignored-field/baseline overrides and Merge Patch media are rejected. PATCH partial-container behavior is retained. |
 
-Configuration and operator assertion semantics are in [configuration.md](configuration.md).
+Configuration and operator assertion semantics are in [configuration.md](../configuration.md).
 New exact array paths use numeric indexes, not wildcards. Explicit private-data
 policy also selects collections with pagination/query parameters. A legacy
 `resource_id_paths`-only policy still selects the object detector, so without an

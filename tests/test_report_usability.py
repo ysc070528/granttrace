@@ -40,11 +40,11 @@ class ReportParser(HTMLParser):
 
 
 class ReportUsabilityTests(unittest.TestCase):
-    def render(self, findings=None, results=None, target="https://example.test"):
+    def render(self, findings=None, results=None, target="https://example.test", lang="zh-CN"):
         with tempfile.TemporaryDirectory() as directory:
             report = Path(directory) / "report.html"
             SecurityReportGenerator.generate(
-                {"conclusive_count": 1}, findings or [], target, str(report), results=results,
+                {"conclusive_count": 1}, findings or [], target, str(report), results=results, lang=lang,
             )
             return report.read_text(encoding="utf-8")
 
@@ -57,7 +57,7 @@ class ReportUsabilityTests(unittest.TestCase):
                 "decision_evidence": {"confirmation_signals": ["matching_resource_identifier"]},
             },
         }
-        explanation = SecurityReportGenerator._summarize(item)
+        explanation = SecurityReportGenerator._summarize(item, lang="zh-CN")
         self.assertIn("Visitor 身份访问配置为 Owner", explanation["summary"])
         self.assertIn("/documents/10", explanation["summary"])
         self.assertNotIn("secret-value", explanation["summary"])
@@ -66,7 +66,7 @@ class ReportUsabilityTests(unittest.TestCase):
         self.assertTrue(any("两个独立账户" in step for step in explanation["retest"]))
 
     def test_missing_evidence_does_not_invent_request_or_response_match(self):
-        explanation = SecurityReportGenerator._summarize({"cwe": "CWE-639"})
+        explanation = SecurityReportGenerator._summarize({"cwe": "CWE-639"}, lang="zh-CN")
         self.assertIn("具体请求对照未记录", explanation["summary"])
         self.assertIn("摘要不足", explanation["verification"])
         self.assertNotIn("资源标识一致", explanation["verification"])
@@ -80,7 +80,7 @@ class ReportUsabilityTests(unittest.TestCase):
                 "ignored_readback_paths": ["updated_at"], "untested_fields": ["role"],
             },
         }
-        explanation = SecurityReportGenerator._summarize(item)
+        explanation = SecurityReportGenerator._summarize(item, lang="zh-CN")
         self.assertIn("Visitor 提交字段 isAdmin", explanation["summary"])
         self.assertIn("permissions.admin", explanation["summary"])
         self.assertIn("独立读回确认", explanation["verification"])
@@ -93,7 +93,7 @@ class ReportUsabilityTests(unittest.TestCase):
             with self.subTest(flag=flag):
                 explanation = SecurityReportGenerator._summarize({
                     "cwe": "CWE-915", "evidence": {"field": "isAdmin", "rollback_verified": flag},
-                })
+                }, lang="zh-CN")
                 self.assertNotIn("原状态已通过", explanation["verification"])
                 self.assertIn("恢复", explanation["verification"])
                 self.assertIn("摘要不足", explanation["verification"])
@@ -103,7 +103,7 @@ class ReportUsabilityTests(unittest.TestCase):
                     self.assertIn("不能据此认为", explanation["verification"])
 
     def test_authorized_access_is_scoped_to_configured_pair_and_resource(self):
-        explanation = SecurityReportGenerator._summarize({"check": "BOLA", "verdict": "AUTHORIZED"})
+        explanation = SecurityReportGenerator._summarize({"check": "BOLA", "verdict": "AUTHORIZED"}, lang="zh-CN")
         self.assertIn("按配置获准读取", explanation["verification"])
         self.assertIn("仅适用于本次配置的身份与资源组合", explanation["verification"])
         self.assertNotIn("已确认对象级越权", explanation["verification"])

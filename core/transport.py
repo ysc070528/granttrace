@@ -13,8 +13,10 @@ beyond it. ``send`` never raises: a failed or refused request becomes an
 
 from __future__ import annotations
 
+import http.client
 import json
 import re
+import socket
 import ssl
 import threading
 import time
@@ -22,7 +24,7 @@ import urllib.error
 import urllib.request
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
-from typing import Any, Callable, Dict, Iterable, Mapping, Optional, Tuple, Union
+from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Tuple, Union
 
 from core import __version__
 from core.models import HTTPResult
@@ -250,6 +252,69 @@ class NoRedirectHandler(urllib.request.HTTPRedirectHandler):
         return None
 
 
+def _register_socket(tracker: threading.local, sock: Any) -> None:
+    sockets = getattr(tracker, "sockets", None)
+    if isinstance(sockets, list) and isinstance(sock, socket.socket):
+        sockets.append(sock)
+
+
+class _TrackedHTTPHandler(urllib.request.HTTPHandler):
+    """Record underlying sockets per request thread so wall-clock watchdogs can wake slow drips."""
+
+    def __init__(self, tracker: threading.local) -> None:
+        super().__init__()
+        self._tracker = tracker
+
+    def http_open(self, req):  # noqa: ANN001
+        tracker = self._tracker
+
+        class _Conn(http.client.HTTPConnection):
+            def connect(self) -> None:
+                super().connect()
+                _register_socket(tracker, self.sock)
+
+        return self.do_open(_Conn, req)
+
+
+class _TrackedHTTPSHandler(urllib.request.HTTPSHandler):
+    """Record underlying TLS sockets per request thread so wall-clock watchdogs can wake slow drips."""
+
+    def __init__(self, context: ssl.SSLContext, tracker: threading.local) -> None:
+        super().__init__(context=context)
+        self._context = context
+        self._tracker = tracker
+
+    def https_open(self, req):  # noqa: ANN001
+        tracker = self._tracker
+
+        class _Conn(http.client.HTTPSConnection):
+            def connect(self) -> None:
+                super().connect()
+                _register_socket(tracker, self.sock)
+
+        return self.do_open(_Conn, req, context=self._context)
+
+
+def _abort_socket(sock: Any) -> None:
+    if not isinstance(sock, socket.socket):
+        return
+    try:
+        socket.socket.shutdown(sock, socket.SHUT_RDWR)
+    except OSError:
+        pass
+    try:
+        sock.close()
+    except OSError:
+        pass
+
+
+def _response_socket(response: Any) -> Optional[socket.socket]:
+    fp = getattr(response, "fp", None)
+    raw = getattr(fp, "raw", fp)
+    sock = getattr(raw, "_sock", None)
+    return sock if isinstance(sock, socket.socket) else None
+
+
 def _nothing() -> None:
     return None
 
@@ -321,6 +386,7 @@ class HttpTransport:
         read_clearances: Iterable[str] = (),
         post_guard: Optional[RequestGuard] = None,
         read_guard: Optional[RequestGuard] = None,
+        trust_env_proxy: bool = False,
     ) -> None:
         self.request_guard = request_guard
         # Asked about every POST before request_guard, fixed when the transport is built: the auditor
@@ -343,10 +409,19 @@ class HttpTransport:
         self.request_delay = request_delay
         self.request_timeout = request_timeout
         self.max_response_bytes = max_response_bytes
+        self.insecure_ssl = bool(insecure_ssl)
+        self.trust_env_proxy = bool(trust_env_proxy)
+        self._socket_tracker = threading.local()
         context = ssl._create_unverified_context() if insecure_ssl else ssl.create_default_context()
-        self.opener = urllib.request.build_opener(
-            NoRedirectHandler(), urllib.request.HTTPSHandler(context=context)
-        )
+        handlers: List[urllib.request.BaseHandler] = [
+            NoRedirectHandler(),
+            _TrackedHTTPHandler(self._socket_tracker),
+            _TrackedHTTPSHandler(context=context, tracker=self._socket_tracker),
+        ]
+        if not self.trust_env_proxy:
+            # Never forward configured credentials to ambient HTTP(S)_PROXY unless opted in.
+            handlers.insert(0, urllib.request.ProxyHandler({}))
+        self.opener = urllib.request.build_opener(*handlers)
         self._rate_lock = threading.Lock()
         self._next_request_at = 0.0
 
@@ -540,18 +615,48 @@ class HttpTransport:
                 # Another request used this authorization after the decision above.
                 return _refused(refusal_decision(write_authorization_risk(method, url, None), LAYER_BASE))
             on_attempt()
+            request_sockets: List[socket.socket] = []
+            self._socket_tracker.sockets = request_sockets
+            deadline_expired = threading.Event()
+            response: Any = None
+
+            def _abort_at_deadline() -> None:
+                deadline_expired.set()
+                for sock in [*request_sockets, _response_socket(response)]:
+                    _abort_socket(sock)
+
+            watchdog = threading.Timer(max(0.0, float(self.request_timeout)), _abort_at_deadline)
+            watchdog.daemon = True
+            watchdog.start()
             try:
-                response = self.opener.open(request, timeout=self.request_timeout)
-            except urllib.error.HTTPError as exc:
-                response = exc
-            with response:
-                on_response()
-                body, truncated = self.read_limited(response)
-                return HTTPResult(
-                    status=response.status, body=body, truncated=truncated,
-                    headers={str(k): str(v) for k, v in response.headers.items()},
-                )
+                try:
+                    response = self.opener.open(request, timeout=self.request_timeout)
+                except urllib.error.HTTPError as exc:
+                    response = exc
+                resp_sock = _response_socket(response)
+                if resp_sock is not None and resp_sock not in request_sockets:
+                    request_sockets.append(resp_sock)
+                if deadline_expired.is_set():
+                    _abort_socket(resp_sock)
+                    raise TimeoutError(f"Request exceeded wall-clock timeout ({self.request_timeout}s)")
+                with response:
+                    on_response()
+                    body, truncated = self.read_limited(response)
+                    if deadline_expired.is_set():
+                        raise TimeoutError(f"Request exceeded wall-clock timeout ({self.request_timeout}s)")
+                    return HTTPResult(
+                        status=response.status, body=body, truncated=truncated,
+                        headers={str(k): str(v) for k, v in response.headers.items()},
+                    )
+            finally:
+                watchdog.cancel()
+                self._socket_tracker.sockets = None
         except Exception as exc:
+            if "deadline_expired" in locals() and deadline_expired.is_set() and not isinstance(exc, TimeoutError):
+                return HTTPResult(
+                    status=0, body="",
+                    error=f"TimeoutError: Request exceeded wall-clock timeout ({self.request_timeout}s)",
+                )
             # Includes malformed encodings and truncated/chunked transport reads.
             # A PATCH may already have committed; the transaction owns recovery.
             return HTTPResult(status=0, body="", error=f"{type(exc).__name__}: {exc}")

@@ -52,6 +52,8 @@ BANNER = rf"""
 
 def build_argument_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
+        prog="granttrace",
+        allow_abbrev=False,
         description=("Evidence-driven, read-only authorization auditing for OpenAPI APIs: compares what "
                      "Owner, Visitor and Anonymous identities receive (BOLA/IDOR, broken authentication, "
                      "BFLA and property-level checks)"),
@@ -98,15 +100,31 @@ def build_argument_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--output", "-o", default="granttrace_report.html", help="HTML report path (default: granttrace_report.html)"
     )
+    parser.add_argument(
+        "--report-lang",
+        choices=("en", "zh-CN"),
+        default="en",
+        help="HTML report language: en (default) or zh-CN",
+    )
     parser.add_argument("--export-json", default=None, help="Optional machine-readable JSON report")
     parser.add_argument("--export-sarif", default=None,
                         help="Optional SARIF 2.1.0 report containing confirmed vulnerabilities only")
+    parser.add_argument(
+        "--quiet", "-q", action="store_true", default=False, help="Suppress the startup ASCII banner"
+    )
     parser.add_argument(
         "--insecure",
         "-k",
         action="store_true",
         default=False,
         help="Disable TLS certificate verification for an isolated test environment",
+    )
+    parser.add_argument(
+        "--trust-env-proxy",
+        action="store_true",
+        default=False,
+        help=("Allow audit requests to use ambient HTTP_PROXY/HTTPS_PROXY environment variables "
+              "(disabled by default so credentials are not forwarded to environment proxies)"),
     )
     parser.add_argument(
         "--allow-http",
@@ -158,7 +176,8 @@ def build_argument_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--fail-on-error",
         action="store_true",
-        help="Exit 2 on errors, inconclusive results, or no conclusive checks",
+        help=("Exit 2 on errors, inconclusive results, or no conclusive checks "
+              "(exit 2 takes precedence over --fail-on-vuln exit 1)"),
     )
     parser.add_argument(
         "--allow-remote-refs",
@@ -325,14 +344,14 @@ def run_config_validation(config_path_str: str, spec_path: Optional[str] = None,
     try:
         with config_file.open("r", encoding="utf-8") as handle:
             raw_data = json.load(handle, parse_constant=_reject_constant)
-    except (json.JSONDecodeError, ValueError) as exc:
-        safe_err = display_path(str(exc))
-        print(f"[ERROR] Failed to parse JSON configuration '{safe_path_str}': {safe_err}", file=sys.stderr)
-        _print_validation_failure(spec_path, config_path_str)
-        return 2
     except UnicodeDecodeError as exc:
         safe_err = display_path(str(exc))
         print(f"[ERROR] Configuration file must be valid UTF-8: {safe_err}", file=sys.stderr)
+        _print_validation_failure(spec_path, config_path_str)
+        return 2
+    except (json.JSONDecodeError, ValueError) as exc:
+        safe_err = display_path(str(exc))
+        print(f"[ERROR] Failed to parse JSON configuration '{safe_path_str}': {safe_err}", file=sys.stderr)
         _print_validation_failure(spec_path, config_path_str)
         return 2
     except OSError as exc:
@@ -391,7 +410,7 @@ def run_config_validation(config_path_str: str, spec_path: Optional[str] = None,
     print(f"     - BOLA policies:     {result.summary.bola_policies_count} operation(s)")
     if result.warnings:
         for warning in result.warnings:
-            print(_format_private_issue(warning, private_values))
+            print(_format_private_issue(warning, private_values), file=sys.stderr)
     _print_onboarding(validation_guidance(
         _next_path(selected_spec, private_values), _next_path(config_path_str, private_values) or "<CONFIG_FILE>",
         result.summary,
@@ -474,6 +493,12 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         from core.report_diff import diff_main
         return diff_main(selected[1:])
     args = build_argument_parser().parse_args(selected)
+    explicit_target = any(
+        arg in {"--target", "-t"}
+        or arg.startswith("--target=")
+        or (arg.startswith("-t") and len(arg) > 2 and not arg.startswith("--"))
+        for arg in selected
+    )
     exit_code = _check_cli_arguments(args)
     if exit_code is not None:
         return exit_code
@@ -486,7 +511,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         if args.allow_remote_refs
         else None
     )
-    print(BANNER)
+    if not args.quiet:
+        print(BANNER, file=sys.stderr if args.dry_run else sys.stdout)
     if args.init_config is not None:
         return _run_init_config(args)
     if args.validate_config:
@@ -517,6 +543,13 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             print("[WARN] Write tests requested, but write_allowlist is empty; no PATCH requests will be sent. "
                   "Review explicit PATCH entries and independent GET readbacks, then run --validate-config "
                   "and --dry-run before scanning.", file=sys.stderr)
+        if not args.dry_run and config.get("identities") and not explicit_target:
+            print("[WARN] Configured identities are present, but --target was omitted; scanning the default "
+                  "loopback target http://127.0.0.1:8080. Pass --target <URL> explicitly for your API.",
+                  file=sys.stderr)
+        if not args.dry_run and args.insecure:
+            print("[WARN] TLS certificate verification is disabled (--insecure); server transport authenticity "
+                  "is not verified.", file=sys.stderr)
 
         auditor = APISentinelAuditor(
             spec_path=spec_path,
@@ -541,6 +574,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             read_authorizations=config.get("read_authorizations"),
             authorize_unverified_reads=bool(args.authorize_unverified_reads),
             identity_isolation=config.get("identity_isolation"),
+            trust_env_proxy=bool(args.trust_env_proxy),
         )
         # Local $ref documents become inputs when endpoint schemas resolve.
         # Protect them before running the audit or writing an offline plan.
@@ -820,9 +854,26 @@ def _export_reports(args: argparse.Namespace, auditor: APISentinelAuditor, spec_
     _ensure_parent(args.output)
     reproduction_secrets = set(auditor.secret_values())
     for identity_name in auditor.identities:
-        reproduction_secrets.update(auditor.identity_headers(identity_name).values())
+        if identity_name != "roles":
+            reproduction_secrets.update(auditor.identity_headers(identity_name).values())
+    raw_roles = auditor.identities.get("roles")
+    role_headers = (
+        {
+            role_name: auditor.identity_headers(role_name)
+            for role_name in raw_roles
+            if isinstance(role_name, str) and isinstance(raw_roles.get(role_name), dict)
+        }
+        if isinstance(raw_roles, dict)
+        else {}
+    )
+    for role_map in role_headers.values():
+        reproduction_secrets.update(role_map.values())
     reproduction_templates = build_reproduction_templates(
-        report_findings, auditor.identity_headers("visitor"), reproduction_secrets,
+        report_findings,
+        auditor.identity_headers("visitor"),
+        reproduction_secrets,
+        role_headers=role_headers,
+        lang=args.report_lang,
     )
     report_target = _display_target(args, auditor)
     report_rbac = auditor.rbac_matrix_record()
@@ -841,6 +892,8 @@ def _export_reports(args: argparse.Namespace, auditor: APISentinelAuditor, spec_
         rbac_matrix=report_rbac,
         read_authorization=report_read_authorization,
         isolation_notice=report_isolation,
+        lang=args.report_lang,
+        tls_verified=not args.insecure,
     )
     print(f"[OK] HTML report: {args.output}")
 
@@ -866,6 +919,8 @@ def _export_reports(args: argparse.Namespace, auditor: APISentinelAuditor, spec_
             if report_isolation:
                 # Shared gateway headers authorized by configuration; the backend binding is not verified.
                 json_payload["identity_isolation"] = report_isolation
+            if args.insecure:
+                json_payload["tls_verification"] = False
             if comparison_key is not None:
                 # Keyed, credential-free fingerprints that let `granttrace diff` verify that two scans
                 # used the same target, identities, specification, policy and resources. Only written

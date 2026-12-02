@@ -179,7 +179,7 @@ class ReproductionTests(unittest.TestCase):
         )
         template = self.template(finding, secrets=["owner-password", "url-secret"])
         self.assertTrue(template.redacted)
-        self.assertIn("脱敏", template.note)
+        self.assertIn("redacted", template.note.lower())
         for forbidden in ("owner:", "owner-password", "url-secret", "limit=20", "#private-fragment"):
             self.assertNotIn(forbidden, template.command)
         self.assertIn("%5BREDACTED%5D", template.command)

@@ -1,8 +1,13 @@
 include CHANGELOG.md CODE_OF_CONDUCT.md CODE_OF_CONDUCT.zh-CN.md CONTRIBUTING.md CONTRIBUTING.zh-CN.md SECURITY.md SECURITY.zh-CN.md VERIFICATION.md
 include config.example.json config.schema.json openapi.json test_suite.py
+include core/py.typed granttrace/py.typed
 recursive-include scripts *.py
 recursive-include tests *.py
+recursive-include tests/snapshots *.html *.json *.txt
+recursive-include packaging/windows *.txt *.bat
 recursive-include docs *.md
+prune docs/audits
+prune docs/history
 include docs/assets/report-preview.png docs/assets/report-finding.png
 include README.zh-CN.md
 include examples/README.md examples/README.zh-CN.md examples/sample_report.html examples/sample_result.json

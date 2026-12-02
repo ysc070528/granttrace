@@ -102,7 +102,7 @@ Release Prep 阶段曾前置展示 README 的 `Stable: v2.5.1` 及发布链接�
 ## v2.5.1 Release source
 
 - Base main：[`c950432c2696c9fcd442591db82ed2cb0393351a`](https://github.com/ysc070528/granttrace/commit/c950432c2696c9fcd442591db82ed2cb0393351a)。
-- Release Prep branch：`codex/v2.5.1-release`。
+- Release Prep branch：`release/v2.5.1`。
 - 已合并的修复：[maintenance PR #26](https://github.com/ysc070528/granttrace/pull/26)。
 - 版本：`2.5.1`，不保留 `.dev0`，不添加 rc / post-release 后缀。
 - 实际执行证据与限制见 [v2.5.1 发布前验收](release-verification-history.md#2026-10-05-v251-发布前验收)。
@@ -202,7 +202,7 @@ This is release preparation; no v2.5.1 tag, GitHub Release or PyPI release has b
 ## Release source
 
 - Release Prep 的 base main commit：[`7e40de4d5c2b1ff7e2d8e01b7a36c0366a1d3bec`](https://github.com/ysc070528/granttrace/commit/7e40de4d5c2b1ff7e2d8e01b7a36c0366a1d3bec)。
-- Release Prep branch：`codex/v2.5.0-release`。
+- Release Prep branch：`release/v2.5.0`。
 - Release Prep：[PR #23](https://github.com/ysc070528/granttrace/pull/23)，已人工审查并合并。
 - 版本：`2.5.0`，不使用 `.dev0`、`rc1` 或 `-final`。
 - 已合并功能：[SARIF PR #20](https://github.com/ysc070528/granttrace/pull/20)、[安全 cURL PR #21](https://github.com/ysc070528/granttrace/pull/21)、[配置引导 PR #22](https://github.com/ysc070528/granttrace/pull/22)。

@@ -13,16 +13,19 @@
 | `--write-endpoint "PATCH /path"` | 将主动检查限制到指定 PATCH 端点，可重复使用；外部目标同样受上述权威状态门限制 |
 | `--insecure` | 关闭 TLS 证书校验，仅用于隔离测试环境 |
 | `--allow-http` | 允许访问非本机的明文 HTTP 目标 |
+| `--trust-env-proxy` | 显式信任环境变量中的 `HTTP(S)_PROXY`；默认关闭，防止测试凭据意外经由本机代理转发 |
 | `--allow-action-target-path [TARGET_PATH]` | 授权路径中某一段表明动作的 `--target`（如 `/x/delete-all/api/v1`）；默认拒绝该目标。建议给出确切的目标路径，路径不一致仍拒绝；不带值时授权所配置目标的路径。只覆盖目标基础路径，其下每个请求仍逐一检查，计划与报告记录在 `target_path_authorization` |
 | `--authorize-unverified-reads` | 显式授权所有缺少一致读取证据（UNKNOWN）的 GET/HEAD 操作；每个操作在计划、报告和终端中以 `operator_blanket` 逐项列出。不授权 POST，也不放行任何写入信号；按操作授权请用配置中的 `read_authorizations`，见 [只读授权](configuration.md#只读授权read_authorizations) |
 | `--workers`, `-w` | 并发执行只读检查的线程数，默认 4 |
-| `--timeout` | 单个请求的超时秒数，默认 6 |
+| `--timeout` | 单个请求的超时秒数（含响应流读取总时限），默认 6 |
 | `--delay` | 所有线程共享的最小请求间隔（秒，默认 0.05）。目标返回 HTTP 429（或带 `Retry-After` 的 503）时，GET 读取按 `Retry-After`（无该头时依次等待 1、2 秒）最多重试 2 次，期间所有线程一起暂停；要求等待超过 30 秒时不重试，结果保持不确定。PATCH / PUT 从不重试 |
 | `--max-response-bytes` | 单个响应允许读取的最大字节数 |
-| `--allow-remote-refs` | 允许经 HTTPS 抓取规范中的远程 `$ref`；默认关闭，须与 `--remote-ref-host` 同时使用。`--dry-run` / `--validate-config` 即使传入也不联网，见 [远程引用说明](remote-references.md) |
+| `--allow-remote-refs` | 允许经 HTTPS 抓取规范中的远程 `$ref`；默认关闭，须与 `--remote-ref-host` 同时使用。`--dry-run` / `--validate-config` 即使传入也不联网，见 [远程引用说明](remote-references.zh-CN.md) |
 | `--remote-ref-host HOST` | 授权一个可抓取远程 `$ref` 的主机，精确匹配，只写主机名；带 `https://`、端口、路径、凭据或通配符的值会报错（退出码 2），非 ASCII 域名须写成 IDNA 形式（`xn--...`），可重复使用 |
-| `--fail-on-vuln` | 确认漏洞时返回退出码 1 |
-| `--fail-on-error` | 存在错误、不确定结果或零确定性检查时返回退出码 2 |
+| `--report-lang {en,zh-CN}` | HTML 报告界面与修复指引语言；默认 `en`（英文），传 `zh-CN` 输出简体中文（`granttrace demo` 同样支持） |
+| `--quiet`, `-q` | 抑制终端 ASCII 横幅输出 |
+| `--fail-on-vuln` | 确认漏洞时返回退出码 1（若同时触发 `--fail-on-error` 等退出码 2 条件，退出码 2 优先） |
+| `--fail-on-error` | 存在错误、不确定结果或零确定性检查时返回退出码 2（优先于退出码 1） |
 | `--fail-on-suspicious` | 存在可疑结果时返回退出码 2 |
 | `--min-coverage 80` | 确定性端点覆盖率低于指定百分比时返回退出码 2 |
 | `--dry-run` | 只展示本地计划，不向目标发送请求；可用 `--export-json` 导出 |
@@ -105,7 +108,7 @@ granttrace --spec your-openapi.yaml --target https://authorized-test.example \
 
 ### 输出与自动化兼容性
 
-原有 flag 和退出码保持不变，不新增 onboarding 子命令。新增 NEXT / NOTE / SAFETY / CAUTION / PLAN 引导优先写入 **stderr**；原有 banner、成功结果与 dry-run stdout 行为保留，stdout 并非保证只有 JSON。自动化读取计划应继续使用 `--export-json`，导出文件只含计划 JSON，不混入终端提示；计划 JSON 新增顶层 `read_authorization`（以及授权目标路径时的 `target_path_authorization`），每个操作新增 `risk_class` 和 `authorization_source`，原有字段不变。
+原有 flag 和退出码保持不变，不新增 onboarding 子命令。NEXT / NOTE / SAFETY / CAUTION / PLAN 引导、`--validate-config` 警告以及 `--dry-run` 模式下的横幅均写入 **stderr**，因此 `granttrace --dry-run` 的 **stdout** 为纯 JSON（也可加 `--quiet` 彻底隐藏横幅，或使用 `--export-json` 直接写入文件）。计划 JSON 含顶层 `read_authorization`（以及授权目标路径时的 `target_path_authorization`），每个操作含 `risk_class` 和 `authorization_source`，原有字段不变。
 
 | 结果 | 退出码 |
 |---|---|
@@ -235,8 +238,8 @@ granttrace --spec openapi.json --config config.local.json \
   --export-json result.local.json --export-sarif granttrace.sarif -o report.html
 ```
 
-- 仅精确为 `CONFIRMED` 的现有 BOLA / IDOR 与 Mass Assignment 结果进入 SARIF；SECURE、PUBLIC、AUTHORIZED、SKIPPED、SUSPICIOUS、INCONCLUSIVE、ERROR 不生成漏洞 result，也不改变原判定。
-- BOLA / IDOR 映射为 `GT-BOLA-001` / `CWE-639`，Mass Assignment 映射为 `GT-MASS-001` / `CWE-915`，当前确认漏洞的 SARIF level 均为 `error`。没有确认漏洞时仍生成合法的 `results=[]`。
+- 仅精确为 `CONFIRMED` 的检查结果进入 SARIF；SECURE、PUBLIC、AUTHORIZED、SKIPPED、SUSPICIOUS、INCONCLUSIVE、ERROR 不生成漏洞 result，也不改变原判定。
+- 支持全部 5 条规则（覆盖 7 类检查）：`BOLA` 映射为 `GT-BOLA-001` / `CWE-639`，`MASS_ASSIGNMENT` 映射为 `GT-MASS-001` / `CWE-915`，`BROKEN_AUTH` 映射为 `GT-AUTH-001` / `CWE-306`，`BFLA` 与 `RBAC` 映射为 `GT-BFLA-001` / `CWE-285`，`BOPLA` 与 `BOPLA_EXPOSURE` 映射为 `GT-BOPLA-001` / `CWE-200`。所有确认漏洞的 SARIF level 均为 `error`，规则带 `helpUri`、`defaultConfiguration` 与 `properties["security-severity"]`，每条结果带不含敏感信息的稳定 `partialFingerprints["granttraceFindingKey/v1"]`。没有确认漏洞时仍生成合法的 `results=[]`。
 - 始终使用现有脱敏能力清理已知凭据，与 `--include-sensitive-evidence` 无关。只保留固定规则信息、可安全表达的 API endpoint 和 HTTP(S) target origin；不复制原始响应、headers、请求 payload 或任意 evidence。无法证明安全的动态字段直接省略。
 - 使用 `core.models.parse_operation_key` 验证 canonical OpenAPI operation key，再用现有脱敏函数处理已知凭据。`GET /users/{id}`、`GET /sessions/{id}`、`POST /api/token/introspect`、`GET /api/credentials/{id}` 等合法路由均保留，不按路由名称猜测本机路径或凭据；query / fragment 等非法 operation key 不导出。
 - 当前工作目录作为 artifact workspace。真实 OpenAPI spec 经路径解析后仍位于 workspace 内时，CONFIRMED result 增加 `locations[].physicalLocation.artifactLocation.uri`，例如 `openapi.yaml` 或 `specs/api.yaml`；URI 使用相对路径和必要的百分号编码，不添加虚假的 `startLine` / `startColumn`，也不把 API endpoint 当成源码文件。指向 workspace 外的符号链接同样不导出 location。
@@ -246,10 +249,10 @@ granttrace --spec openapi.json --config config.local.json \
 
 ## cURL 复现模板
 
-HTML 的确认漏洞卡片可提供 **cURL 复现模板（请填入授权测试凭据）**，只用于明确授权的测试环境：
+HTML 的确认漏洞卡片提供 **cURL 复现模板**（默认英文界面显示 **cURL Reproduction Template**，`--report-lang zh-CN` 显示中文），只用于明确授权的测试环境：
 
-- 只为能够安全表达的 CONFIRMED BOLA / IDOR 和 Mass Assignment 生成；普通端点结果行及其他 verdict 不添加按钮。模板使用实际测试 URL 和 canonical operation，不猜测资源 ID 或请求参数。
-- 认证来自 Visitor 的有效 header 形状，全部转换为占位符，例如 `Authorization: Bearer <VISITOR_TOKEN>`、`Authorization: Basic <VISITOR_CREDENTIAL>`、`X-API-Key: <VISITOR_X_API_KEY>`、`Cookie: <VISITOR_COOKIE>`。自定义 header 的值同样是占位符；原值不会作为模板元数据传给报告层，`--include-sensitive-evidence` 不能解除这个边界。
+- 为能够安全表达的 `CONFIRMED` 漏洞生成，覆盖 `BOLA`（含只读查询 POST）、`BROKEN_AUTH`（无认证头匿名请求）、`BFLA`、`RBAC`、`BOPLA` / `BOPLA_EXPOSURE` 以及 `MASS_ASSIGNMENT`（`PATCH`）；普通端点结果行及其他 verdict 不添加按钮。模板使用实际测试 URL 和 canonical operation，不猜测资源 ID 或请求参数。
+- 认证头来自对应低权限主体的有效 header 形状，全部转换为占位符：Visitor 类检查使用 `<VISITOR_TOKEN>`、`<VISITOR_X_API_KEY>`、`<VISITOR_COOKIE>` 等；`RBAC` 角色矩阵按实际角色名生成 `<ROLE_<NAME>_TOKEN>` 等占位符（缺少角色请求头元数据时直接省略模板，不误填 Visitor）；`BROKEN_AUTH` 不附带认证头。原凭据值不会传给报告层，`--include-sensitive-evidence` 也不能解除这个边界。
 - PATCH 只使用重新脱敏的已确认注入字段和实际请求 Content-Type，保留 `application/merge-patch+json`。模板不复制 snapshot、rollback payload、恢复数据或响应；无法可靠表达的嵌套/数组字段、缺失或不安全元数据会省略模板。
 - URL 凭据、query 值、fragment 和已知 secrets 按现有规则处理；部分值脱敏时会提示人工补全测试值。模板针对 POSIX shell，对参数使用 shell quoting，并关闭 cURL URL glob；不适合作为 PowerShell 命令直接粘贴。
 - 命令以 escaped HTML 文本保存在 `<pre>`，按钮通过 `textContent` 读取。优先用浏览器 Clipboard API；在 `file://` 等不可用或失败场景尝试临时 textarea 复制。失败时显示“复制失败，请手动选择”，搜索/筛选继续工作；无 JavaScript 时仍可手动选择模板。
@@ -259,7 +262,7 @@ HTML 的确认漏洞卡片可提供 **cURL 复现模板（请填入授权测试�
 
 本次 JSON 报告 `report_schema_version` 为 2，新增 `AUTHORIZED` 状态及业务授权预期证据。处理状态枚举的外部程序需同时支持该值。
 
-扫描的 JSON 报告（`--export-json`）新增顶层 `read_authorization`：列出每个读取操作的 `risk_class`（WRITE、READ、UNKNOWN）与 `authorization_source`，并在 `unverified_authorized` 中逐项列出未凭策略自身读取证据放行的操作（操作者授权、全局授权或规范元数据解除）及实际尝试的请求数；授权目标路径时另有 `target_path_authorization`。这些字段均为新增，`report_schema_version` 不变，`granttrace diff` 忽略它们。HTML 报告仅在存在此类操作时显示对应列表。
+扫描的 JSON 报告（`--export-json`）与内置 `granttrace demo` 均包含顶层 `read_authorization`：列出每个读取操作的 `risk_class`（WRITE、READ、UNKNOWN）与 `authorization_source`，并在 `unverified_authorized` 中逐项列出未凭策略自身读取证据放行的操作（操作者授权、全局授权或规范元数据解除）及实际尝试的请求数；授权目标路径时另有 `target_path_authorization`。这些字段均为向后兼容的新增字段，`report_schema_version` 保持为 2；`granttrace diff` 会核对两份报告中的 `read_authorization`（缺失或无效时记入 `comparability.notes` 的 `read_authorization_missing` / `read_authorization_invalid`，操作级有效读授权变化时记为 `policy_changed`）。HTML 报告仅在存在此类操作时显示对应列表。
 
 - `CONFIRMED`：证据满足确认条件。
 - `SECURE`：本次读取检查得到可信拒绝，或全部配置写字段在强一致读回中均未持久化；不是整个系统安全的保证。

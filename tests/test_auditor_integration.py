@@ -268,6 +268,7 @@ class ReportTests(unittest.TestCase):
                 "https://example.invalid/<script>",
                 str(output),
                 results=results,
+                lang="zh-CN",
             )
             rendered = output.read_text(encoding="utf-8")
         self.assertNotIn("<script>alert(1)</script>", rendered)

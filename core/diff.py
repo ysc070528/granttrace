@@ -628,7 +628,7 @@ class ResponseDiffEngine:
             keys_b = cls._extract_keys(b)
 
             if not keys_a and not keys_b:
-                return 1.0 if a == b else 0.0
+                return 1.0 if json_values_equal(a, b) else 0.0
 
             union = keys_a.union(keys_b)
             return len(keys_a.intersection(keys_b)) / len(union) if union else 0.0

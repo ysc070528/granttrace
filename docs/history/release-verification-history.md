@@ -1,9 +1,50 @@
 # Release verification history
 
-Archived from `VERIFICATION.md` at commit `cab16fdce4a7771c8036ca4f0614e6384f7bec3d`.
+Archived historical release and pre-release candidate verification records from `VERIFICATION.md`.
 Release status and verification scope in these records refer to the dates recorded.
 
 [Current verification](../../VERIFICATION.md) · [Reusable release checklist](../release-checklist.md)
+
+---
+
+## v2.8.0 pre-release acceptance - 2026-11-30 (superseded)
+
+Superseded by the published `v2.8.0` (`71481d6c`) release verification in [VERIFICATION.md](../../VERIFICATION.md); candidate `4914f03` was never tagged.
+
+Status at the time: **pre-release candidate `4914f03` on `release/v2.8.0`.** It was main `ae7b18a`, the merge of #116,
+plus `4914f03`, which folded the Unreleased notes into the 2.8.0 section of the
+changelog. The first 2.8.0 candidate of 2026-11-15 (below) was never tagged.
+
+This candidate adds to that one:
+
+- The read-only request policy with `WRITE` / `READ` / `UNKNOWN` read
+  classification and operator authorizations (#107, #108, #113, #115).
+- Session cookie authentication and identity isolation (#101, #116).
+- Report comparison fixes (#102).
+- The UNKNOWN-read guidance (#112).
+- The real-specification snapshot of eight public specifications (#111, #114).
+
+Environment: Linux x86_64 container with 4 cores; CPython **3.9.25**, **3.10.20**, **3.11.18**, **3.12.3**, **3.13.18** and **3.14.6**; PyYAML **6.0.3**, pytest **9.2.0** (**8.4.2** on 3.9), coverage **7.18.0**, Ruff **0.17.6**, Mypy **2.3.1**, build **1.6.1**, Twine **7.0.0**, pip-audit **2.10.1**.
+
+| Check | Result |
+|---|---|
+| Full regression suite | pytest and full unittest (1,984 tests) passed on all six interpreters |
+| Branch-aware coverage | 92.33% on 3.9, 92.44% on 3.10 and 92.45% on 3.11 to 3.14 (required minimum 80%) |
+| Mypy / Ruff | No Mypy issues in 35 source files; Ruff passed |
+| Acceptance scripts | All six acceptance scripts exited 0 on each of the six interpreters |
+| Real specifications | `tests/test_real_spec_snapshot.py`: all 1,421 GET/HEAD operations across eight public specifications matched the committed snapshot |
+| Case studies, live | Rerun on `ae7b18a` on `127.0.0.1` (#117) for VAmPI `f16052d` and crAPI v1.1.6; verdicts and request counts matched the case-study tables |
+| Runtime dependency audit | `pip-audit --strict` on `PyYAML>=6.0`: no known vulnerabilities |
+
+## v2.8.0 pre-release acceptance, first candidate - 2026-11-15 (superseded)
+
+Superseded by the 2026-11-30 candidate and the published `71481d6c` release; commit `1908513` (head of PR #98) was never tagged.
+
+| Check | Result |
+|---|---|
+| CI on candidate (`1908513`) | GrantTrace CI ([run 43686949140](https://github.com/ysc070528/granttrace/actions/runs/43686949140)), Windows x64 portable ([run 43686949120](https://github.com/ysc070528/granttrace/actions/runs/43686949120)), Analyze Python ([run 43686949141](https://github.com/ysc070528/granttrace/actions/runs/43686949141)): all passed |
+| Full regression suite | 1,472 tests passed across CPython 3.9.25 to 3.14.6; branch-aware coverage 91.04% on 3.10–3.14 (90.95% on 3.9) |
+| CI gate & workflow command injection | `verify_ci_gate.py` and `tests/test_workflow_command_injection.py` (250 hostile report pairs) passed on all six interpreters |
 
 ---
 
@@ -186,7 +227,7 @@ README Stable / PyPI 链接指向已发布 v2.5.0，单独标明源码 2.5.1 尚
 这是 **发布前验收**，不表示 v2.5.1 已创建 tag、GitHub Release 或发布到 PyPI。
 Base main commit 为
 [`c950432c2696c9fcd442591db82ed2cb0393351a`](https://github.com/ysc070528/granttrace/commit/c950432c2696c9fcd442591db82ed2cb0393351a)，
-Release Prep 分支为 `codex/v2.5.1-release`，源码版本统一为 `2.5.1`。
+Release Prep 分支为 `release/v2.5.1`，源码版本统一为 `2.5.1`。
 本轮准备发布已合并的 [maintenance PR #26](https://github.com/ysc070528/granttrace/pull/26)；
 只同步正式版本、发布说明、示例和验收记录，不新增检测能力。
 当前已发布的稳定版仍为 [v2.5.0](https://github.com/ysc070528/granttrace/releases/tag/v2.5.0)。
@@ -346,7 +387,7 @@ analysis 的 error / warning 数量为 0、结果为空，PR ref 查询的 open 
 这是 **发布前验收**，不表示 v2.5.0 已在 GitHub Release 或 PyPI 发布。
 Base main commit 为
 [`7e40de4d5c2b1ff7e2d8e01b7a36c0366a1d3bec`](https://github.com/ysc070528/granttrace/commit/7e40de4d5c2b1ff7e2d8e01b7a36c0366a1d3bec)，
-Release Prep 分支为 `codex/v2.5.0-release`，源码版本统一为 `2.5.0`。
+Release Prep 分支为 `release/v2.5.0`，源码版本统一为 `2.5.0`。
 v2.5.0 功能已经冻结；本轮只提升正式版本、同步文档与生成示例、扩展历史保留的
 manual release option，并重新执行验收，不新增功能或重构检测代码。
 
@@ -511,7 +552,7 @@ Python 3.9 / 3.12 / 3.14 与 CodeQL 的远程结果以本轮 PR 的实际检查�
 ## 2026-10-03 v2.4.0 发布前验收
 
 本轮在已合并 PR #11 的最新 `main`（`4b65e54`）基础上创建
-`codex/v2.4.0-release`，将统一版本来源从 **2.4.0.dev0** 切换为
+`release/v2.4.0`，将统一版本来源从 **2.4.0.dev0** 切换为
 **2.4.0**。保留 `api_sentinel.py`、`APISentinelAuditor` 兼容入口，未改变
 BOLA / IDOR / Mass Assignment 判断标准，未降低 allowlist、独立读回或恢复
 限制，未新增 POST / PUT 主动测试或自动认证功能。验证仅使用本机 loopback
@@ -570,7 +611,7 @@ coverage 只测量单元测试父进程中的产品代码 `api_sentinel.py` 与 
 
 ## 2026-10-03 工程化收尾：2.4.0.dev0
 
-本轮从最新 `main`（`9732a68`）创建 `codex/repository-hardening`，开发版本仍为 **2.4.0.dev0**。GitHub 只读查询确认最新正式 Release 为 **v2.3.1**，`main` 的 `protected` 为 `false`。未修改检测标准、身份规则、写允许清单、独立读回或恢复限制；未访问生产 API、使用真实凭据、修改仓库设置、删除远程分支、合并、建 tag 或发布 Release。
+本轮从最新 `main`（`9732a68`）创建 `chore/repository-hardening`，开发版本仍为 **2.4.0.dev0**。GitHub 只读查询确认最新正式 Release 为 **v2.3.1**，`main` 的 `protected` 为 `false`。未修改检测标准、身份规则、写允许清单、独立读回或恢复限制；未访问生产 API、使用真实凭据、修改仓库设置、删除远程分支、合并、建 tag 或发布 Release。
 
 ### 本地实际结果
 

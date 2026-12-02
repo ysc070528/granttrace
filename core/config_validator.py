@@ -93,13 +93,24 @@ class ConfigValidator(SpecChecks, IdentityChecks, ReadbackChecks, BolaChecks):
                 message="'read_authorizations' must be a list of 'GET /path', 'HEAD /path' or 'POST /path' strings",
                 expected="list of operation keys", actual=safe_diagnostic_value(type(value).__name__)))
             return
+        seen_keys: Set[str] = set()
         for index, entry in enumerate(value):
-            if read_authorization_key(entry) is None:
+            canonical = read_authorization_key(entry)
+            if canonical is None:
                 issues.append(ConfigIssue(
                     path=f"read_authorizations[{index}]",
                     message="Each read authorization names one documented read operation exactly",
                     expected="'GET /path', 'HEAD /path' or 'POST /path' (the template as documented)",
                     actual=safe_diagnostic_value(type(entry).__name__)))
+            elif canonical in seen_keys:
+                issues.append(ConfigIssue(
+                    path=f"read_authorizations[{index}]",
+                    message="Duplicate read authorization entry",
+                    expected="unique operation keys in read_authorizations",
+                    actual="duplicate operation key",
+                    is_warning=True))
+            else:
+                seen_keys.add(canonical)
 
     @staticmethod
     def _result(issues: List[ConfigIssue], summary: ValidationSummary) -> ConfigValidationResult:

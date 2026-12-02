@@ -32,8 +32,8 @@ the run changed in GrantTrace itself.
   from the fixed version, with the first run shown for comparison.
 - Of VAmPI's nine listed vulnerabilities, GrantTrace confirms two: the BOLA in
   the standard scan, and the debug endpoint's password exposure with a BOPLA
-  field rule, run as a separate scan. The rest need write tests, POST tests or
-  techniques GrantTrace does not attempt.
+  field rule, run as a separate scan. The rest need write tests, non-query POST
+  tests or techniques GrantTrace does not attempt.
 
 ## VAmPI's vulnerabilities
 
@@ -42,7 +42,7 @@ the run changed in GrantTrace itself.
 | Broken Object Level Authorization (`GET /books/v1/{book_title}`) | **`CONFIRMED`** (SARIF `GT-BOLA-001`) | `SECURE` with `not_found_is_denial`; `INCONCLUSIVE` without | Found. In secure mode VAmPI answers another user's book with 404, which counts as a denial only with the opt-in (see [the 404 opt-in](#the-404-opt-in)). |
 | Excessive data exposure (`GET /users/v1/_debug`) | **`CONFIRMED`** with a field rule (SARIF `GT-BOPLA-001`); `INCONCLUSIVE` without | the same | Found with a BOPLA field rule. The endpoint returns every user's password to anyone, in both modes (VAmPI notes that some issues stay in secure mode). Its specification declares it without authentication, so the standard checks have no boundary to test (see [the debug endpoint](#the-debug-endpoint)). |
 | Unauthorized password change (`PUT /users/v1/{username}/password`) | `SKIPPED` | `SKIPPED` | Out of scope: writes against external APIs are refused. |
-| Mass assignment (`admin` in `POST /users/v1/register`) | `SKIPPED` | `SKIPPED` | Out of scope: no POST tests, and mass assignment runs only in the built-in demo. |
+| Mass assignment (`admin` in `POST /users/v1/register`) | `SKIPPED` | `SKIPPED` | Out of scope: no non-query POST tests, and mass assignment runs only in the built-in demo. |
 | SQL injection, user and password enumeration, ReDoS, missing rate limiting, weak JWT signing key | – | – | Out of scope: GrantTrace compares identities' access; it does not inject payloads, measure timing or forge tokens. |
 
 ## All results
@@ -190,9 +190,9 @@ verdicts, rule IDs, field paths and status codes remain.
 - **The specification sets the authentication boundary.** Without a field
   rule, an endpoint the specification leaves open is not tested for missing
   authentication, and a field rule costs the detail of that scan's report.
-- **Writes and POST are out of scope.** Unauthorized password change and mass
-  assignment need requests that change state; GrantTrace refuses those against
-  external APIs.
+- **Writes and non-query POSTs are out of scope.** Unauthorized password change
+  and mass assignment need requests that change state; GrantTrace refuses those
+  against external APIs (only declared read-only query POSTs are supported).
 
 ## Safety observations
 

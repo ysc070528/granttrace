@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "granttrace"
-version = "2.8.0"
+version = "2.8.1"
 description = "Evidence-driven, read-only authorization testing for OpenAPI APIs: BOLA/IDOR, broken authentication, BFLA and property-level checks"
 readme = "README.md"
 requires-python = ">=3.9"
@@ -14,7 +14,7 @@ authors = [{name = "GrantTrace contributors"}]
 dependencies = ["PyYAML>=6.0"]
 keywords = ["openapi", "api-security", "authorization", "bola", "idor", "bfla", "bopla", "security-testing", "sarif"]
 classifiers = [
-  "Development Status :: 4 - Beta",
+  "Development Status :: 5 - Production/Stable",
   "Environment :: Console",
   "Intended Audience :: Developers",
   "Intended Audience :: Information Technology",
@@ -45,10 +45,12 @@ granttrace = "api_sentinel:main"
 py-modules = ["api_sentinel"]
 
 [tool.setuptools.packages.find]
-include = ["core*", "mock_server*"]
+include = ["core*", "granttrace*", "mock_server*"]
 
 [tool.setuptools.package-data]
+"core" = ["py.typed"]
 "core.demo_assets" = ["*.json"]
+"granttrace" = ["py.typed"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -80,6 +82,6 @@ output = "dist/coverage.json"
 [tool.mypy]
 # Type-check product code on the quality job's interpreter.
 python_version = "3.12"
-files = ["api_sentinel.py", "core"]
+files = ["api_sentinel.py", "core", "granttrace"]
 check_untyped_defs = true
 

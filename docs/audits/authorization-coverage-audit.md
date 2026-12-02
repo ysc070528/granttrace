@@ -131,9 +131,9 @@
 
 ## 6. 测试真值、原始口径与真实前后对比
 
-固定定义位于 [scripts/verify_authorization_coverage.py](../scripts/verify_authorization_coverage.py) 的 `SCENARIOS`。
+固定定义位于 [scripts/verify_authorization_coverage.py](../../scripts/verify_authorization_coverage.py) 的 `SCENARIOS`。
 预期结果、漏洞真值、恢复/停写不变量先于扫描声明；本机服务器直接维护可检查状态，不用工具结论给自己定真值。
-新增 [tests/test_authorization_maintenance.py](../tests/test_authorization_maintenance.py) 的 16 个测试方法，含 36 场景子测试、读回状态矩阵、错误正文误报保护、204 写 ACK、嵌套 readOnly、Swagger 格式和零网络计划验证。
+新增 [tests/test_authorization_maintenance.py](../../tests/test_authorization_maintenance.py) 的 16 个测试方法，含 36 场景子测试、读回状态矩阵、错误正文误报保护、204 写 ACK、嵌套 readOnly、Swagger 格式和零网络计划验证。
 原有 634 项测试保留，无删除或放宽断言。
 
 36 个场景均实际运行。固定集合中 29 个具备进入完整目标请求流程的条件；另 7 个是无选择器、危险读、两个写门关闭、三个不可信初始快照的保护对照。

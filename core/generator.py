@@ -761,7 +761,7 @@ class SmartDataGenerator:
             elif key == "properties":
                 for name, child in value.items():
                     old = merged[key].get(name)
-                    merged[key][name] = copy.deepcopy(child) if old is None or old == child else {"allOf": [old, child]}
+                    merged[key][name] = copy.deepcopy(child) if old is None or _json_equal(old, child) else {"allOf": [old, child]}
             elif key == "required":
                 merged[key] = list(dict.fromkeys(merged[key] + value))
             elif key in {"minLength", "minItems", "minProperties", "minContains"}:
@@ -770,7 +770,7 @@ class SmartDataGenerator:
                 merged[key] = min(merged[key], value)
             elif key == "enum":
                 merged[key] = [item for item in merged[key] if cls.validate_schema_value(item, {"enum": value})]
-            elif key == "const" and merged[key] != value:
+            elif key == "const" and not _json_equal(merged[key], value):
                 merged["enum"] = []
             elif key == "type":
                 old_types = merged[key] if isinstance(merged[key], list) else [merged[key]]
@@ -787,7 +787,7 @@ class SmartDataGenerator:
                 if a <= 0 or b <= 0:
                     raise SchemaGenerationError("multipleOf must be positive")
                 merged[key] = float(Fraction(math.lcm(a.numerator, b.numerator), math.gcd(a.denominator, b.denominator)))
-            elif key in {"items", "additionalProperties"} and merged[key] != value:
+            elif key in {"items", "additionalProperties"} and not _json_equal(merged[key], value):
                 merged[key] = {"allOf": [merged[key], copy.deepcopy(value)]}
 
         for offset, ordinary, exclusive in (
