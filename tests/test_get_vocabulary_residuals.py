@@ -77,6 +77,13 @@ class OperationTests(unittest.TestCase):
             operation("/tickets/{id}", "openTicket"),
             operation("/tickets/{id}", "getTicket", "Open the ticket"),
             operation("/tickets/{id}", "getTicket", "Opens the ticket for the customer"),
+            operation("/tickets", "getTickets", "Opens all tickets"),
+            operation("/tickets", "getTickets", "Opens tickets"),
+            operation("/tickets", "getTickets", "Opens tickets for the account"),
+            operation("/tickets", "getTickets", "Open all tickets"),
+            operation("/tickets", "getTickets", "Open the tickets"),
+            operation("/tickets", "getTickets", "Automatically open tickets"),
+            operation("/tickets/open", "getTickets", "Open all tickets"),
         ]
         for endpoint in cases:
             with self.subTest(endpoint=endpoint):
@@ -125,8 +132,9 @@ class ActionSwitchTests(unittest.TestCase):
     """The query and body action switches (_action_names_write) read action homographs with their object."""
 
     ACTIONS = ("openTicket", "closeTicket", "open_account", "close-account", "openaccount", "OpenDispute",
-               "OPEN_TICKET", "tickets.openTicket", "resolveIncident", "endSession", "\u043epenTicket")
-    NOT_ACTIONS = ("open", "closed", "close", "OPEN", "openOrders", "open_trades", "openInterest",
+               "OPEN_TICKET", "tickets.openTicket", "v1.openTicket", "tickets.openticket", "TICKETS.OPENTICKET",
+               "chat.postmessage", "resolveIncident", "endSession", "\u043epenTicket")
+    NOT_ACTIONS = ("open", "closed", "close", "OPEN", "openOrders", "v1.openOrders", "open_trades", "openInterest",
                    "resolveHostname", "listOpenTickets", "getTicketOpen")
 
     def test_homograph_actions_in_switches_are_refused(self) -> None:

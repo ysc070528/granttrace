@@ -78,10 +78,15 @@ Each documented GET and HEAD operation, and each POST declared
   (`read_item_items__item_id__get`) — leads with a read verb. The FastAPI tag is
   split off only before a snake_case function name, and only when the whole
   identifier does not already lead with a read verb: kebab-case names
-  (`get-user`, `list-for-org`) are read whole. When a summary is present, it acts only as a veto: it contradicts read
-  evidence only when it matches an existing write or side-effect rule, so noun
+  (`get-user`, `list-for-org`) are read whole — leads with a read verb, or pairs
+  an action homograph with an object it reads (`openPrice`, `resolveHostname`; see
+  below). For `read_evidence()`, a summary never supplies read evidence: it vetoes
+  when it matches an existing write or side-effect rule, so noun
   phrases ("User details", "Health check") and summaries starting with `return`,
-  `returns` or `download` ("Returns a user") remain READ. The read verbs are the
+  `returns` or `download` ("Returns a user") remain READ, and when the operationId
+  leads with a read verb on GET or HEAD, a non-write summary can disambiguate a
+  clearable path homograph or singular resource noun
+  (`specification_metadata_clearance`; see below). The read verbs are the
   words both existing read lists share (`get`, `list`, `read`, `fetch`, `find`,
   `search`, `query`, `show`, `view`, `describe`, `retrieve`, `lookup` and
   "look up", `browse`, `check`, `count`, `inspect`); no word was added for this
@@ -317,9 +322,12 @@ POST may only be stricter.
   or an identifier (`close-ticket`, `chat.postMessage`, `closeTicket`,
   `closeaccount`, `Tickets_Close`) and in prose as an imperative or third-person
   verb with a determiner or such an object ("Resolve an incident", "Permanently
-  closes the account"; "Resolve a hostname" reads). `open` acts only on a single
-  object (`openTicket`, "Open the ticket"); with a plural it is the adjective
-  and reads (`openTrades`, `openOrders`, "Open tickets for the account"). Alone,
+  closes the account"; "Resolve a hostname" reads). In identifiers and paths `open`
+  acts on a single object (`openTicket`) and reads as an adjective with a plural
+  (`openTrades`, `openOrders`); in prose it also acts on plural objects when used
+  as a verb — in the third person, after an `-ly` adverb, or before a determiner
+  ("Opens all tickets", "Opens tickets", "Open all tickets"), while bare plural
+  noun phrases ("Open tickets for the account") remain reads. Alone,
   or at the end of a short piece, it is an action in the last path segment or
   the one before it (`/accounts/{id}/close`, `/tickets/close/{id}`,
   `close.json`), unless in `read_only_risk()` the operation's operationId or

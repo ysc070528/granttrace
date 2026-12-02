@@ -298,7 +298,34 @@ class BOPLAEvidence:
                     return result(Verdict.INCONCLUSIVE, GATEWAY_ANONYMOUS_DENIAL_REASON, "application_anonymous_denial")
                 if identity == "visitor":
                     # A valid own-resource baseline (checked above when present) shows the credential was accepted,
-                    # but not for a request the server answered with 401.
+                    # but not for a request the server answered with 401. Without that baseline, a complete
+                    # Anonymous control observation (clean denial or valid data) is required before concluding SECURE.
+                    if other.status != 401 and visitor_self is None:
+                        if anonymous is None:
+                            evidence["comparison_valid"] = False
+                            return result(
+                                Verdict.INCONCLUSIVE,
+                                "Without a Visitor self baseline, a complete Anonymous control response is required",
+                                "accepted_credential_baseline",
+                            )
+                        anon_auth = AuthorizationEvidence.assess(anonymous)
+                        has_range = any(key.lower() == "content-range" for key in anonymous.headers)
+                        if anon_auth["data"] is None:
+                            anon_usable = (anon_auth["complete"] and not has_range
+                                           and AuthorizationEvidence.clean_denial(anon_auth, anonymous))
+                        else:
+                            anon_bopla = assess(anonymous)
+                            anon_usable = anon_bopla["complete"] and (
+                                AuthorizationEvidence.clean_denial(anon_bopla, anonymous)
+                                or AuthorizationEvidence.valid(anon_bopla)
+                            )
+                        if not anon_usable:
+                            evidence["comparison_valid"] = False
+                            return result(
+                                Verdict.INCONCLUSIVE,
+                                "The Anonymous control response is incomplete or not a decidable baseline",
+                                "accepted_credential_baseline",
+                            )
                     unaccepted = AuthorizationEvidence.unaccepted_credential(
                         other, anonymous, credential_accepted=visitor_self is not None)
                     if unaccepted is not None:

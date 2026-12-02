@@ -207,7 +207,9 @@ PUT 的配置能解析不表示可执行。普通外部 PUT 始终受权威状�
 - **WRITE**：有写入信号（路径动作词、查询或请求体中的写入开关、方法改写，或 operationId、summary、
   description 中的写入措辞），扫描拒绝；
 - **READ**：没有写入信号，且 operationId 提供读取证据：其方法部分（按命名空间解析，如 `repos/get`、
-  `BillingService.getInvoice`、`Orders_GetById`）以读取动词开头。summary 不提供读取证据，只在命中写入或副作用规则时否决，
+  `BillingService.getInvoice`、`Orders_GetById`）以读取动词开头，或将动作同形词与读取对象搭配（如 `openPrice`、
+  `resolveHostname`）。summary 不能把 UNKNOWN 操作变为读取：命中写入或副作用规则时会否决，在 operationId 已以读取动词开头时
+  也可用于解除路径中的可消歧同形词（记为 `specification_metadata_clearance`），
   不要求以读取动词开头：名词短语（"User details"）照常读取，用策略词表以外的措辞或被动语态描述的写入
   （"The job is permanently deleted"）也不会被识别；扫描发送；
 - **UNKNOWN**：两者都没有，例如没有 operationId，或 operationId 以其他词开头（`completeCart`、`payrent`）。

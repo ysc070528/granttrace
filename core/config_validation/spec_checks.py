@@ -276,7 +276,7 @@ class SpecChecks(ValidatorBase):
             path=path,
             message="The operation has no consistent read evidence (UNKNOWN): the scan refuses it unless the "
                     "operator authorizes it; it is reported as SKIPPED (safety_policy) and no request is sent",
-            expected="an operationId that leads with a read verb (and a summary that agrees), or an explicit "
+            expected="an operationId with read evidence (without a write summary), or an explicit "
                      "authorization",
             actual=f"risk_class=UNKNOWN evidence={decision.get('evidence', 'unspecified')}",
             suggestion="After confirming the operation only reads, list it in read_authorizations, or pass "

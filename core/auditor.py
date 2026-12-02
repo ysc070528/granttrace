@@ -1139,12 +1139,16 @@ class APISentinelAuditor(RequestBuilderMixin, ResultRecorderMixin):
             visitor_self = observations.get((self_url, "visitor")) if self_url != url else None
             # The shared batch, named as in the object check's evidence. Each property record is
             # decided on the Owner observation, its subject's observation and, for the Visitor,
-            # the Visitor's own-resource baseline (core.bopla.BOPLAEvidence.evaluate).
+            # the Visitor's own-resource baseline when present or the Anonymous control otherwise
+            # (core.bopla.BOPLAEvidence.evaluate).
             batch = {"owner": owner, "visitor_cross": observations[(url, "visitor")],
                      "anonymous": observations[(url, "anonymous")]}
             if visitor_self is not None:
                 batch["visitor_self"] = visitor_self
-            depends = {"visitor": ("owner", "visitor_cross", "visitor_self"), "anonymous": ("owner", "anonymous")}
+            depends = {
+                "visitor": ("owner", "visitor_cross", "visitor_self") if visitor_self is not None else ("owner", "visitor_cross", "anonymous"),
+                "anonymous": ("owner", "anonymous"),
+            }
             # An Anonymous denial the gateway can have given is no field-level evidence (shared gateway header).
             anonymous_gateway = self._anonymous_lacks_shared_gateway_header(
                 observation_headers["owner"], observation_headers["anonymous"])

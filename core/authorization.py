@@ -64,6 +64,8 @@ class AuthorizationEvidence:
         trace_id or timestamp to every response, so two answers from the same unauthenticated
         branch never match byte for byte. Any other difference makes them different denials.
         """
+        if subject.error or subject.truncated or anonymous.error or anonymous.truncated:
+            return False
         if subject.status != anonymous.status:
             return False
         if subject.body == anonymous.body:
@@ -72,7 +74,8 @@ class AuthorizationEvidence:
         for result in (subject, anonymous):
             assessment = cls.assess(result)
             status = assessment["status_code"]
-            if not assessment["complete"] or status not in (401, 403, 404) or assessment["data"] is None:
+            is_denial = assessment["kind"] == ResponseDiffEngine.RESPONSE_AUTH_DENIED or status == 404
+            if not assessment["complete"] or not is_denial or assessment["data"] is None:
                 return False
             # A 404 reaches a denial decision only as a not_found_is_denial denial; read it as one.
             if not ResponseDiffEngine.denial_body_is_clean(dict(assessment, not_found_denial=status == 404),

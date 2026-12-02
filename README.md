@@ -38,7 +38,11 @@ the raw file and open it in a browser.
   identifiers from the Owner's resource. Weaker signals are reported as
   `SUSPICIOUS` or `INCONCLUSIVE`, never as vulnerabilities.
 - **Safe by default.** Scans are read-only. A GET is sent only when the
-  operation's operationId leads with a read verb; a summary can only veto it.
+  operation's operationId carries read evidence (leading with a read verb, or
+  pairing an action homograph with an object it reads); a summary never turns an
+  UNKNOWN operation into a read — it vetoes when it names a write, and when the
+  operationId leads with a read verb it can disambiguate a clearable path
+  homograph (`specification_metadata_clearance`).
   Operations whose paths, identifiers or descriptions name a side effect the
   policy recognises are skipped before any request, and so are operations
   without that read evidence (UNKNOWN) until you authorize them

@@ -532,7 +532,7 @@ class ResponseDiffEngine:
             if key not in cls.PROBLEM_DETAILS_MEMBERS | cls.TRACING_KEYS:
                 return False  # An extension member may carry application data.
             if key in cls.TRACING_KEYS:
-                accepted = cls._tracing_scalar_is_clean(key, value)
+                accepted = value is None or value == "" or cls._tracing_scalar_is_clean(key, value)
             elif key == "status":
                 accepted = type(value) in (int, str) and (
                     value in cls.AUTH_ERROR_CODES or (not_found and value in cls.NOT_FOUND_CODES))

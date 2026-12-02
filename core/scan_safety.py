@@ -573,10 +573,14 @@ _HOMOGRAPH_ACTION_OBJECTS: Dict[str, FrozenSet[str]] = {
     "post": _plurals("message", "comment", "tweet", "update", "reply", "note", "entry", "review", "story", "photo",
                      "job", "event", "announcement", "article", "status", "listing", "transaction", "invoice"),
 }
+_OPEN_PLURAL_OBJECTS: FrozenSet[str] = _plurals(*_OPEN_ACTION_OBJECTS) - _OPEN_ACTION_OBJECTS
+_OPEN_READ_NOUNS: FrozenSet[str] = (
+    _plurals("price", "hour", "time", "date", "interest", "status", "state", "count", "api", "id", "source",
+             "graph", "rate", "value", "level", "market")
+    | frozenset({"data", "banking"})
+)
 _HOMOGRAPH_READ_OBJECTS: Dict[str, FrozenSet[str]] = {
-    "open": (_plurals(*_OPEN_ACTION_OBJECTS) - _OPEN_ACTION_OBJECTS)
-    | _plurals("price", "hour", "time", "date", "interest", "status", "state", "count", "api", "id", "source",
-               "graph", "rate", "value", "level", "market") | frozenset({"data", "banking"}),
+    "open": _OPEN_PLURAL_OBJECTS | _OPEN_READ_NOUNS,
     "close": _plurals("price", "time", "date", "value", "quote", "rate", "level", "auction"),
     "resume": _plurals("pdf", "file", "document", "text", "url", "link", "download", "profile", "template"),
     "resolve": _plurals("hostname", "host", "name", "domain", "address", "dns", "reference", "symbol", "url", "uri",
@@ -664,16 +668,25 @@ def _homograph_clause(words: List[str]) -> Tuple[str, str]:
     rest = words[index + 1:]
     if not homograph or not rest:
         return "", homograph
+    action_objects = _HOMOGRAPH_ACTION_OBJECTS[homograph]
+    read_objects = _HOMOGRAPH_READ_OBJECTS[homograph]
+    # In prose, "open" is an adjective only as bare "Open <plural>" ("Open tickets for the account");
+    # in the third person ("Opens all tickets", "Opens tickets"), after an -ly adverb, or before a
+    # determiner ("Open all tickets", "Open the tickets"), it is a verb and acts on plurals too.
+    if homograph == "open" and (word != homograph or index > 0
+                                or rest[0] in _CLAUSE_DETERMINERS or rest[0] in _EVERY_OBJECT):
+        action_objects = action_objects | _OPEN_PLURAL_OBJECTS
+        read_objects = _OPEN_READ_NOUNS
     if rest[0] in _CLAUSE_DETERMINERS or rest[0] in _EVERY_OBJECT:
         nouns = rest[1:4] if rest[0] in _CLAUSE_DETERMINERS else rest[:3]
-        if any(noun in _HOMOGRAPH_ACTION_OBJECTS[homograph] for noun in nouns):
+        if any(noun in action_objects for noun in nouns):
             return "action", homograph
-        if nouns and nouns[0] in _HOMOGRAPH_READ_OBJECTS[homograph]:
+        if nouns and nouns[0] in read_objects:
             return "read", homograph
         return "action", homograph
-    if rest[0] in _HOMOGRAPH_ACTION_OBJECTS[homograph] and homograph != "post":
+    if rest[0] in action_objects and homograph != "post":
         return "action", homograph
-    if rest[0] in _HOMOGRAPH_READ_OBJECTS[homograph]:
+    if rest[0] in read_objects:
         return "read", homograph
     return "", homograph
 
@@ -1836,9 +1849,13 @@ def _action_names_write(value: str) -> bool:
         if _BODY_SINGLE_CASE(piece, piece_words, routed):
             return True
     # An action homograph with an object it acts on, as in an operationId (openTicket, close_account,
-    # tickets.openTicket). Alone it is a state filter (?mode=open, ?status=closed), and with an object it
-    # reads it is a read (openOrders, resolveHostname).
-    return _homograph_reading(_homograph_piece_words(value))[0] == "action"
+    # tickets.openTicket, v1.openTicket, tickets.openticket). Alone it is a state filter (?mode=open,
+    # ?status=closed), and with an object it reads it is a read (openOrders, resolveHostname).
+    if _homograph_reading(_homograph_piece_words(value))[0] == "action":
+        return True
+    parts = re.split(r"(?:::|__|[.:/#])+", value)
+    return len(parts) > 1 and any(_homograph_reading(_homograph_piece_words(part))[0] == "action"
+                                  for part in parts if part)
 
 
 def _flag_asks_for_write(key: str, value: Any) -> bool:

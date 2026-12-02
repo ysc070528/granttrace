@@ -201,10 +201,11 @@ class BOPLAAssessmentReuseTests(unittest.TestCase):
     def test_cache_never_confuses_distinct_results(self) -> None:
         cache: dict = {}
         rule = self.policy["fields"][1]
+        anonymous = HTTPResult(401, json.dumps({"error": "unauthorized"}))
         leaked = BOPLAEvidence.evaluate(self.owner, self.responses["leak"], policy=self.policy, field=rule,
-                                        identity="visitor", assessments=cache)
+                                        identity="visitor", assessments=cache, anonymous=anonymous)
         denied = BOPLAEvidence.evaluate(self.owner, self.responses["denied"], policy=self.policy, field=rule,
-                                        identity="visitor", assessments=cache)
+                                        identity="visitor", assessments=cache, anonymous=anonymous)
         self.assertEqual(leaked["verdict"], Verdict.CONFIRMED)
         self.assertEqual(denied["verdict"], Verdict.SECURE)
 

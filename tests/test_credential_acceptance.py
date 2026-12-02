@@ -130,6 +130,8 @@ TRACED_DENIALS = {
                                 "detail": "Insufficient permissions"})),
     "nested envelope": (nested_request_id, (403, {"error": {"code": 403, "message": "Not authenticated"}}),
                         (403, {"error": {"code": 403, "message": "Access denied"}})),
+    "HTTP 200 soft denial": (drf_request_id, (200, {"code": 403, "message": "Forbidden"}),
+                             (200, {"code": 403, "message": "Access denied"})),
 }
 
 # Records decided on a denial of the Visitor's or a role's request (no own-resource baseline in the batch).
@@ -158,7 +160,8 @@ class CredentialScan(unittest.TestCase):
                 auth = self.headers.get("Authorization")
                 outer.seen.append({"path": self.path, "auth": auth})
                 status, body = outer.answer(self.path.split("?")[0], auth)
-                if status >= 400 and outer.tracing is not None:
+                is_denial = status >= 400 or ResponseDiffEngine.assess_response(status, json.dumps(body))["is_auth_denial"]
+                if is_denial and outer.tracing is not None:
                     with outer.lock:
                         outer.traced += 1
                         body = outer.tracing(body, outer.traced)
@@ -539,6 +542,10 @@ class SameDenialTests(unittest.TestCase):
                                        self.result(403, {"error": "Forbidden", "request_id": "req-2"}))
         cases["empty tracing value"] = (self.result(403, {"error": "Forbidden", "meta": {"trace_id": ""}}),
                                         self.result(403, {"error": "Forbidden", "meta": {"trace_id": "abc123"}}))
+        cases["problem details null tracing"] = (
+            self.result(403, {"type": "about:blank", "title": "Forbidden", "status": 403, "traceId": None}),
+            self.result(403, {"type": "about:blank", "title": "Forbidden", "status": 403, "traceId": ""}),
+        )
         for label, (subject, anonymous) in cases.items():
             with self.subTest(case=label):
                 if label != "identical text":
@@ -700,6 +707,80 @@ class EvaluatorTests(unittest.TestCase):
         same = BOPLAEvidence.evaluate(owner, self.result(FORBIDDEN), policy=policy, field=field, identity="visitor",
                                       visitor_self=own, anonymous=self.result(FORBIDDEN))
         self.assertEqual(same["verdict"], Verdict.SECURE, same["reason"])
+        # Without a Visitor self baseline, missing, failed, truncated or non-baseline Anonymous controls
+        # cannot distinguish the Visitor's denial from an unauthenticated rejection.
+        broken_controls = (
+            None,
+            HTTPResult(0, "", error="ConnectionResetError: reset"),
+            HTTPResult(403, '{"error":"Forbidden"', truncated=True),
+            HTTPResult(403, '{"error":"Forbidden"}', headers={"Content-Range": "bytes 0-10/21"}),
+            HTTPResult(401, '{"error":"Unauthorized","error":"duplicate"}'),
+            HTTPResult(500, '{"error":"Internal Server Error"}'),
+        )
+        for bad_anon in broken_controls:
+            with self.subTest(bad_anon=bad_anon):
+                uncontrolled = BOPLAEvidence.evaluate(
+                    owner, self.result(FORBIDDEN), policy=policy, field=field, identity="visitor",
+                    visitor_self=None, anonymous=bad_anon,
+                )
+                self.assertEqual(uncontrolled["verdict"], Verdict.INCONCLUSIVE)
+                self.assertFalse(uncontrolled["evidence"]["comparison_valid"])
+                self.assertIn("accepted_credential_baseline", uncontrolled["evidence"]["missing_evidence"])
+                with_self = BOPLAEvidence.evaluate(
+                    owner, self.result(FORBIDDEN), policy=policy, field=field, identity="visitor",
+                    visitor_self=own, anonymous=bad_anon,
+                )
+                self.assertEqual(with_self["verdict"], Verdict.SECURE)
+
+    def test_auditor_bopla_visitor_tracks_anonymous_dependency_without_self_baseline(self) -> None:
+        from unittest.mock import patch
+        from core.auditor import APISentinelAuditor
+
+        folder = Path(tempfile.mkdtemp(prefix="gt-bopla-anon-dep-"))
+        self.addCleanup(lambda: __import__("shutil").rmtree(folder, ignore_errors=True))
+        spec_path = folder / "spec.json"
+        spec_path.write_text(json.dumps(SPEC), encoding="utf-8")
+        identities = {
+            "owner": {"id": "1001", "token": "Bearer owner-tok", "role": "administrator"},
+            "visitor": {"id": "1001", "token": "Bearer visitor-tok", "role": "user"},
+            "anonymous": {},
+        }
+        for mode in ("conn_err", "truncated", "http_500", "refused"):
+            with self.subTest(mode=mode):
+                auditor = APISentinelAuditor(
+                    str(spec_path), "http://127.0.0.1:18080", request_delay=0,
+                    identities_config=identities, allow_http=True,
+                    bola_config={"GET /team/payroll": BOLA["GET /team/payroll"]},
+                    bopla_config=BOPLA,
+                )
+
+                def fake_http(method: str, url: str, data: Any = None, headers: Any = None,
+                              identity_name: str = "anonymous", **_: Any) -> HTTPResult:
+                    if identity_name == "owner":
+                        return self.result((200, PAYROLL))
+                    if identity_name == "visitor":
+                        return self.result(FORBIDDEN)
+                    if mode == "conn_err":
+                        return HTTPResult(0, "", error="ConnectionResetError: reset")
+                    if mode == "truncated":
+                        return HTTPResult(403, '{"error":"Forbidden"', truncated=True)
+                    if mode == "refused":
+                        refusal = {"policy_layer": "transport_request", "safety_signal": "method_override",
+                                   "safety_reason": "blocked"}
+                        return HTTPResult(0, "", error="blocked", refusal=refusal)
+                    return HTTPResult(500, '{"error":"Internal Server Error"}')
+
+                with patch.object(auditor, "_http_request", side_effect=fake_http):
+                    auditor.run()
+                visitor_bopla = next(
+                    r for r in auditor.results
+                    if r["check"] == "BOPLA"
+                    and r["evidence"]["decision_evidence"].get("subject_identity") == "visitor"
+                )
+                self.assertEqual(visitor_bopla["verdict"], "INCONCLUSIVE")
+                if mode == "refused":
+                    self.assertIn("anonymous", visitor_bopla["evidence"].get("refused_observations", []))
+                    self.assertEqual(visitor_bopla["evidence"].get("safety_refusals"), 1)
 
 
 if __name__ == "__main__":

@@ -48,15 +48,32 @@ class SummaryRuleDocumentationTests(unittest.TestCase):
                     self.assertIsNone(pattern.search(text))
 
     def test_every_language_states_the_summary_is_only_a_veto(self) -> None:
+        readme_en = " ".join((ROOT / "README.md").read_text(encoding="utf-8").split())
         readme_zh = " ".join((ROOT / "README.zh-CN.md").read_text(encoding="utf-8").split())
+        security = " ".join((ROOT / "SECURITY.md").read_text(encoding="utf-8").split())
         configuration = " ".join((ROOT / "docs/configuration.md").read_text(encoding="utf-8").split())
-        self.assertIn("a summary can only veto it", " ".join((ROOT / "README.md").read_text(encoding="utf-8").split()))
-        self.assertIn("A summary is only a veto, never read evidence", " ".join(
-            (ROOT / "SECURITY.md").read_text(encoding="utf-8").split()))
-        self.assertIn("只有 operationId 以读取动词开头的 GET 才会发送；summary 只能否决", readme_zh)
-        # The READ class and the read-only POST conditions both state the veto and its limit.
-        self.assertEqual(configuration.count("summary 不提供读取证据，只在命中写入或副作用规则时否决"), 2)
+        policy_doc = " ".join((ROOT / "docs/read-only-request-policy.md").read_text(encoding="utf-8").split())
+        self.assertIn("a summary never turns an UNKNOWN operation into a read", readme_en)
+        self.assertIn("specification_metadata_clearance", readme_en)
+        self.assertIn("A summary never turns an UNKNOWN operation into a read", security)
+        self.assertIn("specification_metadata_clearance", security)
+        self.assertIn("summary 不能把 UNKNOWN 操作变为读取", readme_zh)
+        self.assertIn("specification_metadata_clearance", readme_zh)
+        self.assertIn("summary 不能把 UNKNOWN 操作变为读取", configuration)
+        self.assertIn("summary 不提供读取证据，只在命中写入或副作用规则时否决", configuration)
         self.assertIn("被动语态", configuration)
+        self.assertIn("For `read_evidence()`, a summary never supplies read evidence", policy_doc)
+
+    def test_summary_never_promotes_unknown_but_can_clear_path_homograph_with_read_operation_id(self) -> None:
+        unknown = classify_read_operation({"method": "GET", "path": "/users/{id}", "operation_id": "userProfile",
+                                           "summary": "Get user details"})
+        self.assertEqual(unknown["risk_class"], "UNKNOWN")
+        refused = classify_read_operation({"method": "GET", "path": "/markets/{id}/open", "operation_id": "getMarket"})
+        self.assertEqual(refused["risk_class"], "WRITE")
+        cleared = classify_read_operation({"method": "GET", "path": "/markets/{id}/open", "operation_id": "getMarket",
+                                           "summary": "Open interest for the market"})
+        self.assertEqual(cleared["risk_class"], "READ")
+        self.assertEqual(cleared["authorization_source"], "specification_metadata_clearance")
 
     def test_the_operations_the_old_wording_refused_are_read(self) -> None:
         # If the policy ever starts reading these summaries, the documents above must change with it.
