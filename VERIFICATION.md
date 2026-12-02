@@ -3,14 +3,33 @@
 Detailed historical release verification records are archived in
 [release verification history](docs/history/release-verification-history.md).
 
-## v2.8.0 pre-release acceptance - 2026-11-30
+## v2.8.0 release and post-release verification - 2026-12-02
 
-Status: **accepted for release; v2.8.0 is not published.** Release candidate:
-commit `4914f03` on `release/v2.8.0`. It is main `ae7b18a`, the merge of #116,
-plus `4914f03`, which folds the Unreleased notes into the 2.8.0 section of the
-changelog. The commit after it adds only this record. The first 2.8.0
-candidate of 2026-11-15 (below) was never tagged. PyPI's latest is still
-2.7.1, and there is no `v2.8.0` tag or Release.
+Status: **published** ([GitHub Release `v2.8.0`](https://github.com/ysc070528/granttrace/releases/tag/v2.8.0) and [PyPI `granttrace 2.8.0`](https://pypi.org/project/granttrace/2.8.0/)).
+Release commit: `71481d6c40cc3c4bdb83a981896e5a613b4908f3` on `main` (the GitHub-signed Squash merge of [#119](https://github.com/ysc070528/granttrace/pull/119)).
+
+Beyond the 2026-11-30 pre-release candidate below, `71481d6c` closes the release-blocker review items and follow-ups (#119):
+
+- **IND-06** (shared gateway headers): `BROKEN_AUTH` and Anonymous `BOPLA` field rules report `INCONCLUSIVE` (`anonymous_without_shared_gateway_header`) when the Owner sends an authorized shared gateway header that Anonymous omits.
+- **IND-05** (credential acceptance): Visitor and role denials conclude `SECURE` only when credential acceptance is shown; HTTP `401` is never excused by an own-resource baseline (`subject_denied_with_401`), per-request tracing fields (`request_id`, `trace_id`, `timestamp`, including empty/null values) are stripped across clean HTTP `401`/`403`/`404` and HTTP `200` soft-denial JSON envelopes and RFC 9457 problem bodies (`subject_denial_same_as_anonymous`), and Visitor `BOPLA` without `visitor_self` requires a complete, decidable Anonymous control observation.
+- **IND-03** (GET & action-switch vocabulary): `charge`, `payout` and `open` (including plural verb prose such as `"Opens all tickets"` / `"Open all tickets"`, and query/body action switches such as `?action=openTicket`, `?action=v1.openTicket` and `?action=tickets.openticket`) are refused as write signals while read noun/adjective phrases stay allowed.
+- **Documentation**: English and Chinese guides align on request order, 2.8.0 `INCONCLUSIVE` compatibility notes, and `summary` veto / `specification_metadata_clearance` rules.
+
+| Check | Result |
+|---|---|
+| CI on `main` (`71481d6c`) | GrantTrace CI [run 46811239397](https://github.com/ysc070528/granttrace/actions/runs/46811239397) (Ruff, Mypy, tests on 3.9 / 3.12 / 3.14, runtime dependency audit), CodeQL [run 46811239523](https://github.com/ysc070528/granttrace/actions/runs/46811239523) (`0` open alerts) and Windows x64 portable [run 46811239516](https://github.com/ysc070528/granttrace/actions/runs/46811239516): all passed |
+| Local 6-interpreter matrix | Full `unittest` and `pytest` suites (2,029 tests, >25,100 subtests), >92.4% branch coverage, all 7 CI integration scripts, `ruff check .`, `mypy` (35 source files, 0 issues), `pip-audit --strict` (0 vulnerabilities), `vocab_eval.py` (zero drift), `probe_core.py` (16 PASS / 0 FAIL / 0 GAP), and all 1,421 real-specification operations passed under an active loopback-only socket guard |
+| Windows x64 portable (`71481d6c`) | Built on Windows Server 2025 (`python 3.14.5`, `pyinstaller 6.22.3`): `GrantTrace-v2.8.0-Windows-x64.zip` (`10,986,173` bytes, SHA-256 `e8ba355ddf8046e392fcaa04240bc83c5e2eacaef732cdddb88c307e9e895c5a`), `granttrace.exe` (`3,371,568` bytes, SHA-256 `5bc9b38673fd6488737ae5664c0face366e7dbfe7f5bd6cd8dcb7c7c72947f8f`). Verified both in CI and downloaded onto a local Windows x64 host with `scripts/verify_windows_portable.py` (extracted into paths with spaces and Chinese characters outside the checkout, Python stripped from child `PATH`, active and `--read-only` demos, YAML `--dry-run`, `diff` security gate exit codes 0/1/2/3, workflow-command escaping, `Start-Demo.bat`, and `0` lingering processes) |
+| PyPI Trusted Publishing & smoke check | Published from tag `v2.8.0` via OIDC in [run 46813362662](https://github.com/ysc070528/granttrace/actions/runs/46813362662). Installed `granttrace==2.8.0` from `https://pypi.org/simple` into a fresh virtual environment outside the checkout: `granttrace --version` reported `GrantTrace 2.8.0`, and `granttrace demo` completed with verified rollback, restored database and closed loopback port |
+
+## v2.8.0 pre-release acceptance - 2026-11-30 (superseded)
+
+Superseded by the `71481d6c` release verification above; candidate `4914f03` was never tagged.
+
+Status at the time: **pre-release candidate `4914f03` on `release/v2.8.0`.** It was main `ae7b18a`, the merge of #116,
+plus `4914f03`, which folded the Unreleased notes into the 2.8.0 section of the
+changelog. The first 2.8.0
+candidate of 2026-11-15 (below) was never tagged.
 
 This candidate adds to that one:
 
@@ -63,12 +82,12 @@ The publishing workflow builds the uploaded distributions from the tag. The
 Release's Windows ZIP and `SHA256SUMS.txt` come from the Windows workflow run on
 the release commit itself.
 
-Still to do, in the [release checklist](docs/release-checklist.md):
+Completed in the `71481d6c` release verification above (per [release checklist](docs/release-checklist.md)):
 
-1. CI on the release commit.
-2. The `v2.8.0` tag and the GitHub Release with the Windows assets.
-3. PyPI publishing.
-4. The post-release checks, including a clean Windows machine.
+1. CI on the release commit (`71481d6c`).
+2. The `v2.8.0` tag and the GitHub Release with the verified Windows assets.
+3. PyPI publishing via Trusted Publishing OIDC.
+4. Post-release PyPI installation and isolated Windows x64 portable verification.
 
 ## v2.8.0 pre-release acceptance, first candidate - 2026-11-15 (superseded)
 

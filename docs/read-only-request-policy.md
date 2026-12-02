@@ -1,5 +1,7 @@
 # Read-only request policy
 
+[中文](read-only-request-policy.zh-CN.md) · [Back to the README](../README.md)
+
 Unless the operator enabled the gated write checks, GrantTrace sends only the
 requests its read-only request policy allows: a documented read operation with
 consistent read evidence, or one the operator explicitly authorized, and only

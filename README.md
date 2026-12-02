@@ -187,6 +187,7 @@ described in [SECURITY.md](https://github.com/ysc070528/granttrace/blob/main/SEC
 ## Documentation
 
 - [Configuration guide](https://github.com/ysc070528/granttrace/blob/main/docs/configuration.md) (Chinese)
+- [Read-only request policy](https://github.com/ysc070528/granttrace/blob/main/docs/read-only-request-policy.md)
 - [Command line, outputs and SARIF](https://github.com/ysc070528/granttrace/blob/main/docs/advanced.md) (Chinese)
 - [Security regression gate in CI](https://github.com/ysc070528/granttrace/blob/main/docs/ci-gate.md)
 - [Parameter serialization](https://github.com/ysc070528/granttrace/blob/main/docs/parameter-serialization.md) (Chinese)
@@ -197,6 +198,7 @@ described in [SECURITY.md](https://github.com/ysc070528/granttrace/blob/main/SEC
 - [Case study: VAmPI](https://github.com/ysc070528/granttrace/blob/main/docs/case-studies/vampi.md): what a scan of a deliberately vulnerable API found and missed
 - [Case study: crAPI](https://github.com/ysc070528/granttrace/blob/main/docs/case-studies/crapi.md): the same for OWASP's microservice API
 - [How GrantTrace compares](https://github.com/ysc070528/granttrace/blob/main/docs/comparison.md) with Autorize, AuthMatrix, ZAP and Akto
+- [Example reports and benchmark helpers](https://github.com/ysc070528/granttrace/blob/main/examples/README.md)
 - [Verification records](https://github.com/ysc070528/granttrace/blob/main/VERIFICATION.md)
 
 ## Development

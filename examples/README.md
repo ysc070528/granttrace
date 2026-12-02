@@ -1,5 +1,7 @@
 # Example reports
 
+[中文](README.zh-CN.md) · [Back to the README](../README.md)
+
 `sample_report.html` and `sample_result.json` are the reports of one run of the
 built-in demo, `granttrace demo`. The demo starts a disposable loopback server
 with fictional data, compares Owner, Visitor and Anonymous access, and runs its

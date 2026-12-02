@@ -12,17 +12,26 @@ license = "Apache-2.0"
 license-files = ["LICENSE"]
 authors = [{name = "GrantTrace contributors"}]
 dependencies = ["PyYAML>=6.0"]
+keywords = ["openapi", "api-security", "authorization", "bola", "idor", "bfla", "bopla", "security-testing", "sarif"]
 classifiers = [
   "Development Status :: 4 - Beta",
+  "Environment :: Console",
+  "Intended Audience :: Developers",
+  "Intended Audience :: Information Technology",
   "Programming Language :: Python :: 3",
   "Programming Language :: Python :: 3.9",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
   "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
   "Programming Language :: Python :: 3.14",
   "Topic :: Security"
 ]
 
 [project.urls]
 Repository = "https://github.com/ysc070528/granttrace"
+Documentation = "https://github.com/ysc070528/granttrace#documentation"
+Releases = "https://github.com/ysc070528/granttrace/releases"
 Issues = "https://github.com/ysc070528/granttrace/issues"
 Changelog = "https://github.com/ysc070528/granttrace/blob/main/CHANGELOG.md"
 

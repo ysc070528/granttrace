@@ -1,6 +1,6 @@
 # CI 安全回归门禁
 
-[English](ci-gate.md)
+[English](ci-gate.md) · [返回项目首页](../README.zh-CN.md)
 
 `granttrace diff` 离线比较两份 JSON 扫描报告（见[对比两次扫描](advanced.md#对比两次扫描granttrace-diff)）。
 加上一个或多个 `--fail-on-*` 参数后，它还会决定流水线能否继续：按你的选择，在出现新增确认漏洞、

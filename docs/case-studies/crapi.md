@@ -1,6 +1,6 @@
 # Case study: GrantTrace against crAPI
 
-[Back to the README](../../README.md) · [VAmPI case study](vampi.md)
+[中文](crapi.zh-CN.md) · [Back to the README](../../README.md) · [VAmPI case study](vampi.md)
 
 [crAPI](https://github.com/OWASP/crAPI) ("completely ridiculous API") is an
 OWASP project: a car-owner portal split into identity (Java), community (Go)
@@ -193,9 +193,9 @@ check of that scan.
 ## Reproduce
 
 Run crAPI only on your own machine. You need Docker with Compose, about 3 GB
-for the images, and GrantTrace from the same checkout as the helper files
-(`pip install .` in this repository). The helper files are in
-[`examples/crapi/`](../../examples/crapi/).
+for the images, and GrantTrace 2.8.0 or newer (`python -m pip install
+"granttrace>=2.8.0"`, or `pip install .` in this repository). The helper files
+are in [`examples/crapi/`](../../examples/crapi/).
 
 ```bash
 git clone https://github.com/OWASP/crAPI && git -C crAPI checkout v1.1.6

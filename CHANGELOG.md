@@ -1,6 +1,6 @@
 # Changelog
 
-## 2.8.0 - 2026-11-30
+## 2.8.0 - 2026-12-02
 
 Scans send only what they can show to be a read, identities must stay
 distinguishable to the server, and two scan reports can be compared offline,
@@ -545,12 +545,14 @@ read the upgrade and compatibility notes before upgrading from 2.7.1.
   whose credential the server did not accept, or with the denial Anonymous
   received, is INCONCLUSIVE (`reason_category: missing_baseline`;
   `decision_evidence.subject_denied_with_401` or
-  `subject_denial_same_as_anonymous`). Previously, and in 2.7.1, an expired,
+  `subject_denial_same_as_anonymous`), and Visitor BOPLA without `visitor_self`
+  requires a complete, decidable Anonymous control observation. Previously, and in 2.7.1, an expired,
   revoked or ignored Visitor or role credential made these checks SECURE. A
   denial is the one Anonymous received when it has the same status and body,
-  or, for a clean JSON denial or RFC 9457 problem body, when the bodies differ
+  or, for a clean JSON denial (HTTP 401/403/404 as well as HTTP 200
+  application-level `AUTH_DENIED` envelopes) or RFC 9457 problem body, when the bodies differ
   only in the per-request tracing members a clean denial may carry
-  (`timestamp`, `request_id`, `trace_id` and their spellings), which
+  (`timestamp`, `request_id`, `trace_id` and their spellings, including empty or null values), which
   frameworks and gateways add to every response. An
   API that gives Anonymous and a forbidden identity the same denial now gets
   INCONCLUSIVE there. A valid Visitor own-resource baseline (object BOLA, BFLA
@@ -568,15 +570,18 @@ read the upgrade and compatibility notes before upgrading from 2.7.1.
   ("Charge the payment method", "Charges the card on file") are refused, also
   under `--authorize-unverified-reads`; plurals and noun compounds
   (`/v1/charges`, `/v1/payouts/{payout}`, `charge-status`) stay reads, and a
-  declared read-only POST such as `POST /charges/search` stays allowed. `open` is an action homograph like `close`, acting on a single
-  object (`openTicket`, "Open the ticket", `/tickets/{id}/open`); with a plural
-  it is the adjective (`openTrades`, `openOrders`) and with an object it reads
-  it is a read (`open-price`, `opening-hours`, `/openapi.json`). Previously
+  declared read-only POST such as `POST /charges/search` stays allowed. `open` is an action homograph like `close`: in identifiers and paths it acts on a single
+  object (`openTicket`, `/tickets/{id}/open`) and reads as an adjective with a plural
+  (`openTrades`, `openOrders`), while in prose it acts on both singular and plural
+  objects in verb position ("Open the ticket", "Opens all tickets", "Opens tickets",
+  "Open all tickets"), keeping bare plural noun phrases ("Open tickets for the account")
+  and read nouns (`open-price`, `opening-hours`, `/openapi.json`) as reads. Previously
   these GET operations were sent; 2.7.1 sends them too. A path that ends in
   `open` without read evidence naming it (`GET /reports/open`) is now SKIPPED.
   The value of a query or read-only POST body action switch (`action`, `op`,
   `command`, `mode`...) that pairs an action homograph with an object it acts
-  on (`?action=openTicket`, `?action=closeTicket`, `{"action":
+  on (`?action=openTicket`, `?action=v1.openTicket`, `?action=tickets.openticket`,
+  `?action=closeTicket`, `{"action":
   "openAccount"}`) is refused as a write, as `?action=charge` is; a state
   filter such as `?mode=open` or `?status=closed` is still sent. 2.7.1 sent
   these requests.

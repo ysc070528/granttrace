@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: 安全漏洞私密报告 / Report a security vulnerability privately
+    url: https://github.com/ysc070528/granttrace/security/advisories/new
+    about: 请勿在公开 Issue 中报告 GrantTrace 自身的安全漏洞 / Do not disclose vulnerabilities in GrantTrace in a public issue.

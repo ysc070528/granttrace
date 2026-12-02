@@ -1,6 +1,6 @@
 # Case study: GrantTrace against VAmPI
 
-[Back to the README](../../README.md) · [crAPI case study](crapi.md)
+[中文](vampi.zh-CN.md) · [Back to the README](../../README.md) · [crAPI case study](crapi.md)
 
 [VAmPI](https://github.com/erev0s/VAmPI) is a deliberately vulnerable REST API
 with a switch between a vulnerable and a secure mode, which makes it useful for
@@ -218,10 +218,10 @@ verdicts, rule IDs, field paths and status codes remain.
 
 ## Reproduce
 
-Run VAmPI only on your own machine. Use GrantTrace from the same checkout as
-the helper scripts (`pip install .` in this repository): `prepare_config.py`
-writes `read_authorizations`, which releases up to 2.7.1 reject as an unknown
-key. VAmPI's pinned dependencies need Python 3.11.
+Run VAmPI only on your own machine. Install GrantTrace 2.8.0 or newer
+(`python -m pip install "granttrace>=2.8.0"`, or `pip install .` in this
+repository): `prepare_config.py` writes `read_authorizations`, which releases up
+to 2.7.1 reject as an unknown key. VAmPI's pinned dependencies need Python 3.11.
 The helper scripts are in [`examples/vampi/`](../../examples/vampi/).
 
 ```bash
