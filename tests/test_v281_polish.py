@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import contextlib
 import hashlib
+from html.parser import HTMLParser
 import io
 import json
 import os
@@ -260,11 +261,33 @@ class ReporterAndReproductionPolishTests(unittest.TestCase):
             html_text = out.read_text(encoding="utf-8")
         self.assertIn('<html lang="en">', html_text)
         csp_match = re.search(r"script-src 'sha256-([^']+)'", html_text)
-        script_match = re.search(r"<script>(.*)</script>", html_text, re.S)
         self.assertIsNotNone(csp_match)
-        self.assertIsNotNone(script_match)
+
+        class _ScriptCollector(HTMLParser):
+            def __init__(self) -> None:
+                super().__init__()
+                self._in_script = False
+                self.chunks: list[str] = []
+
+            def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+                if tag.lower() == "script":
+                    self._in_script = True
+
+            def handle_endtag(self, tag: str) -> None:
+                if tag.lower() == "script":
+                    self._in_script = False
+
+            def handle_data(self, data: str) -> None:
+                if self._in_script:
+                    self.chunks.append(data)
+
+        collector = _ScriptCollector()
+        collector.feed(html_text)
+        self.assertTrue(collector.chunks)
+        script_text = "".join(collector.chunks)
+        assert csp_match is not None
         expected_b64 = base64.b64encode(
-            hashlib.sha256(script_match.group(1).encode("utf-8")).digest()
+            hashlib.sha256(script_text.encode("utf-8")).digest()
         ).decode("ascii")
         self.assertEqual(csp_match.group(1), expected_b64)
 

@@ -105,9 +105,9 @@ class ConfigValidator(SpecChecks, IdentityChecks, ReadbackChecks, BolaChecks):
             elif canonical in seen_keys:
                 issues.append(ConfigIssue(
                     path=f"read_authorizations[{index}]",
-                    message=f"Duplicate read authorization entry '{canonical}'",
+                    message="Duplicate read authorization entry",
                     expected="unique operation keys in read_authorizations",
-                    actual=safe_diagnostic_value(canonical),
+                    actual="duplicate operation key",
                     is_warning=True))
             else:
                 seen_keys.add(canonical)
