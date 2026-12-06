@@ -1,0 +1,43 @@
+openapi: 3.0.3
+info:
+  title: Orders API (Single-Operation Sample)
+  version: 1.0.0
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+  schemas:
+    Order:
+      type: object
+      properties:
+        id:
+          type: string
+        customer_email:
+          type: string
+        total_cents:
+          type: integer
+paths:
+  /orders/{order_id}:
+    get:
+      operationId: orders_retrieve
+      summary: Return one order owned by the authenticated customer
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: order_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Order detail
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Order"
+        "401":
+          description: Authentication required
+        "403":
+          description: Forbidden
