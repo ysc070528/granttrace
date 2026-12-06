@@ -2,7 +2,7 @@
 
 tests/data/real_specs holds the GET and HEAD operations of a few public specifications (method,
 path, operationId, summary and description: the fields the read-only policy reads) and
-expected.json, the class (READ, UNKNOWN or WRITE) core.scan_safety.read_decision gives each one.
+expected.json, the class (READ, UNKNOWN or WRITE) granttrace.scan_safety.read_decision gives each one.
 tests/test_real_spec_snapshot.py fails when a change moves any operation to another class, so a
 rule change shows its effect on real APIs before it is merged.
 
@@ -11,7 +11,7 @@ rule change shows its effect on real APIs before it is merged.
     python scripts/update_real_spec_snapshot.py --check    # exit 1 if expected.json is out of date
     python scripts/update_real_spec_snapshot.py --import NAME SPEC_FILE --source URL \\
         --license SPDX --copyright TEXT                    # add or refresh one specification
-        [--fields-only]                                    # for a specification core.parser refuses
+        [--fields-only]                                    # for a specification granttrace.parser refuses
                                                            # (Azure: $refs outside its directory)
 
 Review every moved operation before committing the rewritten snapshot: a WRITE that becomes
@@ -33,8 +33,8 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from core.parser import OpenAPIParser  # noqa: E402
-from core.scan_safety import read_decision  # noqa: E402
+from granttrace.parser import OpenAPIParser  # noqa: E402
+from granttrace.scan_safety import read_decision  # noqa: E402
 
 DATA_DIR = ROOT / "tests" / "data" / "real_specs"
 EXPECTED = DATA_DIR / "expected.json"
@@ -88,7 +88,7 @@ def write_json(path: Path, value: Any) -> None:
     path.write_text(json.dumps(value, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
 
 
-FIELDS_ONLY_NOTE = ("read from the document's paths without core.parser, which refuses this specification "
+FIELDS_ONLY_NOTE = ("read from the document's paths without granttrace.parser, which refuses this specification "
                     "($refs that leave its directory, $ref siblings in Swagger 2.0); the fields and their "
                     "defaults are those OpenAPIParser.get_endpoints gives")
 
@@ -149,7 +149,7 @@ def main(argv: List[str]) -> int:
     parser.add_argument("--license", dest="license_id", help="SPDX identifier of the specification's license")
     parser.add_argument("--copyright", dest="copyright_text", help="the specification's copyright line")
     parser.add_argument("--fields-only", action="store_true",
-                        help="read the fields of a JSON SPEC_FILE that core.parser refuses straight from its paths")
+                        help="read the fields of a JSON SPEC_FILE that granttrace.parser refuses straight from its paths")
     args = parser.parse_args(argv)
 
     if args.import_spec:

@@ -13,9 +13,9 @@ from pathlib import Path
 from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
 
-from core.auditor import APISentinelAuditor
-from core.models import HTTPResult
-from core.reporter import SecurityReportGenerator
+from granttrace.auditor import APISentinelAuditor
+from granttrace.models import HTTPResult
+from granttrace.reporter import SecurityReportGenerator
 
 
 OWNER_SECRET = "independent-transport-owner-value-89154"

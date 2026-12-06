@@ -16,10 +16,10 @@ import time
 import unittest
 from pathlib import Path
 
-from api_sentinel import main
-from core.parser import OpenAPIParser
-from core.remote_refs import RemoteRefFetcher, RemoteRefResolutionError
-from core.yaml_safety import (
+from granttrace.cli import main
+from granttrace.parser import OpenAPIParser
+from granttrace.remote_refs import RemoteRefFetcher, RemoteRefResolutionError
+from granttrace.yaml_safety import (
     MAX_ALIAS_EXPANSION_NODES,
     MAX_ALIAS_EXPANSION_RATIO,
     YAMLAliasExpansionError,

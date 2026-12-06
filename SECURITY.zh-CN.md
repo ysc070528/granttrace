@@ -34,7 +34,7 @@ GET 与 HEAD 仅在文档化操作的 `operationId` 携带读取证据（以读�
 
 主动回滚并非数据库事务：进程被强制终止、并发修改、延迟异步任务、审计日志、消息通知以及读回接口未暴露的内部状态无法通过通用 HTTP 请求撤销。请始终使用一次性、相互隔离的测试资源；仅在核实真实服务端与缓存行为后才声明 `consistency=strong`——最终一致（`eventual`）或未声明一致性的未变读回不能证明 `SECURE`。恢复校验描述的是当下观测到的状态，而非对未来所有异步状态的承诺。
 
-主动写入仅支持对象类型的 `application/json` 与 `application/merge-patch+json`；不发送 JSON Patch 数组、任意自定义厂商 JSON 或无法原样恢复的 Merge Patch `null` 对象成员。命令行显式指定的写入操作列表会替换配置文件中的白名单，且路径区分大小写。扫描前请使用 `--dry-run` 在离线状态下审查请求范围；在 CI 中建议配合 `--fail-on-error` 与合理的 `--min-coverage`（`--fail-on-suspicious` 可同时拦截未决可疑线索），零检查项的空扫描不应被视为安全通过。
+主动写入仅支持对象类型的 `application/json` 与 `application/merge-patch+json`；不发送 JSON Patch 数组、任意自定义厂商 JSON 或无法原样恢复的 Merge Patch `null` 对象成员。命令行显式指定的写入操作列表会替换配置文件中的白名单，且路径区分大小写。扫描前请使用 `granttrace plan` 在离线状态下审查请求范围；在 CI 中建议配合 `--fail-on-error` 与合理的 `--min-coverage`（`--fail-on-suspicious` 可同时拦截未决可疑线索），零检查项的空扫描不应被视为安全通过。
 
 ## 传输安全与报告脱敏
 

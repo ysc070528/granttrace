@@ -5,9 +5,9 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from core.auditor import APISentinelAuditor
-from core.config_validator import ConfigValidator
-from core.models import HTTPResult
+from granttrace.auditor import APISentinelAuditor
+from granttrace.config_validator import ConfigValidator
+from granttrace.models import HTTPResult
 from scripts.verify_business_scenarios import run_scenarios
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -35,7 +35,7 @@ class BusinessAuthorizationTests(unittest.TestCase):
 
     def evaluate(self, cross_status=200, anonymous_status=401, self_status=200, policy="allow"):
         auditor = APISentinelAuditor(
-            str(ROOT / "openapi.json"),
+            str(ROOT / "examples" / "mock-server" / "openapi.json"),
             "http://127.0.0.1:8080",
             request_delay=0,
             bola_config={

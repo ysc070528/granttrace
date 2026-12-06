@@ -23,11 +23,11 @@ from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
-from api_sentinel import main
-from core.auditor import APISentinelAuditor
-from core.config_validator import ConfigValidator
-from core.models import parse_operation_key
-from core.transactions import paths_collide, prepare_patch
+from granttrace.cli import main
+from granttrace.auditor import APISentinelAuditor
+from granttrace.config_validator import ConfigValidator
+from granttrace.models import parse_operation_key
+from granttrace.transactions import paths_collide, prepare_patch
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -49,7 +49,7 @@ class NormalCliConfigValidationTests(unittest.TestCase):
 
         try:
             with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
-                code = main(["--spec", str(ROOT / "openapi.json"), "--config", cfg_path, "--dry-run"])
+                code = main(["--spec", str(ROOT / "examples" / "mock-server" / "openapi.json"), "--config", cfg_path, "--dry-run"])
             self.assertEqual(code, 2)
         finally:
             Path(cfg_path).unlink(missing_ok=True)
@@ -69,7 +69,7 @@ class NormalCliConfigValidationTests(unittest.TestCase):
 
         try:
             with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
-                code = main(["--spec", str(ROOT / "openapi.json"), "--config", cfg_path, "--dry-run"])
+                code = main(["--spec", str(ROOT / "examples" / "mock-server" / "openapi.json"), "--config", cfg_path, "--dry-run"])
             self.assertEqual(code, 2)
         finally:
             Path(cfg_path).unlink(missing_ok=True)
@@ -83,7 +83,7 @@ class NormalCliConfigValidationTests(unittest.TestCase):
 
         try:
             with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
-                code = main(["--spec", str(ROOT / "openapi.json"), "--config", cfg_path, "--dry-run"])
+                code = main(["--spec", str(ROOT / "examples" / "mock-server" / "openapi.json"), "--config", cfg_path, "--dry-run"])
             self.assertEqual(code, 2)
         finally:
             Path(cfg_path).unlink(missing_ok=True)
@@ -96,7 +96,7 @@ class NormalCliConfigValidationTests(unittest.TestCase):
         try:
             with patch("urllib.request.OpenerDirector.open", side_effect=AssertionError("network forbidden")):
                 with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
-                    code = main(["--spec", str(ROOT / "openapi.json"), "--config", cfg_path])
+                    code = main(["--spec", str(ROOT / "examples" / "mock-server" / "openapi.json"), "--config", cfg_path])
                 self.assertEqual(code, 2)
         finally:
             Path(cfg_path).unlink(missing_ok=True)
@@ -104,7 +104,7 @@ class NormalCliConfigValidationTests(unittest.TestCase):
     def test_main_rejects_invalid_cli_write_endpoint(self):
         with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
             code = main([
-                "--spec", str(ROOT / "openapi.json"),
+                "--spec", str(ROOT / "examples" / "mock-server" / "openapi.json"),
                 "--dry-run",
                 "--write-endpoint", "patch /api/users/{id}"  # lowercase method
             ])
@@ -116,7 +116,7 @@ class AuthHeaderConsistencyTests(unittest.TestCase):
 
     def setUp(self):
         self.auditor = APISentinelAuditor(
-            spec_path=str(ROOT / "openapi.json"),
+            spec_path=str(ROOT / "examples" / "mock-server" / "openapi.json"),
             target_base_url="http://127.0.0.1:8080",
         )
 
@@ -149,7 +149,7 @@ class AuthHeaderConsistencyTests(unittest.TestCase):
     def test_custom_auth_headers_recognized_consistently(self):
         custom_header = "X-Internal-Gateway-Key"
         auditor_custom = APISentinelAuditor(
-            spec_path=str(ROOT / "openapi.json"),
+            spec_path=str(ROOT / "examples" / "mock-server" / "openapi.json"),
             target_base_url="http://127.0.0.1:8080",
             identities_config={
                 "owner": {"token": "Bearer O", "auth_header_names": [custom_header]},
@@ -213,7 +213,7 @@ class OperationKeyStrictFormattingTests(unittest.TestCase):
             }
         }
         auditor = APISentinelAuditor(
-            spec_path=str(ROOT / "openapi.json"),
+            spec_path=str(ROOT / "examples" / "mock-server" / "openapi.json"),
             target_base_url="http://127.0.0.1:8080",
             readback_config=config_readbacks,
             write_allowlist=["PATCH /api/users/{user_id}/settings"],

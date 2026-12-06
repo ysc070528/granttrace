@@ -6,9 +6,9 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from core.auditor import APISentinelAuditor
-from core.models import HTTPResult, strict_json_loads
-from core.transactions import prepare_patch
+from granttrace.auditor import APISentinelAuditor
+from granttrace.models import HTTPResult, strict_json_loads
+from granttrace.transactions import prepare_patch
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -27,7 +27,7 @@ class StrictReadbackTests(unittest.TestCase):
         mapping = {"method": "GET", "path": endpoint["path"], "field_map": {"role": "role"},
                    "consistency": "strong", "readback_attempts": 1, "readback_delay": 0}
         auditor = APISentinelAuditor(
-            str(ROOT / "openapi.json"), "http://127.0.0.1:8080", request_delay=0,
+            str(ROOT / "examples" / "mock-server" / "openapi.json"), "http://127.0.0.1:8080", request_delay=0,
             allow_write_tests=True, write_allowlist=["PATCH " + endpoint["path"]],
             readback_config={"PATCH " + endpoint["path"]: mapping}, authorize_unverified_reads=True,
         )
@@ -75,7 +75,7 @@ class StrictReadbackTests(unittest.TestCase):
                                  {"field_map": {"role": "role"}})
         snapshot.document["role"] = "different"
         with patch.object(auditor, "_readback_result", return_value=("readback", HTTPResult(200, json.dumps(before)))), \
-                patch("core.auditor.prepare_patch", return_value=snapshot), \
+                patch("granttrace.auditor.prepare_patch", return_value=snapshot), \
                 patch.object(auditor, "_http_request") as transport:
             auditor.audit_endpoint_mass_assignment(endpoint, [endpoint])
         transport.assert_not_called()

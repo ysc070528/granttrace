@@ -11,9 +11,9 @@ not detection rates: none of these tools was run on the targets of the
 
 ## At a glance
 
-| | GrantTrace (2.8.0) | Autorize | AuthMatrix | ZAP Access Control Testing | Akto |
+| | GrantTrace (3.0.0) | Autorize | AuthMatrix | ZAP Access Control Testing | Akto |
 |---|---|---|---|---|---|
-| Form | Command-line tool (Python 3.9+ & standalone Windows x64 ZIP) | Burp Suite extension | Burp Suite extension | ZAP add-on | API security platform |
+| Form | Command-line tool and GitHub Action (Python 3.10+ & standalone Windows x64 ZIP) | Burp Suite extension | Burp Suite extension | ZAP add-on | API security platform |
 | Where requests come from | An OpenAPI 2.0 / 3.x specification | Traffic of a high-privileged user, proxied through Burp | Requests sent to it from Burp | URLs in ZAP's site tree, within a context | An API inventory from traffic connectors or imported OpenAPI / Postman files |
 | Identities | Owner, Visitor (with a resource of its own) and Anonymous; optional named roles for a role matrix; caller-credential isolation enforced | Low-privileged users' cookies or headers, and optionally unauthenticated | Users assigned to roles | Users of a context | The original user and an "attacker" token |
 | What is expected | Explicit policy: shared or private objects, private field paths, required roles, field rules | Nothing configured; access should be denied | Which roles may make each request | Which users should or should not reach each URL | Defined by each YAML test template |
@@ -26,7 +26,7 @@ not detection rates: none of these tools was run on the targets of the
 
 - **The specification is the input.** GrantTrace needs no browsing session or
   captured traffic: every operation in the OpenAPI document is planned, and
-  `--init-config` drafts what each needs. The flip side is that endpoints
+  `granttrace init` drafts what each needs. The flip side is that endpoints
   missing from the specification are never tested, and each identity's
   resource values must be configured.
 - **Findings need evidence, not a different status code.** A BOLA is
@@ -40,7 +40,7 @@ not detection rates: none of these tools was run on the targets of the
   configuration, so the same scan can run again in CI and a reviewer can see
   what was assumed. Proxy-based tools leave that judgment to the tester while
   testing.
-- **It plans before it sends.** `--validate-config` and `--dry-run` work
+- **It plans before it sends.** `granttrace validate` and `granttrace plan` work
   offline, operations without read evidence (`UNKNOWN`) or whose metadata names
   a side effect (`WRITE`) are skipped before any request, shared caller
   credentials across test identities are refused, and writes against external
@@ -58,7 +58,7 @@ not detection rates: none of these tools was run on the targets of the
   re-authentication with its chains.
 - **Write operations, any HTTP method, or flows across requests:** the Burp
   extensions, ZAP and Akto send whatever their tables, contexts or templates
-  contain. GrantTrace 2.8.0 reads only: GET, plus query-style POST operations
+  contain. GrantTrace 3.0.0 reads only: GET, plus query-style POST operations
   you declare `read_only`.
 - **API discovery from live traffic and a large test library:** Akto builds its
   inventory from traffic connectors and runs templated tests across many

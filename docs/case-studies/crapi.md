@@ -116,7 +116,7 @@ depend on that body:
   location, name and email address, but without a clean anonymous denial BOLA
   stays `SUSPICIOUS`.
 - **Video lookup:** crAPI answers another user's video with 404, and the
-  operation sets [`not_found_is_denial`](../configuration.md#用-404-隐藏他人资源的-api) (Chinese).
+  operation sets [`not_found_is_denial`](../configuration.md#apis-that-hide-other-users-resources-with-404).
   This would be `SECURE`; the anonymous body makes it `SUSPICIOUS`.
 - **Broken Authentication on the vehicle location:** `INCONCLUSIVE`.
 
@@ -179,7 +179,7 @@ check of that scan.
   all 14 remaining GET operations lead with `get_` (including `get_order_byID`
   and `get_report_byID`) and are classified `READ` by default, so all four
   `CONFIRMED` findings reproduce without `read_authorizations`.
-- `--dry-run` sent no requests: the gateway log has no GrantTrace request for
+- The plan (`--dry-run` in 2.8.0) sent no requests: the gateway log has no GrantTrace request for
   it.
 - Each scan sent exactly 43 requests, all GET, according to the gateway log
   filtered by GrantTrace's user agent (30 × 200, 11 × 401, 2 × 404). The
@@ -193,9 +193,10 @@ check of that scan.
 ## Reproduce
 
 Run crAPI only on your own machine. You need Docker with Compose, about 3 GB
-for the images, and GrantTrace 2.8.0 or newer (`python -m pip install
-"granttrace>=2.8.0"`, or `pip install .` in this repository). The helper files
-are in [`examples/crapi/`](../../examples/crapi/).
+for the images, and GrantTrace 3.0.0 or newer (`python -m pip install
+"granttrace>=3.0.0"`, or `pip install .` in this repository; with 2.8.x use the
+flag forms in the [upgrade table](../advanced.md#upgrading-from-2x-to-30)). The
+results above were recorded with 2.8.0. The helper files are in [`examples/crapi/`](../../examples/crapi/).
 
 ```bash
 git clone https://github.com/OWASP/crAPI && git -C crAPI checkout v1.1.6
@@ -206,17 +207,17 @@ docker compose --project-directory crAPI/deploy/docker \
   up -d crapi-web mailhog api.mypremiumdealership.com
 
 cp crAPI/openapi-spec/crapi-openapi-spec.json .
-granttrace --spec crapi-openapi-spec.json --init-config draft.json
+granttrace init --spec crapi-openapi-spec.json draft.json
 python examples/crapi/prepare_config.py http://127.0.0.1:8888 http://127.0.0.1:8025 draft.json crapi.local.json
-granttrace --spec crapi-openapi-spec.json --config crapi.local.json --validate-config
-granttrace --spec crapi-openapi-spec.json --config crapi.local.json --dry-run
-granttrace --spec crapi-openapi-spec.json --config crapi.local.json \
+granttrace validate --spec crapi-openapi-spec.json --config crapi.local.json
+granttrace plan --spec crapi-openapi-spec.json --config crapi.local.json
+granttrace scan --spec crapi-openapi-spec.json --config crapi.local.json \
   --target http://127.0.0.1:8888 --allow-http \
   -o crapi.html --export-json crapi.json --export-sarif crapi.sarif
 
 # Challenge 4's field rules, as a separate scan.
 python examples/crapi/prepare_config.py --post-field-rules http://127.0.0.1:8888 http://127.0.0.1:8025 draft.json posts.local.json
-granttrace --spec crapi-openapi-spec.json --config posts.local.json \
+granttrace scan --spec crapi-openapi-spec.json --config posts.local.json \
   --target http://127.0.0.1:8888 --allow-http \
   -o posts.html --export-json posts.json --export-sarif posts.sarif
 ```

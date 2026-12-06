@@ -5,9 +5,9 @@ import json
 import unittest
 from pathlib import Path
 
-from core.bopla import BOPLAEvidence, validate_bopla_policy
-from core.config_validator import ConfigValidator
-from core.models import HTTPResult, Verdict
+from granttrace.bopla import BOPLAEvidence, validate_bopla_policy
+from granttrace.config_validator import ConfigValidator
+from granttrace.models import HTTPResult, Verdict
 
 
 CANARY = "SYNTHETIC-owner-only-project-note-8314"

@@ -25,9 +25,9 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 from unittest.mock import patch
 
-import api_sentinel
-from core import demo, report_diff
-from core.report_diff import (
+from granttrace import cli as api_sentinel
+from granttrace import demo, report_diff
+from granttrace.report_diff import (
     ComparisonKeyError, ReportError, build_comparison_context, compare_reports, comparison_key_from_environment,
     finding_id, specification_security_schemes, validate_report,
 )
@@ -1557,8 +1557,8 @@ class PrivacyAndHostileInputTests(unittest.TestCase):
         valid = self.write("valid.json", report([bola("CONFIRMED")]))
         plan = {"mode": "DRY_RUN", "operations": [], "results": []}
         cases = {
-            "dry-run plan": (plan, "this is a --dry-run plan"),
-            "plan without a mode": ({"operations": [], "requests_sent": 0}, "this is a --dry-run plan"),
+            "dry-run plan": (plan, "this is an offline plan (granttrace plan or --dry-run)"),
+            "plan without a mode": ({"operations": [], "requests_sent": 0}, "this is an offline plan (granttrace plan or --dry-run)"),
             "sarif": ({"version": "2.1.0", "runs": []}, "this is a SARIF file"),
             "schema": (dict(report([]), report_schema_version=1), "unsupported report_schema_version"),
             "results": (dict(report([]), results={}), "report has no results list"),
@@ -1578,7 +1578,7 @@ class PrivacyAndHostileInputTests(unittest.TestCase):
         with patch.object(Path, "open", side_effect=PermissionError("CANARY-PATH-DETAIL")):
             code, _, stderr = self.call(["diff", str(valid), str(valid)])
         self.assertEqual((code, stderr.strip()), (2, "[ERROR] baseline report: cannot read report (PermissionError)"))
-        with patch("core.report_diff._strict_json", side_effect=MemoryError):
+        with patch("granttrace.report_diff._strict_json", side_effect=MemoryError):
             code, _, stderr = self.call(["diff", str(valid), str(valid)])
         self.assertEqual((code, stderr.strip()), (2, "[ERROR] baseline report: report is too large to process"))
 
@@ -1605,9 +1605,9 @@ class PrivacyAndHostileInputTests(unittest.TestCase):
     def test_the_size_limit_holds_even_if_the_file_grows_after_the_check(self):
         valid = self.write("valid.json", report([bola("CONFIRMED")]))
         size = valid.stat().st_size
-        with patch("core.report_diff.MAX_REPORT_BYTES", size - 1):
+        with patch("granttrace.report_diff.MAX_REPORT_BYTES", size - 1):
             self.assertIn("larger than", self.call(["diff", str(valid), str(valid)])[2])
-        with patch("core.report_diff.MAX_REPORT_BYTES", size):
+        with patch("granttrace.report_diff.MAX_REPORT_BYTES", size):
             self.assertEqual(self.call(["diff", str(valid), str(valid)])[0], 0)
         # The reader itself never takes more than the limit: it does not rely on a size reported earlier.
         requested: List[int] = []
@@ -1617,7 +1617,7 @@ class PrivacyAndHostileInputTests(unittest.TestCase):
                 requested.append(-1 if size is None else size)
                 return b"x" * 1000 if size is None or size < 0 else b"x" * size
 
-        with patch("core.report_diff.MAX_REPORT_BYTES", 10), patch.object(Path, "open", return_value=Growing()):
+        with patch("granttrace.report_diff.MAX_REPORT_BYTES", 10), patch.object(Path, "open", return_value=Growing()):
             with self.assertRaises(ReportError) as raised:
                 report_diff.load_report(str(valid))
         self.assertEqual((requested, "larger than" in str(raised.exception)), ([11], True))
@@ -2377,7 +2377,7 @@ class EndToEndTests(unittest.TestCase):
                 with patch("socket.socket", side_effect=failure), \
                         patch("socket.create_connection", side_effect=failure):
                     code, stdout, stderr = self.run_cli(
-                        ["--spec", ROOT / "openapi.json", "--config", ROOT / "config.example.json",
+                        ["--spec", ROOT / "examples" / "mock-server" / "openapi.json", "--config", ROOT / "examples" / "mock-server" / "config.json",
                          "--target", "http://127.0.0.1:9", "-o", self.folder / "r.html"], key=weak)
                     with patch.dict(os.environ, {"GRANTTRACE_COMPARISON_KEY": weak}), \
                             contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(demo_errors):
@@ -2388,7 +2388,7 @@ class EndToEndTests(unittest.TestCase):
                 self.assertFalse((self.folder / "r.html").exists())
                 self.assertFalse((self.folder / "demo").exists())
         # The key is not needed, and not read, for an offline plan.
-        code, _, stderr = self.run_cli(["--spec", ROOT / "openapi.json", "--config", ROOT / "config.example.json",
+        code, _, stderr = self.run_cli(["--spec", ROOT / "examples" / "mock-server" / "openapi.json", "--config", ROOT / "examples" / "mock-server" / "config.json",
                                         "--dry-run"], key="short-key")
         self.assertEqual(code, 0, stderr)
 

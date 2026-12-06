@@ -21,12 +21,12 @@ import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 
-from api_sentinel import main
-from core.auditor import APISentinelAuditor
-from core.config_validator import ConfigValidator
-from core.evidence import safe_diagnostic_value
-from core.models import parse_operation_key
-from core.transactions import path_parts
+from granttrace.cli import main
+from granttrace.auditor import APISentinelAuditor
+from granttrace.config_validator import ConfigValidator
+from granttrace.evidence import safe_diagnostic_value
+from granttrace.models import parse_operation_key
+from granttrace.transactions import path_parts
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -248,7 +248,7 @@ class OperationAndPathConsistencyTests(unittest.TestCase):
 
         # Auditor accepts it
         auditor = APISentinelAuditor(
-            spec_path=str(ROOT / "openapi.json"),
+            spec_path=str(ROOT / "examples" / "mock-server" / "openapi.json"),
             target_base_url="http://127.0.0.1:8080",
             write_allowlist=[valid_key],
         )
@@ -262,7 +262,7 @@ class OperationAndPathConsistencyTests(unittest.TestCase):
 
         with self.assertRaises(ValueError):
             APISentinelAuditor(
-                spec_path=str(ROOT / "openapi.json"),
+                spec_path=str(ROOT / "examples" / "mock-server" / "openapi.json"),
                 target_base_url="http://127.0.0.1:8080",
                 write_allowlist=[bad_key],
             )
@@ -383,12 +383,12 @@ class VersionConsistencyTests(unittest.TestCase):
             with self.assertRaises(SystemExit) as ctx:
                 main(["--version"])
             self.assertEqual(ctx.exception.code, 0)
-        import core
-        self.assertEqual(stdout_buf.getvalue().strip(), f"GrantTrace {core.__version__}")
+        import granttrace
+        self.assertEqual(stdout_buf.getvalue().strip(), f"GrantTrace {granttrace.__version__}")
 
     def test_core_package_version(self):
-        import core
-        self.assertEqual(core.__version__, "2.8.1")
+        import granttrace
+        self.assertEqual(granttrace.__version__, "3.0.0")
 
 
 if __name__ == "__main__":

@@ -31,8 +31,8 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from api_sentinel import main as cli_main  # noqa: E402
-from mock_server.server import TargetMockHandler  # noqa: E402
+from granttrace.cli import main as cli_main  # noqa: E402
+from granttrace.mock_server import TargetMockHandler  # noqa: E402
 
 PROFILE = "GET /api/users/{user_id}/profile"
 ALL = ("--fail-on-new", "--fail-on-coverage-decrease", "--fail-on-not-comparable")
@@ -116,7 +116,7 @@ class Lab:
         GateMockHandler.reset_database()
         path = self.folder / f"{name}.json"
         code, stdout, stderr = call(
-            ["--spec", ROOT / "openapi.json", "--config", ROOT / "config.example.json",
+            ["--spec", ROOT / "examples" / "mock-server" / "openapi.json", "--config", ROOT / "examples" / "mock-server" / "config.json",
              "--target", f"http://127.0.0.1:{self.port}", "--delay", "0", "--timeout", "2",
              "-o", self.folder / f"{name}.html", "--export-json", path],
             {"GRANTTRACE_COMPARISON_KEY": self.key if keyed else None})

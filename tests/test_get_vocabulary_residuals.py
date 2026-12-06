@@ -18,7 +18,7 @@ from __future__ import annotations
 import unittest
 from typing import Any, Dict, Optional
 
-import core.scan_safety as ss
+import granttrace.scan_safety as ss
 
 BASE = "https://api.example.test"
 

@@ -12,7 +12,7 @@ when every member is a standard one carrying a denial, never data.
 import json
 import unittest
 
-from core.diff import ResponseDiffEngine
+from granttrace.diff import ResponseDiffEngine
 
 OWNER = {"book_title": "owner-book", "owner": "alice", "secret": "alice-private-note"}
 VISITOR_SELF = {"book_title": "visitor-book", "owner": "bob", "secret": "bob-private-note"}

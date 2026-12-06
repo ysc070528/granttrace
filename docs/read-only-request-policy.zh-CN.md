@@ -16,7 +16,7 @@ OpenAPI 规范本身、其中的示例值、`enum` 与 `default`、远程 `$ref`
 
 | 层级（`policy_layer`） | 位置 | 检查内容 |
 | --- | --- | --- |
-| 配置校验 | `core.config_validator` | 发包前检查身份凭据隔离、方法改写请求头、只读 POST 请求体 |
+| 配置校验 | `granttrace.config_validator` | 发包前检查身份凭据隔离、方法改写请求头、只读 POST 请求体 |
 | `auditor` | `APISentinelAuditor._http_request` → `_request_risk` 与只读策略门禁 | 方法 Token；GET/HEAD 请求体；路径歧义；规范模板元数据；具体路径；POST `read_only` 声明；写入门禁；GET/HEAD 路由归属与操作级读取决策（子类不可绕过） |
 | `transport_request` | `HttpTransport.request_decision` → `request_refusal_risk` | 方法改写头、GET/HEAD 请求体与分帧头（`Content-Length` / `Transfer-Encoding`）、查询字符串写入开关、POST 请求体写入开关 |
 | `transport_base` | `HttpTransport.request_decision` → `write_authorization_risk` → `read_policy_decision` | 方法 Token；`WriteAuthorization` 单次写授权；路径歧义；固定 `base_url` 下的具体路径动作词 |
@@ -26,7 +26,7 @@ OpenAPI 规范本身、其中的示例值、`enum` 与 `default`、远程 `$ref`
 
 ## 读取分类（`WRITE` / `READ` / `UNKNOWN`）
 
-每个已记录的 GET、HEAD 操作以及声明 `read_only: true` 的 POST，在构造审计器时由 `core.scan_safety.classify_read_operation` 归入三类之一：
+每个已记录的 GET、HEAD 操作以及声明 `read_only: true` 的 POST，在构造审计器时由 `granttrace.scan_safety.classify_read_operation` 归入三类之一：
 
 - **`WRITE`**：命中写入或副作用信号——路径动作词与词表规则、查询字符串或请求体写入开关、方法改写，或 `operationId`、`summary`、`description` 中的写入措辞（`read_only_risk`）。
 - **`READ`**：无任何写入信号，且 `operationId` 提供正面读取证据。`operationId` 在剥离命名空间（如 `repos/get`、`BillingService.getInvoice`、`Orders_GetById`、`VirtualMachines_Get`、`UsersController_findOne`、小写双下划线 `users__get_user`、FastAPI 推荐的 `{tag}-{route_name}` 如 `items-read_items`）并剥离全小写 snake_case 标识符末尾的 FastAPI HTTP 方法后缀（如 `read_item_items__item_id__get`）后，以一致读取动词开头（`get`、`list`、`read`、`fetch`、`find`、`search`、`query`、`show`、`view`、`describe`、`retrieve`、`lookup` / `"look up"`、`browse`、`check`、`count`、`inspect`），或将动作同形词与读取对象搭配（如 `openPrice`、`resolveHostname`）。对于 `read_evidence()`，`summary` 绝不能把 `UNKNOWN` 操作变为读取：它在命中写入或副作用规则时否决，因此名词短语（`"User details"`、`"Health check"`）和以 `return` / `returns` / `download` 开头的摘要保持为 `READ`；当 GET 或 HEAD 的 `operationId` 已以读取动词开头时，不含写入信号的 `summary` 也可用于消解路径中的可解除同形词或单数资源名歧义（记为 `specification_metadata_clearance`）。尾随 HTTP 方法后缀（`nudge_user_users__user_id__get`）或解析器合成的 `operationId`（`get_/x`）绝不算读取证据。
@@ -45,7 +45,7 @@ OpenAPI 规范本身、其中的示例值、`enum` 与 `default`、远程 `$ref`
 
 ### 由 HTTP 方法自动生成的 `operationId`
 
-部分框架仅根据路径与 HTTP 方法拼接 `operationId`（例如 Django REST framework 的 `drf-spectacular` 生成 `<路径>_list` 与 `<路径>_retrieve`），尾部的 `retrieve` 只代表非列表 GET，不能说明视图无副作用。这类操作默认归为 `UNKNOWN`（例如 NetBox 4.7.6 的 307 个 GET 默认发送 0 个），控制台会给出明确说明，`--init-config` 检查清单也会加入 `read_authorization_review.no_read_evidence`。
+部分框架仅根据路径与 HTTP 方法拼接 `operationId`（例如 Django REST framework 的 `drf-spectacular` 生成 `<路径>_list` 与 `<路径>_retrieve`），尾部的 `retrieve` 只代表非列表 GET。自 3.0 起，这类 operationId 在同时满足以下条件时算作读取证据（`operation_id_framework_read_action`）：方法为 GET 或 HEAD；operationId 为小写 snake_case 且恰好以 `_list` 或 `_retrieve` 结尾；后缀之前的每个词都来自该操作自身路径的字面段（`{id}` 等路径参数不算）；并且没有任何写入信号（路径、summary、description 及其他规则仍可否决，例如 `GET /api/orders/{id}/cancel/` 上的 `orders_cancel_retrieve` 仍是 WRITE）。其他后缀（`_create`、`_update`、`_destroy` 等）、大小写混写、含路径以外词语的名称以及 POST 都不受影响。NetBox 4.7.6 的 307 个 GET 因此默认有 304 个为 READ，其余 3 个仍为 `UNKNOWN`。名称完全不含读取动词的生成器仍会让读取操作保持 `UNKNOWN`；没有任何 GET/HEAD 被放行时控制台会给出明确说明，`granttrace init` 生成的检查清单也会加入 `read_authorization_review.no_read_evidence`。
 
 ### 授权来源（`authorization_source`）
 
@@ -56,7 +56,7 @@ OpenAPI 规范本身、其中的示例值、`enum` 与 `default`、远程 `$ref`
 | `operator_authorization` | 配置中的 `read_authorizations` 单项授权 |
 | `operator_blanket` | `--authorize-unverified-reads` 批量授权 |
 
-`--dry-run` 计划与 JSON 报告顶层的 `read_authorization` 会完整记录每个读取操作的分类与来源，并在 `unverified_authorized` 中列出所有非 `policy:read_evidence` 放行的操作及实际尝试请求数，控制台与 HTML 报告也会同步展示，确保没有任何未核验读取被静默发出。
+`granttrace plan` 计划与 JSON 报告顶层的 `read_authorization` 会完整记录每个读取操作的分类与来源，并在 `unverified_authorized` 中列出所有非 `policy:read_evidence` 放行的操作及实际尝试请求数，控制台与 HTML 报告也会同步展示，确保没有任何未核验读取被静默发出。
 
 ## 路径、词表与动作开关要点
 
@@ -71,7 +71,7 @@ OpenAPI 规范本身、其中的示例值、`enum` 与 `default`、远程 `$ref`
 
 ## 已知边界
 
-1. **静态请求检查无法证明服务端无副作用**：规范措辞不可信；标记为 `READ` 的 `getReport` 或操作员声明 `read_only: true` 的 POST（M5）若在服务端内部修改状态，客户端静态策略无法预知。在共享或生产相关环境扫描前请务必先审阅 `--dry-run` 计划。
+1. **静态请求检查无法证明服务端无副作用**：规范措辞不可信；标记为 `READ` 的 `getReport` 或操作员声明 `read_only: true` 的 POST（M5）若在服务端内部修改状态，客户端静态策略无法预知。在共享或生产相关环境扫描前请务必先审阅 `granttrace plan` 生成的计划。
 2. **启发式词表的覆盖边界**：词表和同形词表之外的自定义动作词、被动语态描述的写入（如 `"The job is permanently deleted"`）、较早路径段中的裸同形词（如 `/close/{id}/confirmation`）或无限定词的变形词可能无法识别；反之，保守规则也会跳过部分合法只读接口（如 `GET /gists/{id}/star`、`GET /dns/resolve`、`GET /repos/{owner}/{repo}/pulls/{n}/merge`），确认只读后可通过 `read_authorizations` 放行。
-3. **前缀式方法生成器的特例**：若 `drf-spectacular` 配置了非默认的 `OPERATION_ID_METHOD_POSITION = "PRE"` 生成 `retrieve_<path>`，前缀读取动词仍会被计为读取证据。
+3. **方法生成器命名的特例**：若 `drf-spectacular` 配置了非默认的 `OPERATION_ID_METHOD_POSITION = "PRE"` 生成 `retrieve_<path>`，前缀读取动词仍会被计为读取证据；默认的后缀形式 `<路径词>_list` / `<路径词>_retrieve` 只在上文的路径词规则下计为读取证据。两者都只说明生成器看到了 GET，不能证明视图没有副作用。
 4. **认证失败与授权拒绝的证据边界**：认证失败不是策略拒绝，但只有在证明服务端接受了被测身份凭据时，拒绝才能支持 `SECURE`。没有同批次有效的 Visitor 自有资源基线时（集合 BOLA、BFLA、RBAC 角色探测及无 `visitor_self` 的 Visitor BOPLA），`401`、与 Anonymous 相同的拒绝（含剥离 `request_id` / `trace_id` / `timestamp` 后的 HTTP 401/403/404 与 HTTP 200 软拒绝 JSON 信封及 RFC 9457 问题详情），或不可判定的 Anonymous 对照，均记为 `INCONCLUSIVE`；即使有有效的自有资源基线，跨资源请求返回 `401` 也一律记为 `INCONCLUSIVE`（发送顺序为 Owner → Visitor 跨资源 → Anonymous → Visitor 自有资源）。启用 `identity_isolation.shared_gateway_headers` 且 Anonymous 未携带共享网关头时，`BROKEN_AUTH` 与 Anonymous BOPLA 规则同样记为 `INCONCLUSIVE`（`anonymous_without_shared_gateway_header`），且报告注明 `"backend_identity_binding": "unverified"`。

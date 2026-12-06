@@ -12,8 +12,8 @@ import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from core.auditor import APISentinelAuditor
-from core.models import Verdict
+from granttrace.auditor import APISentinelAuditor
+from granttrace.models import Verdict
 
 
 class ProtectedCookieHandler(BaseHTTPRequestHandler):

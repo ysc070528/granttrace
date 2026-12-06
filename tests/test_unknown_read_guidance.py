@@ -1,8 +1,9 @@
 """The console and the --init-config checklist say how to send UNKNOWN reads, and when nothing is read.
 
-Specifications whose operationIds are generated from the HTTP method (drf-spectacular's
-<resource>_list and <resource>_retrieve) have no read evidence, so every GET is UNKNOWN and a scan
-tests none of them. The guidance names both ways to authorize them; it never changes a decision.
+Specifications whose operationIds name no read action (``users_index``, ``userDetails``) have no
+read evidence, so every GET is UNKNOWN and a scan tests none of them. The guidance names both ways
+to authorize them; it never changes a decision. drf-spectacular's ``<path words>_list`` and
+``_retrieve`` are read evidence since 3.0 (DRF_NAMES below).
 """
 
 from __future__ import annotations
@@ -13,7 +14,7 @@ import unittest
 from pathlib import Path
 from typing import Dict, Tuple
 
-from core.config_scaffold import build_config_scaffold
+from granttrace.config_scaffold import build_config_scaffold
 from tests import readonly_round4_support as support
 
 _NO_READS = "documented GET/HEAD operation(s) is allowed, so this scan tests none of them"
@@ -39,16 +40,22 @@ def _spec(paths: Dict[str, Dict[str, object]]) -> Path:
     return spec
 
 
-# drf-spectacular's default naming, with NetBox-style generated descriptions, and one GET whose
-# path names an action: every read is UNKNOWN or WRITE.
+# operationIds that name the resource but no read action, with generated descriptions, and one GET
+# whose path names an action: every read is UNKNOWN or WRITE.
 DRF = {
+    "/api/users/": {"get": _get("users_index", "Get a list of user objects.")},
+    "/api/users/{id}/": {"get": _get("user_details", "Get a user object.")},
+    "/api/payments/{id}/refund/": {"get": _get("payments_refund_retrieve")},
+}
+# drf-spectacular's default naming: read evidence since 3.0; the refund GET stays a WRITE.
+DRF_NAMES = {
     "/api/users/": {"get": _get("users_list", "Get a list of user objects.")},
     "/api/users/{id}/": {"get": _get("users_retrieve", "Get a user object.")},
     "/api/payments/{id}/refund/": {"get": _get("payments_refund_retrieve")},
 }
 MIXED = {
     "/api/users/{id}/": {"get": _get("getUser")},
-    "/api/teams/{id}/": {"get": _get("teams_retrieve")},
+    "/api/teams/{id}/": {"get": _get("team_details")},
 }
 ALL_READ = {
     "/api/users/{id}/": {"get": _get("getUser")},
@@ -75,7 +82,7 @@ class ConsoleGuidanceTests(unittest.TestCase):
         self.assertEqual(0, code, err)
         self.assertIn("[INFO] 2 read operation(s) " + _UNKNOWN_REFUSED, err)
         self.assertIn("[WARN] None of the 3 " + _NO_READS, err)
-        self.assertIn("drf-spectacular", err)
+        self.assertIn("does not start with a read verb", err)
         self.assertIn("read_authorizations", err)
         self.assertIn(_HOW_TO_SEND, err)
         self.assertIn("neither releases an operation with a write signal", err)
@@ -100,8 +107,17 @@ class ConsoleGuidanceTests(unittest.TestCase):
         self.assertIn("Read authorized without read evidence: GET /api/users/", err)
         self.assertNotIn("Read authorized without read evidence: GET /api/payments/{id}/refund/", err)
 
+    def test_drf_spectacular_names_are_read_and_the_action_path_stays_refused(self) -> None:
+        code, err = _dry_run(DRF_NAMES)
+        self.assertEqual(0, code, err)
+        self.assertNotIn(_UNKNOWN_REFUSED, err)
+        self.assertNotIn(_NO_READS, err)
+        review = ChecklistGuidanceTests().review(DRF_NAMES)
+        self.assertEqual([], review["pending"])
+        self.assertEqual(["GET /api/payments/{id}/refund/"], [item["operation"] for item in review["not_releasable"]])
+
     def test_no_unknown_read_prints_nothing(self) -> None:
-        for paths in (ALL_READ, ONLY_WRITE):
+        for paths in (ALL_READ, ONLY_WRITE, DRF_NAMES):
             with self.subTest(paths=sorted(paths)):
                 _, err = _dry_run(paths)
                 self.assertNotIn(_UNKNOWN_REFUSED, err)
@@ -118,7 +134,7 @@ class ChecklistGuidanceTests(unittest.TestCase):
         review = self.review(DRF)
         note = review.get("no_read_evidence")
         self.assertIsInstance(note, str)
-        self.assertIn("drf-spectacular", note)
+        self.assertIn("does not start with a read verb", note)
         self.assertIn("--authorize-unverified-reads", note)
         self.assertIn("not_releasable", note)
         self.assertEqual(["GET /api/payments/{id}/refund/"], [item["operation"] for item in review["not_releasable"]])

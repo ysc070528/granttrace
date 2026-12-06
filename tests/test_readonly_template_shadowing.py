@@ -9,7 +9,7 @@ literally was refused.
 
 Every scenario drives the real auditor, transport or CLI against a loopback
 server that records each request that actually arrives. The server's oracle is
-independent of ``core.scan_safety``: it decodes and splits the received target
+independent of ``granttrace.scan_safety``: it decodes and splits the received target
 itself and flags a request whose path segment starts with an action word that
 the v2.7.1 read-only vocabulary already refuses in a literal GET path. Nothing
 here contacts a host other than 127.0.0.1.
@@ -31,11 +31,11 @@ from typing import Any, Dict, List, Optional, Tuple
 from unittest.mock import patch
 from urllib.parse import quote, unquote, urlsplit
 
-from api_sentinel import main
-from core.auditor import APISentinelAuditor
-from core.models import HTTPResult
-from core.parameters import ParameterSerializationError
-from core.transport import HttpTransport, WriteAuthorization
+from granttrace.cli import main
+from granttrace.auditor import APISentinelAuditor
+from granttrace.models import HTTPResult
+from granttrace.parameters import ParameterSerializationError
+from granttrace.transport import HttpTransport, WriteAuthorization
 
 # ---------------------------------------------------------------------------
 # Independent loopback oracle
@@ -731,7 +731,7 @@ class ConcretePolicyHelperTests(unittest.TestCase):
     """Contract of the shared helpers that the auditor and the transport both use."""
 
     def test_concrete_path_risk_applies_only_to_read_methods(self) -> None:
-        from core.scan_safety import concrete_path_risk
+        from granttrace.scan_safety import concrete_path_risk
 
         for method in ("GET", "head", "POST"):
             with self.subTest(method=method):
@@ -744,7 +744,7 @@ class ConcretePolicyHelperTests(unittest.TestCase):
         self.assertEqual(concrete_path_risk("", "/reports/delete")["safety_signal"], "method")
 
     def test_concrete_request_risk_refuses_unparseable_urls(self) -> None:
-        from core.scan_safety import concrete_request_risk
+        from granttrace.scan_safety import concrete_request_risk
 
         for url in ("http://[::1/reports/summary", None, 12):
             with self.subTest(url=url):
@@ -757,7 +757,7 @@ class ConcretePolicyHelperTests(unittest.TestCase):
         # v2.7.1 refused an undocumented literal path with read_only_risk, which
         # reads the decoded path without brace groups. Whatever that rule refuses,
         # the concrete check must refuse too, for values and literal paths alike.
-        from core.scan_safety import concrete_path_risk, read_only_risk
+        from granttrace.scan_safety import concrete_path_risk, read_only_risk
 
         values = sorted(ORACLE_ACTIONS) + list(POLYSEMOUS_VALUES) + [
             "DELETE", "deleteAll", "delete-all", "delete ", "monthly/delete", "summary;delete", "{x}delete",
@@ -779,7 +779,7 @@ class ConcretePolicyHelperTests(unittest.TestCase):
             self.assertIsNotNone(concrete_path_risk("GET", path), path)
 
     def test_relative_request_path_strips_only_a_whole_segment_base_prefix(self) -> None:
-        from core.scan_safety import concrete_request_risk, relative_request_path
+        from granttrace.scan_safety import concrete_request_risk, relative_request_path
 
         base = "http://127.0.0.1:8080/api/v1"
         self.assertEqual(relative_request_path(base + "/reports/1", base), "/reports/1")

@@ -6,15 +6,14 @@ Everyone taking part in this project is expected to follow the
 [Code of Conduct](CODE_OF_CONDUCT.md). Report security problems in GrantTrace
 privately, as described in [SECURITY.md](SECURITY.md), not in a public issue.
 
-The command-line module is still `api_sentinel.py` and the auditor class
-`APISentinelAuditor`, names from the project's earlier days. They stay as they
-are for `2.x` compatibility (`granttrace` also provides a public `import granttrace`
-and `python -m granttrace` namespace shim that re-exports them). `test_suite.py`
-in the repository root is an optional standalone stress harness against a manually
-started local mock server (`python mock_server/server.py`); the automated
-regression suite lives under `tests/`.
+All code lives in the `granttrace` package: `granttrace/cli.py` is the command
+line, `granttrace/auditor.py` the scan engine (its class keeps the early name
+`APISentinelAuditor`; `granttrace.GrantTraceAuditor` is the public alias) and
+`granttrace/mock_server.py` the local mock target used by the tests
+(`python -m granttrace.mock_server`, with the specification and configuration in
+`examples/mock-server/`). The regression suite lives under `tests/`.
 
-Use Python 3.9 or newer. Create a branch from the latest `main`, then install
+Use Python 3.10 or newer. Create a branch from the latest `main`, then install
 the development dependencies:
 
 ```bash
@@ -105,9 +104,30 @@ change to what a scan reports fails them on purpose:
   ```
 
 - `scripts/verify_pr43_integration.py` pins the source of seven write-safety
-  methods in `core/auditor.py`, listed in its `PR42_METHOD_SHA256`; changing
+  methods in `granttrace/auditor.py`, listed in its `PR42_METHOD_SHA256`; changing
   any of them fails CI. `tests/test_module_boundaries.py` fails when production
   code uses another module's private member: make the helper public instead.
+
+## Versioning
+
+GrantTrace follows [Semantic Versioning](https://semver.org/) from 3.0.0 on. The
+public interface is the command line (commands, options, exit codes), the
+configuration format, the JSON report (`report_schema_version`), the comparison
+JSON (`comparison_schema_version`), SARIF output and the names exported by
+`import granttrace`.
+
+- **Major** (4.0.0): an existing command, option or configuration key is removed
+  or changes meaning; a configuration that passed validation is refused; a field
+  of a JSON report is removed or changes type; an exit code changes meaning.
+- **Minor** (3.1.0): new commands, options, checks, configuration keys or
+  additive report fields; a check that becomes more conservative.
+- **Patch** (3.0.1): bug fixes that keep the interface.
+
+Security is the exception: a fix that makes GrantTrace send fewer requests, or
+turns a result that was wrongly `SECURE` or `CONFIRMED` into `INCONCLUSIVE`, may
+ship in a minor or patch release. The changelog then lists it under
+**Upgrade notes** with what to change. Internal modules (anything not exported
+by `granttrace/__init__.py`) can change in any release.
 
 ## Branch naming
 

@@ -28,11 +28,11 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
-import api_sentinel
-from core.authorization import CREDENTIAL_NOT_SHOWN_REASON, AuthorizationEvidence
-from core.bopla import BOPLAEvidence
-from core.diff import ResponseDiffEngine
-from core.models import HTTPResult, Verdict
+from granttrace import cli as api_sentinel
+from granttrace.authorization import CREDENTIAL_NOT_SHOWN_REASON, AuthorizationEvidence
+from granttrace.bopla import BOPLAEvidence
+from granttrace.diff import ResponseDiffEngine
+from granttrace.models import HTTPResult, Verdict
 
 TOKENS = {
     "owner": "Bearer ownerJwt-cred-1111aaaa",
@@ -396,7 +396,8 @@ class RequestOrderDocumentationTests(unittest.TestCase):
         return " ".join((Path(__file__).resolve().parents[1] / name).read_text(encoding="utf-8").split())
 
     def test_the_documents_match_the_request_order_and_the_401_rule(self) -> None:
-        configuration = self.read("docs/configuration.md")
+        configuration = self.read("docs/configuration.zh-CN.md")
+        configuration_en = self.read("docs/configuration.md")
         policy = self.read("docs/read-only-request-policy.md")
         changelog = self.read("CHANGELOG.md").split("## 2.7.1")[0]
         self.assertNotIn("自有资源基线之后才失效", configuration)
@@ -405,6 +406,10 @@ class RequestOrderDocumentationTests(unittest.TestCase):
         self.assertIn("Owner, the Visitor's cross-resource request, Anonymous, the Visitor's own-resource baseline",
                       policy)
         self.assertIn("跨资源请求得到 401 时，无论自有资源基线如何都记为 `INCONCLUSIVE`", configuration)
+        self.assertIn("Owner, the Visitor's cross-resource request, Anonymous, the Visitor's own-resource baseline",
+                      configuration_en)
+        self.assertIn("with 401 is `INCONCLUSIVE` (`subject_denied_with_401`) whatever its own-resource baseline shows",
+                      configuration_en)
         self.assertIn("answered with 401 is INCONCLUSIVE whatever its own-resource baseline shows", policy)
         self.assertNotIn("object BOLA and field rules with a Visitor own-resource baseline are unchanged", changelog)
         self.assertIn("answered with 401 is INCONCLUSIVE whatever its own-resource baseline shows", changelog)
@@ -734,7 +739,7 @@ class EvaluatorTests(unittest.TestCase):
 
     def test_auditor_bopla_visitor_tracks_anonymous_dependency_without_self_baseline(self) -> None:
         from unittest.mock import patch
-        from core.auditor import APISentinelAuditor
+        from granttrace.auditor import APISentinelAuditor
 
         folder = Path(tempfile.mkdtemp(prefix="gt-bopla-anon-dep-"))
         self.addCleanup(lambda: __import__("shutil").rmtree(folder, ignore_errors=True))

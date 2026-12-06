@@ -9,12 +9,12 @@ from email.message import Message
 from pathlib import Path
 from unittest.mock import patch
 
-from api_sentinel import main
-from core.auditor import APISentinelAuditor
-from core.models import HTTPResult
-from core.models import json_values_equal
-from core.transactions import prepare_patch
-from core.diff import ResponseDiffEngine
+from granttrace.cli import main
+from granttrace.auditor import APISentinelAuditor
+from granttrace.models import HTTPResult
+from granttrace.models import json_values_equal
+from granttrace.transactions import prepare_patch
+from granttrace.diff import ResponseDiffEngine
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -49,7 +49,7 @@ class TransactionHardeningTests(unittest.TestCase):
         mapping = {"path": "/users/{user_id}", "field_map": field_map or {"role": "role"},
                    "readback_attempts": 1, "readback_delay": 0, "consistency": consistency}
         auditor = APISentinelAuditor(
-            str(ROOT / "openapi.json"), "http://127.0.0.1:8080", request_delay=0,
+            str(ROOT / "examples" / "mock-server" / "openapi.json"), "http://127.0.0.1:8080", request_delay=0,
             allow_write_tests=True, write_allowlist=["PATCH /users/{user_id}", "PATCH /later"],
             readback_config={"PATCH /users/{user_id}": mapping, "PATCH /later": mapping}, authorize_unverified_reads=True,
         )
@@ -327,17 +327,17 @@ class IdentityTransportHardeningTests(unittest.TestCase):
             "anonymous": {},
         }
         with self.assertRaises(ValueError):
-            APISentinelAuditor(str(ROOT / "openapi.json"), "http://127.0.0.1", identities_config=identities, authorize_unverified_reads=True)
+            APISentinelAuditor(str(ROOT / "examples" / "mock-server" / "openapi.json"), "http://127.0.0.1", identities_config=identities, authorize_unverified_reads=True)
 
     def test_only_non_auth_headers_are_not_valid_credentials(self):
         with self.assertRaises(ValueError):
-            APISentinelAuditor(str(ROOT / "openapi.json"), "http://127.0.0.1", identities_config={
+            APISentinelAuditor(str(ROOT / "examples" / "mock-server" / "openapi.json"), "http://127.0.0.1", identities_config={
                 "owner": {"headers": {"X-Trace": "a"}},
                 "visitor": {"headers": {"X-Trace": "b"}}, "anonymous": {},
             }, authorize_unverified_reads=True)
 
     def test_custom_auth_header_can_be_explicitly_declared(self):
-        auditor = APISentinelAuditor(str(ROOT / "openapi.json"), "http://127.0.0.1", identities_config={
+        auditor = APISentinelAuditor(str(ROOT / "examples" / "mock-server" / "openapi.json"), "http://127.0.0.1", identities_config={
             "owner": {"headers": {"X-Session": "a"}, "auth_header_names": ["X-Session"]},
             "visitor": {"headers": {"x-session": "b"}}, "anonymous": {},
         }, authorize_unverified_reads=True)
@@ -365,7 +365,7 @@ class IdentityTransportHardeningTests(unittest.TestCase):
             def _authoritative_patch_state(self, ep, mutation_url, readback):
                 return {"role": "user"}
 
-        auditor = StateAuthorityAuditor(str(ROOT / "openapi.json"), "http://127.0.0.1", request_delay=0,
+        auditor = StateAuthorityAuditor(str(ROOT / "examples" / "mock-server" / "openapi.json"), "http://127.0.0.1", request_delay=0,
                                         allow_write_tests=True,
                                         write_allowlist=["PATCH /api/users/{user_id}/settings"], authorize_unverified_reads=True)
         with patch.object(auditor._transport.opener, "open", return_value=Response()) as opener:
@@ -436,7 +436,7 @@ class CliHardeningTests(unittest.TestCase):
                     "method": "GET", "path": "/narrow-readback", "field_map": {"role": "role"},
                 }},
             }), encoding="utf-8")
-            with patch("api_sentinel.APISentinelAuditor") as auditor, redirect_stdout(io.StringIO()):
+            with patch("granttrace.cli.APISentinelAuditor") as auditor, redirect_stdout(io.StringIO()):
                 auditor.return_value.build_plan.return_value = {"mode": "DRY_RUN"}
                 code = main(["--spec", str(spec), "--config", str(config),
                              "--dry-run", "--write-endpoint", "PATCH /narrow"])

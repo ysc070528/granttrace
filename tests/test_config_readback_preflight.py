@@ -13,11 +13,11 @@ from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
-from api_sentinel import main
-from core.auditor import APISentinelAuditor
-from core.config_validator import ConfigValidator
-from core.generator import SmartDataGenerator
-from core.models import HTTPResult
+from granttrace.cli import main
+from granttrace.auditor import APISentinelAuditor
+from granttrace.config_validator import ConfigValidator
+from granttrace.generator import SmartDataGenerator
+from granttrace.models import HTTPResult
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -73,7 +73,7 @@ class ReadbackParameterTests(unittest.TestCase):
         self.assertTrue(ConfigValidator.validate(config).is_valid)
         # Round four: an undocumented GET is sent only as a readback the operator configured, so the
         # auditor is given the configuration the mapping comes from.
-        auditor = APISentinelAuditor(str(ROOT / "openapi.json"), "https://example.invalid",
+        auditor = APISentinelAuditor(str(ROOT / "examples" / "mock-server" / "openapi.json"), "https://example.invalid",
                                      readback_config=config["readbacks"], authorize_unverified_reads=True)
         mapping = config["readbacks"]["PATCH /items/{id}"]
         with patch.object(auditor, "_http_request", return_value=HTTPResult(200, '{}')):
@@ -194,7 +194,7 @@ class SpecAwarePreflightTests(unittest.TestCase):
 
     def test_malformed_config_is_rejected_before_loading_explicit_spec(self):
         self.config.write_text("{ invalid", encoding="utf-8")
-        with patch("api_sentinel.OpenAPIParser", side_effect=AssertionError("Spec loaded first")):
+        with patch("granttrace.cli.OpenAPIParser", side_effect=AssertionError("Spec loaded first")):
             for args in self.modes(self.folder / "missing.json"):
                 with self.subTest(args=args):
                     code, _, error = self.call_cli(args)
@@ -214,7 +214,7 @@ class SpecAwarePreflightTests(unittest.TestCase):
         for overrides in ({"parameters": {"id": {"in": "path"}}}, {"parameters": ["id"]},
                           {"parameter_values": 42}):
             self.config.write_text(json.dumps(readback(**overrides)), encoding="utf-8")
-            with patch("api_sentinel.APISentinelAuditor", side_effect=AssertionError("Auditor created")):
+            with patch("granttrace.cli.APISentinelAuditor", side_effect=AssertionError("Auditor created")):
                 for args in self.modes():
                     with self.subTest(overrides=overrides, args=args):
                         code, _, error = self.call_cli(args)
@@ -223,7 +223,7 @@ class SpecAwarePreflightTests(unittest.TestCase):
 
     def test_cli_write_selection_requires_its_own_readback(self):
         self.config.write_text(json.dumps({"write_allowlist": []}), encoding="utf-8")
-        with patch("api_sentinel.APISentinelAuditor", side_effect=AssertionError("Auditor created")):
+        with patch("granttrace.cli.APISentinelAuditor", side_effect=AssertionError("Auditor created")):
             code, _, error = self.call_cli([
                 "--dry-run", "--config", str(self.config), "--spec", str(self.spec),
                 "--write-endpoint", "PATCH /selected",

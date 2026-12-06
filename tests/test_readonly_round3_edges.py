@@ -16,9 +16,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
-import api_sentinel
-import core.scan_safety as scan_safety
-from core.scan_safety import read_clearance, read_only_risk, read_path_risk, target_path_warnings
+from granttrace import cli as api_sentinel
+import granttrace.scan_safety as scan_safety
+from granttrace.scan_safety import read_clearance, read_only_risk, read_path_risk, target_path_warnings
 
 
 def get(path: str = "/api/items/{id}", summary: str = "", operation_id: str = "getItem", method: str = "GET"):

@@ -5,8 +5,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from core.generator import SchemaGenerationError, SmartDataGenerator as Generator
-from core.parser import OpenAPIParser
+from granttrace.generator import SchemaGenerationError, SmartDataGenerator as Generator
+from granttrace.parser import OpenAPIParser
 
 
 class SchemaRegressionTests(unittest.TestCase):

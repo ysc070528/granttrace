@@ -13,11 +13,11 @@ from http.server import ThreadingHTTPServer
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
-from core import __version__
-from core.parser import OpenAPIParser
-from core.remote_refs import PinnedIPHTTPSConnection, RemoteRefConfig, RemoteRefSession
-from core.reporter import SecurityReportGenerator
-from mock_server.server import TargetMockHandler
+from granttrace import __version__
+from granttrace.parser import OpenAPIParser
+from granttrace.remote_refs import PinnedIPHTTPSConnection, RemoteRefConfig, RemoteRefSession
+from granttrace.reporter import SecurityReportGenerator
+from granttrace.mock_server import TargetMockHandler
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -82,9 +82,9 @@ class ReleaseIdentityTests(unittest.TestCase):
             with tempfile.TemporaryDirectory(prefix="granttrace-cli-default-") as directory:
                 outside = Path(directory)
                 result = subprocess.run(
-                    [sys.executable, str(ROOT / "api_sentinel.py"),
-                     "--spec", str(ROOT / "openapi.json"),
-                     "--config", str(ROOT / "config.example.json"),
+                    [sys.executable, str(ROOT / "granttrace/cli.py"),
+                     "--spec", str(ROOT / "examples" / "mock-server" / "openapi.json"),
+                     "--config", str(ROOT / "examples" / "mock-server" / "config.json"),
                      "--target", f"http://127.0.0.1:{server.server_port}",
                      "--delay", "0", "--export-json", "result.json"],
                     cwd=outside, capture_output=True, text=True, encoding="utf-8",

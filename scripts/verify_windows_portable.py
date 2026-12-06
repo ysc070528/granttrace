@@ -215,8 +215,8 @@ def verify_yaml_plan(executable, directory, environment):
     }), encoding="utf-8")
     plan_path = directory / "portable-plan.json"
     run([
-        executable, "--spec", specification, "--config", configuration,
-        "--dry-run", "--export-json", plan_path,
+        executable, "plan", "--spec", specification, "--config", configuration,
+        "--export-json", plan_path,
     ], directory, environment)
     plan = json.loads(plan_path.read_text(encoding="utf-8"))
     require(

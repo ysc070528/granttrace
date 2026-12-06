@@ -18,8 +18,8 @@ from __future__ import annotations
 import unittest
 from urllib.parse import quote
 
-import core.scan_safety as scan_safety
-from core.scan_safety import (
+import granttrace.scan_safety as scan_safety
+from granttrace.scan_safety import (
     concrete_path_risk,
     concrete_request_risk,
     query_write_risk,

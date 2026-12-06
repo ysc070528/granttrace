@@ -20,9 +20,9 @@ from pathlib import Path
 from typing import Callable
 from unittest.mock import patch
 
-from core.auditor import APISentinelAuditor
-from core.models import Verdict
-from core.remote_refs import (
+from granttrace.auditor import APISentinelAuditor
+from granttrace.models import Verdict
+from granttrace.remote_refs import (
     PinnedIPHTTPSConnection,
     RemoteRefConfig,
     RemoteRefFetcher,
@@ -78,7 +78,7 @@ class FetchHarness(unittest.TestCase):
         config = RemoteRefConfig.create(
             allow_remote_refs=True, remote_ref_hosts=["schemas.example.com"], timeout=timeout,
         )
-        with patch("core.remote_refs.resolve_safe_ips", return_value=["93.184.216.34"]), \
+        with patch("granttrace.remote_refs.resolve_safe_ips", return_value=["93.184.216.34"]), \
                 patch.object(PinnedIPHTTPSConnection, "connect", plain_connect):
             return RemoteRefFetcher(config).fetch_document("https://schemas.example.com/models.json")
 
@@ -135,8 +135,8 @@ class AbsoluteDeadlineTests(FetchHarness):
             allow_remote_refs=True, remote_ref_hosts=["schemas.example.com"], timeout=TIMEOUT,
         )
         started = time.perf_counter()
-        with patch("core.remote_refs.resolve_safe_ips", return_value=["93.184.216.34"]), \
-                patch("core.remote_refs.socket.create_connection", side_effect=to_local_server):
+        with patch("granttrace.remote_refs.resolve_safe_ips", return_value=["93.184.216.34"]), \
+                patch("granttrace.remote_refs.socket.create_connection", side_effect=to_local_server):
             with self.assertRaisesRegex(RemoteRefLimitExceededError, "(?i)time(out|d out)"):
                 RemoteRefFetcher(config).fetch_document("https://schemas.example.com/models.json")
         self.assertLess(time.perf_counter() - started, TIMEOUT + DEADLINE_MARGIN)

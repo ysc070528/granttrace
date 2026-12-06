@@ -6,10 +6,10 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from core.auditor import APISentinelAuditor
-from core.generator import SmartDataGenerator
-from core.models import HTTPResult
-from core.parameters import (
+from granttrace.auditor import APISentinelAuditor
+from granttrace.generator import SmartDataGenerator
+from granttrace.models import HTTPResult
+from granttrace.parameters import (
     ParameterSerializationError,
     normalize_parameter_value,
     serialize_path_parameter,

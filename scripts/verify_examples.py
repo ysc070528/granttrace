@@ -33,9 +33,9 @@ def working_directory(path):
 def main():
     import yaml
 
-    from core import __version__
-    from api_sentinel import main as cli_main
-    from mock_server.server import TargetMockHandler
+    from granttrace import __version__
+    from granttrace.cli import main as cli_main
+    from granttrace.mock_server import TargetMockHandler
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -55,14 +55,14 @@ def main():
             yaml_spec = Path(directory) / "openapi.yaml"
             yaml_spec.write_text(
                 yaml.safe_dump(
-                    json.loads((ROOT / "openapi.json").read_text(encoding="utf-8")),
+                    json.loads((ROOT / "examples" / "mock-server" / "openapi.json").read_text(encoding="utf-8")),
                     allow_unicode=True,
                 ),
                 encoding="utf-8",
             )
             for name, spec, active in (
-                ("readonly", ROOT / "openapi.json", False),
-                ("active-json", ROOT / "openapi.json", True),
+                ("readonly", ROOT / "examples" / "mock-server" / "openapi.json", False),
+                ("active-json", ROOT / "examples" / "mock-server" / "openapi.json", True),
                 ("active-yaml", yaml_spec, True),
             ):
                 before = copy.deepcopy(TargetMockHandler.DATABASE)
@@ -74,7 +74,7 @@ def main():
                 command = [
                     "--spec", str(spec),
                     "--target", f"http://127.0.0.1:{server.server_port}",
-                    "--config", str(ROOT / "config.example.json"),
+                    "--config", str(ROOT / "examples" / "mock-server" / "config.json"),
                     "--delay", "0",
                     "--export-json", str(report),
                 ]
@@ -166,7 +166,7 @@ def update_examples():
     verified rollback. The external CLI scans above stop PATCH checks before any
     write, so they cannot show a complete report.
     """
-    from core.demo import run_demo
+    from granttrace.demo import run_demo
 
     with tempfile.TemporaryDirectory() as directory:
         with contextlib.redirect_stdout(io.StringIO()):

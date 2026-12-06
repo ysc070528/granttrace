@@ -4,7 +4,7 @@ import json
 import unittest
 from urllib.parse import parse_qs, quote, urlsplit
 
-from core.evidence import (
+from granttrace.evidence import (
     MAX_TOTAL_TEXT_CHARS,
     body_sha256,
     redact_payload,

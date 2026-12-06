@@ -17,9 +17,9 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 from unittest.mock import patch
 
-from core.auditor import APISentinelAuditor
-from core.models import HTTPResult
-from core.parameters import ParameterSerializationError
+from granttrace.auditor import APISentinelAuditor
+from granttrace.models import HTTPResult
+from granttrace.parameters import ParameterSerializationError
 
 PATH = "/api/v1/records/rec-1"
 STATE = {"id": "rec-1", "title": "original", "role": "reader", "is_admin": False}

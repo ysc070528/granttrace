@@ -14,10 +14,10 @@ import threading
 import unittest
 from pathlib import Path
 
-from core.auditor import APISentinelAuditor
-from core.diff import ResponseDiffEngine
-from core.parameters import ParameterSerializationError, normalize_parameter_value
-from core.remote_refs import PinnedIPHTTPSConnection, _verified_tls_context
+from granttrace.auditor import APISentinelAuditor
+from granttrace.diff import ResponseDiffEngine
+from granttrace.parameters import ParameterSerializationError, normalize_parameter_value
+from granttrace.remote_refs import PinnedIPHTTPSConnection, _verified_tls_context
 
 
 IDENTITIES = {

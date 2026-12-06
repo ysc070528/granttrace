@@ -19,8 +19,9 @@
 # * Keep the GrantTrace configuration (test identities, policies, resource
 #   values) on the base branch. Both scans read it from there, so a pull request
 #   cannot change the rules it is judged by. Test accounts belong to the test
-#   service; if they are real credentials, write the configuration from a secret
-#   at run time and never commit it.
+#   service. If they are real credentials, keep them out of the file: write
+#   "token": "Bearer ${OWNER_TOKEN}" in the configuration and pass OWNER_TOKEN
+#   from a secret in the scan step's env. Never commit a credential.
 # * Code from the pull request runs on this runner. Run the service in a
 #   container without the workspace mounted, give the comparison key only to
 #   the scan steps, and require approval for workflows from outside
@@ -68,7 +69,7 @@ jobs:
 
       - name: Install GrantTrace
         # Pin the release you reviewed; the gate needs a release that includes it.
-        run: python -m pip install "granttrace==2.8.1"
+        run: python -m pip install "granttrace==3.0.0"
 
       - name: Start the base version of the API
         working-directory: base
@@ -83,7 +84,7 @@ jobs:
         env:
           GRANTTRACE_COMPARISON_KEY: ${{ secrets.GRANTTRACE_COMPARISON_KEY }}
         run: >
-          granttrace --spec base/openapi.yaml --config base/granttrace.config.json
+          granttrace scan --spec base/openapi.yaml --config base/granttrace.config.json
           --target http://127.0.0.1:8080
           --export-json "$RUNNER_TEMP/baseline.json" -o "$RUNNER_TEMP/baseline.html"
 
@@ -102,7 +103,7 @@ jobs:
           GRANTTRACE_COMPARISON_KEY: ${{ secrets.GRANTTRACE_COMPARISON_KEY }}
         # The specification comes from the pull request, the configuration from the base branch.
         run: >
-          granttrace --spec head/openapi.yaml --config base/granttrace.config.json
+          granttrace scan --spec head/openapi.yaml --config base/granttrace.config.json
           --target http://127.0.0.1:8080
           --export-json "$RUNNER_TEMP/current.json" -o "$RUNNER_TEMP/current.html"
 

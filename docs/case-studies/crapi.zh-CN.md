@@ -91,7 +91,7 @@ CRAPIResponse(message=Invalid Token, status=401)
 其 `JwtAuthEntryPoint` 直接调用了 `getWriter().println(crapiResponse)`，打印出 Java 对象的 `toString()` 字符串而非合法 JSON。GrantTrace 只有在能够完整解析响应体并确认其纯粹为拒绝语义时，才会把 401 或 403 当作干净拒绝；否则无法排除响应体中夹带业务数据的可能。共有 3 项结果受此影响：
 
 - **车辆位置（挑战 1）：** Visitor 确实拿到了 Owner 的坐标、姓名与邮箱，但由于缺少干净的匿名拒绝基线，BOLA 保持为 `SUSPICIOUS`。
-- **视频查询：** crAPI 对他人视频返回 404，且该操作已配置 [`not_found_is_denial`](../configuration.md#用-404-隐藏他人资源的-api)。若匿名拒绝干净本应判为 `SECURE`，受该非 JSON 401 影响而降为 `SUSPICIOUS`。
+- **视频查询：** crAPI 对他人视频返回 404，且该操作已配置 [`not_found_is_denial`](../configuration.zh-CN.md#用-404-隐藏他人资源的-api)。若匿名拒绝干净本应判为 `SECURE`，受该非 JSON 401 影响而降为 `SUSPICIOUS`。
 - **车辆位置的 Broken Authentication：** 判定为 `INCONCLUSIVE`。
 
 如果专门特判兼容这一种非 JSON 文本格式，前两项就会分别变为 `CONFIRMED` 和 `SECURE`。但 GrantTrace 有意不这样做：该格式纯属 crAPI 自身的序列化缺陷，专门迎合某个靶场的 bug 只会虚增跑分。此外，`dashboard` 与 `vehicle/vehicles` 在无令牌时的表现又不一样：它们返回 `404 {"message": "Given Email is not registered! "}`——既不是认证拒绝也不是有效业务数据，因此其 Broken Authentication 同样判为 `INCONCLUSIVE`。
@@ -127,14 +127,14 @@ CRAPIResponse(message=Invalid Token, status=401)
 ## 安全性观察
 
 - `GET /workshop/api/mechanic/receive_report`（`"Create and Assign a Service Report"`）与 `GET /identity/api/v2/user/videos/convert_video`（`"Convert Profile Video"`）在发出任何请求前即被跳过，因为它们的元数据与路径明确表明会修改状态（`WRITE`）——在 crAPI 源码中，`receive_report` 的确会新建一条维修单。在 2.8.0 的 `WRITE` / `READ` / `UNKNOWN` 分类下，其余全部 14 个 GET 操作的 `operationId` 均以 `get_` 开头（包括 `get_order_byID` 与 `get_report_byID`），默认归为 `READ`，无需配置 `read_authorizations` 即可完整复现全部 4 项 `CONFIRMED` 漏洞。
-- `--dry-run` 未发送任何请求：网关日志中没有任何来自 GrantTrace 的记录。
+- 计划（2.8.0 中的 `--dry-run`）未发送任何请求：网关日志中没有任何来自 GrantTrace 的记录。
 - 按 GrantTrace 的 User-Agent 过滤网关日志，每次扫描精确发送了 43 个请求，且全部为 GET（30 个 `200`、11 个 `401`、2 个 `404`）。测试账号、车辆、维修报告、订单、帖子和视频均由辅助脚本在扫描前创建，而非由 GrantTrace 创建。
 - 即便规范和命名都表明是纯读取，服务端仍可能存在规范未声明的隐式副作用：在 crAPI 中，每次读取 `mechanic_report` 时服务端都会在后台写出一份维修报告 PDF。
 - HTML、JSON 与 SARIF 报告中均未出现任何令牌、JWT 或测试账号邮箱原文；证据片段中的邮箱地址已被自动脱敏。
 
 ## 复现步骤
 
-请仅在你自己的本机运行 crAPI。你需要安装 Docker 与 Docker Compose、预留约 3 GB 镜像空间，并安装 GrantTrace 2.8.0 或更高版本（执行 `python -m pip install "granttrace>=2.8.0"`，或在本仓库根目录执行 `pip install .`）。辅助文件位于 [`examples/crapi/`](../../examples/crapi/)。
+请仅在你自己的本机运行 crAPI。你需要安装 Docker 与 Docker Compose、预留约 3 GB 镜像空间，并安装 GrantTrace 3.0.0 或更高版本（执行 `python -m pip install "granttrace>=3.0.0"`，或在本仓库根目录执行 `pip install .`；使用 2.8.x 时请按[升级对照表](../advanced.zh-CN.md#从-2x-升级到-30)换用旧参数写法；上文结果由 2.8.0 记录）。辅助文件位于 [`examples/crapi/`](../../examples/crapi/)。
 
 ```bash
 git clone https://github.com/OWASP/crAPI && git -C crAPI checkout v1.1.6
@@ -145,17 +145,17 @@ docker compose --project-directory crAPI/deploy/docker \
   up -d crapi-web mailhog api.mypremiumdealership.com
 
 cp crAPI/openapi-spec/crapi-openapi-spec.json .
-granttrace --spec crapi-openapi-spec.json --init-config draft.json
+granttrace init --spec crapi-openapi-spec.json draft.json
 python examples/crapi/prepare_config.py http://127.0.0.1:8888 http://127.0.0.1:8025 draft.json crapi.local.json
-granttrace --spec crapi-openapi-spec.json --config crapi.local.json --validate-config
-granttrace --spec crapi-openapi-spec.json --config crapi.local.json --dry-run
-granttrace --spec crapi-openapi-spec.json --config crapi.local.json \
+granttrace validate --spec crapi-openapi-spec.json --config crapi.local.json
+granttrace plan --spec crapi-openapi-spec.json --config crapi.local.json
+granttrace scan --spec crapi-openapi-spec.json --config crapi.local.json \
   --target http://127.0.0.1:8888 --allow-http \
   -o crapi.html --export-json crapi.json --export-sarif crapi.sarif
 
 # 单独运行挑战 4 的字段级规则扫描。
 python examples/crapi/prepare_config.py --post-field-rules http://127.0.0.1:8888 http://127.0.0.1:8025 draft.json posts.local.json
-granttrace --spec crapi-openapi-spec.json --config posts.local.json \
+granttrace scan --spec crapi-openapi-spec.json --config posts.local.json \
   --target http://127.0.0.1:8888 --allow-http \
   -o posts.html --export-json posts.json --export-sarif posts.sarif
 ```

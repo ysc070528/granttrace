@@ -14,8 +14,8 @@ from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
-import core.scan_safety as scan_safety
-from core.auditor import APISentinelAuditor
+import granttrace.scan_safety as scan_safety
+from granttrace.auditor import APISentinelAuditor
 from tests import readonly_round4_support as support
 
 

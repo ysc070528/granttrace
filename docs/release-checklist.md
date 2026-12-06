@@ -9,7 +9,7 @@ Use this checklist for the reviewed release commit. Record results in
 
 - [ ] Confirm package, runtime, CLI, reports and Windows distribution versions agree.
 - [ ] Update the changelog and check documentation and download links.
-- [ ] Run the full regression suite on the supported Python matrix.
+- [ ] Run the full regression suite on the supported Python matrix (3.10 to 3.14) and on macOS and Windows.
 - [ ] Run Mypy and Ruff.
 - [ ] Check branch-aware coverage is at least 80%.
 - [ ] Run business scenarios and JSON / YAML example verification.
@@ -31,6 +31,7 @@ and [Windows portable](windows-portable.md).
 - [ ] Verify PyPI Trusted Publishing builds and publishes from the reviewed tag.
 - [ ] Check the PyPI project page, version and long description.
 - [ ] Confirm GitHub / PyPI versions, CLI output and Windows package metadata agree.
+- [ ] Check that `uses: ysc070528/granttrace@vX.Y.Z` runs the action from the new tag (`action.yml`).
 
 ## After release
 

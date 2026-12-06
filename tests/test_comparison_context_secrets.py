@@ -17,12 +17,12 @@ from unittest.mock import patch
 
 from urllib.parse import parse_qs, unquote, urlsplit
 
-import api_sentinel
-from core import demo
-from core.auditor import APISentinelAuditor
-from core.evidence import sanitize_operation_key, sanitize_url
-from core.parser import OpenAPIParser
-from core.report_diff import (
+from granttrace import cli as api_sentinel
+from granttrace import demo
+from granttrace.auditor import APISentinelAuditor
+from granttrace.evidence import sanitize_operation_key, sanitize_url
+from granttrace.parser import OpenAPIParser
+from granttrace.report_diff import (
     build_comparison_context,
     compare_reports,
     diff_main,

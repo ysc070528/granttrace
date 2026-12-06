@@ -1,6 +1,6 @@
 include CHANGELOG.md CODE_OF_CONDUCT.md CODE_OF_CONDUCT.zh-CN.md CONTRIBUTING.md CONTRIBUTING.zh-CN.md SECURITY.md SECURITY.zh-CN.md VERIFICATION.md
-include config.example.json config.schema.json openapi.json test_suite.py
-include core/py.typed granttrace/py.typed
+include config.schema.json
+include granttrace/py.typed
 recursive-include scripts *.py
 recursive-include tests *.py
 recursive-include tests/snapshots *.html *.json *.txt
@@ -11,8 +11,11 @@ prune docs/history
 include docs/assets/report-preview.png docs/assets/report-finding.png
 include README.zh-CN.md
 include examples/README.md examples/README.zh-CN.md examples/sample_report.html examples/sample_result.json
-include examples/github-actions/granttrace-security-gate.yml
+include examples/github-actions/granttrace-security-gate.yml examples/github-actions/granttrace-scan.yml
+include examples/first-operation/openapi.yaml examples/first-operation/config.example.json
 include examples/shared-gateway-key/*.json
+include examples/mock-server/*.json examples/mock-server/README.md
+include action.yml
 recursive-include tests/data *.json
 include tests/data/real_specs/README.md
 recursive-include examples/vampi *.py

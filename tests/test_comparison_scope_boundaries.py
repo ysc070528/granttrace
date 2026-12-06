@@ -24,9 +24,9 @@ from typing import Any, Dict, List, Optional, Tuple
 from unittest.mock import patch
 from urllib.parse import parse_qs, unquote, urlsplit
 
-import api_sentinel
-from core.generator import SmartDataGenerator
-from core.report_diff import build_comparison_context
+from granttrace import cli as api_sentinel
+from granttrace.generator import SmartDataGenerator
+from granttrace.report_diff import build_comparison_context
 
 KEY = "3b8e1d6a9f2c5e7b0d4a8c1f6e3b9d2a5c7f0e4b8d1a6c3f9e2b5d7a0c4f8e1b"
 OWNER, VISITOR = "Bearer OWN-scope-0001", "Bearer VIS-scope-0002"

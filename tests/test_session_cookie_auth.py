@@ -25,11 +25,11 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 from unittest.mock import patch
 
-import api_sentinel
-from core.auditor import APISentinelAuditor
-from core.config_scaffold import DRAFT_KEY, INPUT_PREFIX, build_config_scaffold, config_needs_input
-from core.config_validator import ConfigValidator
-from core.transport import HttpTransport
+from granttrace import cli as api_sentinel
+from granttrace.auditor import APISentinelAuditor
+from granttrace.config_scaffold import DRAFT_KEY, INPUT_PREFIX, build_config_scaffold, config_needs_input
+from granttrace.config_validator import ConfigValidator
+from granttrace.transport import HttpTransport
 
 COOKIE = "SESSIONID"
 SESSIONS = {"owner": "ownerSess-c0ffee01", "visitor": "visitorSess-c0ffee02",

@@ -16,11 +16,11 @@ from pathlib import Path
 from unittest.mock import patch
 from urllib.request import ProxyHandler
 
-import api_sentinel
-from core import __version__, demo
-from core.config_validator import ConfigValidator
-from core.models import HTTPResult
-from mock_server.server import TargetMockHandler
+from granttrace import cli as api_sentinel
+from granttrace import __version__, demo
+from granttrace.config_validator import ConfigValidator
+from granttrace.models import HTTPResult
+from granttrace.mock_server import TargetMockHandler
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -102,7 +102,7 @@ class DemoTests(unittest.TestCase):
         self.assertIsNone(auditor._authoritative_patch_state({}, url, {}))
 
     def test_resources_are_packaged_and_valid_without_credentials(self):
-        assets = resources.files("core.demo_assets")
+        assets = resources.files("granttrace.demo_assets")
         expected = {"openapi.json", "demo-config.json", "mock-data.json"}
         self.assertTrue(expected.issubset({entry.name for entry in assets.iterdir()}))
         for name in expected:
@@ -118,7 +118,7 @@ class DemoTests(unittest.TestCase):
         self.assertEqual(set(database), {"users", "documents", "articles"})
         manifest = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
         self.assertIn("[tool.setuptools.package-data]", manifest)
-        self.assertIn("core.demo_assets", manifest)
+        self.assertIn("granttrace.demo_assets", manifest)
 
     def test_resource_loading_is_independent_of_cwd_and_returns_fresh_data(self):
         expected = demo.load_assets()
@@ -339,7 +339,7 @@ class DemoTests(unittest.TestCase):
 
     def test_real_cli_demo_runs_from_an_empty_directory(self):
         result = subprocess.run(
-            [sys.executable, str(ROOT / "api_sentinel.py"), "demo", "--read-only"],
+            [sys.executable, str(ROOT / "granttrace/cli.py"), "demo", "--read-only"],
             cwd=self.folder, capture_output=True, text=True, encoding="utf-8", timeout=30,
         )
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)

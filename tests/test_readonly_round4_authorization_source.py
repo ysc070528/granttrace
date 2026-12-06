@@ -22,7 +22,7 @@ import unittest
 from pathlib import Path
 from typing import Any, Dict
 
-from core.auditor import APISentinelAuditor
+from granttrace.auditor import APISentinelAuditor
 from tests import readonly_round4_support as support
 
 OPERATIONS = [

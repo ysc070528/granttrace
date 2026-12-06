@@ -3,7 +3,7 @@
 import json
 import unittest
 
-from core.diff import ResponseDiffEngine
+from granttrace.diff import ResponseDiffEngine
 
 
 def response(status, value):

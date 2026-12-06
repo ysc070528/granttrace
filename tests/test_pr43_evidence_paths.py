@@ -6,11 +6,11 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from core.auditor import APISentinelAuditor
-from core.evidence import sanitize_evidence
-from core.models import HTTPResult
-from core.reporter import SecurityReportGenerator
-from core.sarif import SarifReportGenerator
+from granttrace.auditor import APISentinelAuditor
+from granttrace.evidence import sanitize_evidence
+from granttrace.models import HTTPResult
+from granttrace.reporter import SecurityReportGenerator
+from granttrace.sarif import SarifReportGenerator
 
 
 class EvidencePathTests(unittest.TestCase):

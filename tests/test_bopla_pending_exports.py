@@ -11,12 +11,12 @@ from pathlib import Path
 from unittest.mock import patch
 from urllib.parse import urlsplit
 
-import api_sentinel
-from core.auditor import APISentinelAuditor
-from core.models import HTTPResult
-from core.models import Verdict
-from core.reporter import SecurityReportGenerator
-from core.evidence import sanitize_url
+from granttrace import cli as api_sentinel
+from granttrace.auditor import APISentinelAuditor
+from granttrace.models import HTTPResult
+from granttrace.models import Verdict
+from granttrace.reporter import SecurityReportGenerator
+from granttrace.evidence import sanitize_url
 
 
 class PendingPropertyExportTests(unittest.TestCase):
@@ -67,7 +67,7 @@ class PendingPropertyExportTests(unittest.TestCase):
             worker.start()
             try:
                 output = folder / "snapshot.html"
-                with patch("core.reporter.sanitize_url", side_effect=after_snapshot):
+                with patch("granttrace.reporter.sanitize_url", side_effect=after_snapshot):
                     SecurityReportGenerator.generate(auditor.stats, auditor.findings, auditor.target_base_url,
                                                      str(output), results=auditor.results)
             finally:

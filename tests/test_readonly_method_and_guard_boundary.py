@@ -24,9 +24,9 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 from unittest.mock import patch
 from urllib.parse import quote, urlsplit
 
-import core.scan_safety as scan_safety
-from core.auditor import APISentinelAuditor
-from core.transport import HttpTransport, WriteAuthorization
+import granttrace.scan_safety as scan_safety
+from granttrace.auditor import APISentinelAuditor
+from granttrace.transport import HttpTransport, WriteAuthorization
 
 DANGEROUS = "/reports/withdraw"
 BENIGN = "/reports/summary"
@@ -162,7 +162,7 @@ class _LoopbackCase(unittest.TestCase):
 class MethodTokenTests(unittest.TestCase):
     def test_valid_tokens_have_one_upper_case_spelling(self) -> None:
         canonical = getattr(scan_safety, "canonical_http_method", None)
-        self.assertIsNotNone(canonical, "core.scan_safety must provide canonical_http_method")
+        self.assertIsNotNone(canonical, "granttrace.scan_safety must provide canonical_http_method")
         for method, expected in (("GET", "GET"), ("get", "GET"), ("Head", "HEAD"), ("POST", "POST"),
                                  ("patch", "PATCH"), ("PUT", "PUT"), ("DELETE", "DELETE"),
                                  ("PROPFIND", "PROPFIND"), ("M-SEARCH", "M-SEARCH"), ("x.y_z~1", "X.Y_Z~1")):

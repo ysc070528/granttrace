@@ -20,6 +20,10 @@ Confirmed vulnerabilities: 1
 Errors: 0 | inconclusive: 0
 Attempted coverage: 60.0% | conclusive coverage: 60.0%
 ====================================================================
+Confirmed findings (1):
+  - BOLA             GET /api/users/{user_id}/profile
+Not tested (2): safety_policy x2
+Full evidence and remediation are in the reports below.
 [OK] HTML report: <tmp>/report.html
 [OK] JSON report: <tmp>/report.json
 --- stderr ---

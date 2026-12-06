@@ -20,7 +20,7 @@ components:
 paths:
   /orders/{order_id}:
     get:
-      operationId: orders_retrieve
+      operationId: order_details
       summary: Return one order owned by the authenticated customer
       security:
         - BearerAuth: []

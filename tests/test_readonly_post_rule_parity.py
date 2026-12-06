@@ -26,10 +26,10 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-import core.scan_safety as scan_safety  # noqa: E402
-from core.auditor import APISentinelAuditor  # noqa: E402
-from core.scan_safety import concrete_path_risk, concrete_request_risk, read_only_risk  # noqa: E402
-from core.transport import HttpTransport  # noqa: E402
+import granttrace.scan_safety as scan_safety  # noqa: E402
+from granttrace.auditor import APISentinelAuditor  # noqa: E402
+from granttrace.scan_safety import concrete_path_risk, concrete_request_risk, read_only_risk  # noqa: E402
+from granttrace.transport import HttpTransport  # noqa: E402
 
 ORIGIN = "http://127.0.0.1:9"
 

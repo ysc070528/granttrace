@@ -1,6 +1,6 @@
 """Read GrantTrace's release version from the source tree without importing it.
 
-``pyproject.toml`` (distribution metadata) and ``core/__init__.py`` (runtime
+``pyproject.toml`` (distribution metadata) and ``granttrace/_version.py`` (runtime
 ``__version__``) are the two declarations the release workflow checks against
 the tag. Everything derived from them, such as the Windows portable package
 name, the workflow artifact name and the packaged README banner, reads the
@@ -23,8 +23,8 @@ _RELEASE_VERSION = re.compile(r"(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)")
 
 
 def runtime_version(root: Path = ROOT) -> str:
-    """The literal ``__version__`` assigned in ``core/__init__.py``."""
-    tree = ast.parse((root / "core" / "__init__.py").read_text(encoding="utf-8"))
+    """The literal ``__version__`` assigned in ``granttrace/_version.py``."""
+    tree = ast.parse((root / "granttrace" / "_version.py").read_text(encoding="utf-8"))
     values = [
         node.value.value for node in tree.body
         if isinstance(node, ast.Assign)
@@ -32,7 +32,7 @@ def runtime_version(root: Path = ROOT) -> str:
         and isinstance(node.value, ast.Constant) and isinstance(node.value.value, str)
     ]
     if len(values) != 1:
-        raise RuntimeError("core/__init__.py must assign __version__ exactly once to a string literal")
+        raise RuntimeError("granttrace/_version.py must assign __version__ exactly once to a string literal")
     return values[0]
 
 
@@ -41,7 +41,7 @@ def project_version(root: Path = ROOT) -> str:
     text = (root / "pyproject.toml").read_text(encoding="utf-8")
     try:
         import tomllib
-    except ModuleNotFoundError:  # Python 3.9/3.10: read the one key we need.
+    except ModuleNotFoundError:  # Python 3.10: read the one key we need.
         table = re.search(r"(?ms)^\[project\]\s*$(.*?)(?=^\[)", text + "\n[")
         match = re.search(r'(?m)^version\s*=\s*"([^"\n]*)"\s*$', table.group(1) if table else "")
         if not match:
@@ -58,7 +58,7 @@ def source_version(root: Path = ROOT) -> str:
     project, runtime = project_version(root), runtime_version(root)
     if project != runtime:
         raise RuntimeError(
-            f"Version drift: pyproject.toml declares {project!r} but core/__init__.py declares {runtime!r}")
+            f"Version drift: pyproject.toml declares {project!r} but granttrace/_version.py declares {runtime!r}")
     if not _RELEASE_VERSION.fullmatch(project):
         raise RuntimeError(f"Release version must be MAJOR.MINOR.PATCH, not {project!r}")
     return project

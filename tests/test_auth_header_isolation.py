@@ -21,9 +21,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-import api_sentinel
-from core.auditor import APISentinelAuditor
-from core.config_validator import ConfigValidator
+from granttrace import cli as api_sentinel
+from granttrace.auditor import APISentinelAuditor
+from granttrace.config_validator import ConfigValidator
 
 APP_KEY = "appGatewayKey-f02-shared-9911"
 OWNER_KEY = "ownerApiKey-f02-distinct-1001"

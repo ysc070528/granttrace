@@ -1,4 +1,4 @@
-"""core.transport: the HTTP layer the auditor sends every request through.
+"""granttrace.transport: the HTTP layer the auditor sends every request through.
 
 The transport was split out of the auditor without behavior changes. These
 tests pin its contract directly: redirects are returned rather than followed,
@@ -20,9 +20,9 @@ from pathlib import Path
 from typing import List
 from unittest.mock import patch
 
-from core.auditor import APISentinelAuditor
-from core.models import HTTPResult
-from core.transport import HttpTransport, WriteAuthorization
+from granttrace.auditor import APISentinelAuditor
+from granttrace.models import HTTPResult
+from granttrace.transport import HttpTransport, WriteAuthorization
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -112,7 +112,7 @@ class HttpTransportTests(unittest.TestCase):
 
 class SingleEntryPointTests(unittest.TestCase):
     def test_only_send_http_request_reaches_the_transport(self) -> None:
-        tree = ast.parse((ROOT / "core" / "auditor.py").read_text(encoding="utf-8"))
+        tree = ast.parse((ROOT / "granttrace" / "auditor.py").read_text(encoding="utf-8"))
         watched = {("_transport", "send"), ("self", "_send_http_request"), ("_transport", "opener")}
         callers: dict = {}
         for cls in (node for node in tree.body if isinstance(node, ast.ClassDef)):
@@ -136,8 +136,8 @@ class SingleEntryPointTests(unittest.TestCase):
     def test_replacing_http_request_keeps_a_scan_off_the_network(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             spec = Path(directory) / "openapi.json"
-            spec.write_text((ROOT / "openapi.json").read_text(encoding="utf-8"), encoding="utf-8")
-            config = json.loads((ROOT / "config.example.json").read_text(encoding="utf-8"))
+            spec.write_text((ROOT / "examples" / "mock-server" / "openapi.json").read_text(encoding="utf-8"), encoding="utf-8")
+            config = json.loads((ROOT / "examples" / "mock-server" / "config.json").read_text(encoding="utf-8"))
             auditor = APISentinelAuditor(
                 str(spec), "https://api.example.test", request_delay=0,
                 identities_config=config["identities"], parameter_values=config["parameter_values"],

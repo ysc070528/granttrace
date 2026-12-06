@@ -21,7 +21,7 @@ from source_version import render_versioned_text, source_version, windows_packag
 
 
 ROOT = Path(__file__).resolve().parents[1]
-# One source of truth: pyproject.toml and core/__init__.py, checked to agree.
+# One source of truth: pyproject.toml and granttrace/_version.py, checked to agree.
 VERSION = source_version(ROOT)
 PACKAGE_NAME = windows_package_name(VERSION)
 
@@ -32,13 +32,13 @@ def check_build_environment() -> None:
     if sys.version_info[:3] != (3, 14, 5):
         raise RuntimeError("Use the documented build interpreter: CPython 3.14.5 x64")
     sys.path.insert(0, str(ROOT))
-    from core import __version__
+    from granttrace import __version__
 
     installed = importlib.metadata.version("granttrace")
     if __version__ != VERSION or installed != VERSION:
         raise RuntimeError(
             f"Source, runtime and installed GrantTrace versions must all be {VERSION}: "
-            f"core.__version__={__version__!r}, installed distribution={installed!r}")
+            f"granttrace.__version__={__version__!r}, installed distribution={installed!r}")
     if importlib.metadata.version("pyinstaller") != "6.22.3":
         raise RuntimeError("Install packaging/windows/requirements-build.txt before building")
 
@@ -79,9 +79,9 @@ def main() -> int:
             "--contents-directory", "_internal",
             "--distpath", str(work / "dist"), "--workpath", str(work / "work"),
             "--specpath", str(work), "--paths", str(ROOT),
-            "--hidden-import", "core.demo_assets", "--collect-data", "core.demo_assets",
+            "--hidden-import", "granttrace.demo_assets", "--collect-data", "granttrace.demo_assets",
             "--copy-metadata", "granttrace", "--copy-metadata", "PyYAML",
-            str(ROOT / "api_sentinel.py"),
+            str(ROOT / "granttrace" / "__main__.py"),
         ], cwd=ROOT, env=dict(os.environ, PYINSTALLER_CONFIG_DIR=str(work / "cache")), check=True)
         bundle = work / "dist" / "granttrace"
         executable = bundle / "granttrace.exe"
@@ -102,9 +102,9 @@ def main() -> int:
                 break
         if not (licenses / "PyInstaller.txt").is_file():
             raise RuntimeError("PyInstaller license is missing from the build environment")
-        resources = bundle / "_internal" / "core" / "demo_assets"
+        resources = bundle / "_internal" / "granttrace" / "demo_assets"
         for name in ("openapi.json", "demo-config.json", "mock-data.json"):
-            if (resources / name).read_bytes() != (ROOT / "core" / "demo_assets" / name).read_bytes():
+            if (resources / name).read_bytes() != (ROOT / "granttrace" / "demo_assets" / name).read_bytes():
                 raise RuntimeError(f"Bundled demo resource differs from source: {name}")
         # Select this new bundle only, never unrelated wheels, secrets, or old release assets.
         new_archive = work / archive_path.name

@@ -12,12 +12,12 @@ from pathlib import Path
 from unittest.mock import patch
 from urllib.parse import urlsplit
 
-from core.auditor import APISentinelAuditor
-from core.evidence import sanitize_evidence, sanitize_property_record
-from core.models import HTTPResult
-from core.reporter import SecurityReportGenerator
-from core.reproduction import build_reproduction_templates
-from core.sarif import SarifReportGenerator
+from granttrace.auditor import APISentinelAuditor
+from granttrace.evidence import sanitize_evidence, sanitize_property_record
+from granttrace.models import HTTPResult
+from granttrace.reporter import SecurityReportGenerator
+from granttrace.reproduction import build_reproduction_templates
+from granttrace.sarif import SarifReportGenerator
 
 
 class IndependentPrivacyTests(unittest.TestCase):

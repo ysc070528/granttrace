@@ -1,5 +1,98 @@
 # Changelog
 
+## 3.0.0 - 2026-12-06
+
+GrantTrace now has one command per step (`init`, `validate`, `plan`, `scan`,
+`diff`, `demo`), a scan needs an explicit target, credentials can come from
+environment variables, drf-spectacular read operations are recognized, and the
+repository is also a GitHub Action. All code lives in the `granttrace`
+package. From this release on, GrantTrace follows Semantic Versioning; see
+[CONTRIBUTING.md](CONTRIBUTING.md#versioning). Detection rules, verdicts and
+the report formats are unchanged apart from the read classification below.
+
+### Upgrade notes
+
+- **A scan needs `--target`.** A scan without it used
+  `http://127.0.0.1:8080`, the address of the bundled mock; it now stops with
+  exit code 2 and sends nothing. Add `--target` to scripts that relied on the
+  default. `plan` (and `--dry-run`) still works without it.
+- **Python 3.10 or newer.** Python 3.9 is no longer supported.
+- **Modules moved into `granttrace`.** The top-level `core` package, the
+  `api_sentinel` module and the `mock_server` package are gone: use
+  `import granttrace` (`granttrace.GrantTraceAuditor`, `granttrace.ConfigValidator`,
+  `granttrace.main`) or the modules under `granttrace.*` (`granttrace.auditor`,
+  `granttrace.cli`, `granttrace.mock_server`, ...). The console command
+  `granttrace` and `python -m granttrace` are unchanged.
+- **Repository layout.** The mock's `openapi.json` and `config.example.json`
+  moved from the repository root to `examples/mock-server/` (as `openapi.json`
+  and `config.json`); start the mock with `python -m granttrace.mock_server`.
+  `test_suite.py` was removed; run `python -m pytest`.
+- **More GET operations are read by default.** A drf-spectacular style
+  `<path words>_list` / `<path words>_retrieve` operationId on a GET or HEAD is
+  now read evidence when every word before the suffix is a word of the
+  operation's own path (`operation_id_framework_read_action`). Scans of such
+  APIs send these reads without `read_authorizations`; every write signal still
+  vetoes them. Review the plan before the first 3.0 scan of such an API: in the
+  NetBox 4.7.6 snapshot, 304 of 307 GET operations move from `UNKNOWN` to `READ`
+  and none of the `WRITE` operations moves. Existing `read_authorizations`
+  entries for them keep working.
+- **The 2.x flags still work.** `--init-config`, `--validate-config` and
+  `--dry-run` behave as before; new scripts should use the commands. See
+  [Upgrading from 2.x to 3.0](docs/advanced.md#upgrading-from-2x-to-30).
+
+### Added
+
+- Commands: `granttrace init --spec SPEC CONFIG.json`, `granttrace validate`,
+  `granttrace plan` and `granttrace scan`, next to the existing `diff` and
+  `demo`. Each command has its own `--help` and accepts only the options that
+  apply to it, so an option meant for another command is a usage error instead
+  of being ignored. The console guidance of `init`, `validate` and `plan`
+  prints the new commands.
+- Credentials from environment variables: any string under `identities` may
+  contain `${NAME}` references, resolved when the configuration is loaded by
+  `validate`, `plan` and `scan`, before validation and before any request.
+  `$${` writes a literal `${`. An unset or empty variable stops the run with
+  exit code 2; messages name the variable and the configuration path, never a
+  value, and the console lists the variables read, by name. Resolved values are
+  redacted like any other credential. `config.schema.json` describes the
+  syntax.
+- A GitHub Action (`action.yml`): `uses: ysc070528/granttrace@v3.0.0` with
+  `args` (any GrantTrace command line, split like a POSIX shell without
+  expansion), optional `version` (install that release from PyPI instead of the
+  action's own checkout) and `python-version`; the `exit-code` output carries
+  GrantTrace's exit code. Inputs reach the shell only through environment
+  variables. Example: `examples/github-actions/granttrace-scan.yml`.
+- At the end of a scan, the console lists the confirmed findings, the results
+  that need review with a short reason code, and the number of operations not
+  tested by reason (operation keys and fixed codes only).
+- `granttrace init` says how many GET/HEAD operations have no read evidence;
+  the checklist lists them in `read_authorization_review`.
+- `import granttrace` exports `GrantTraceAuditor` (an alias of
+  `APISentinelAuditor`), `ConfigValidator` and the validation result types,
+  `build_argument_parser`, `main` and `__version__`, loaded on first use.
+- English versions of the configuration guide, the command-line reference, the
+  BOPLA, parameter serialization and business scenario documents and the
+  Windows portable guide; the Chinese versions moved to `*.zh-CN.md`.
+- `examples/mock-server/README.md`, and a versioning policy in
+  CONTRIBUTING.md.
+- CI runs the tests on Python 3.10 to 3.14 and on macOS and Windows.
+
+### Changed
+
+- The write-test options `--allow-write-tests` and `--write-endpoint` are no
+  longer listed in `--help`; they are still accepted by `plan` and `scan` and
+  behave as before (external PATCH / PUT still stop before any write).
+- `python -m granttrace` and the `granttrace` command no longer import
+  top-level modules named `core` or `api_sentinel`, so they work in a
+  directory that has its own `core/` package.
+- The single-operation sample in `examples/first-operation/` names its
+  operation `order_details`, which stays `UNKNOWN` under the new rule, so the
+  first-operation guide still shows an operation to authorize.
+- The Windows portable verification runs the offline plan with
+  `granttrace.exe plan`.
+- The README is shorter: the safety section links to the read-only request
+  policy for the exact rules.
+
 ## 2.8.1 - 2026-12-02
 
 ### Added

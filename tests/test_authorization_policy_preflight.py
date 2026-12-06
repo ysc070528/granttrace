@@ -7,9 +7,9 @@ from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
-from core.auditor import APISentinelAuditor
-from core.config_validator import ConfigValidator
-from core.models import HTTPResult
+from granttrace.auditor import APISentinelAuditor
+from granttrace.config_validator import ConfigValidator
+from granttrace.models import HTTPResult
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -17,7 +17,7 @@ ROOT = Path(__file__).resolve().parents[1]
 class AuthorizationPolicyPreflightTests(unittest.TestCase):
     def make_auditor(self, policy):
         auditor = APISentinelAuditor(
-            str(ROOT / "openapi.json"), "http://127.0.0.1:8080", request_delay=0,
+            str(ROOT / "examples" / "mock-server" / "openapi.json"), "http://127.0.0.1:8080", request_delay=0,
             bola_config={"GET /api/users/{user_id}/profile": policy},
         )
         endpoint = next(ep for ep in auditor.parser.get_endpoints()

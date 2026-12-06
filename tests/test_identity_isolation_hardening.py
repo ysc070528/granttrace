@@ -20,11 +20,11 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-import api_sentinel
-from core.auditor import APISentinelAuditor
-from core.config_validator import ConfigValidator
-from core.identity_auth import SpecAuth, is_identity_bearing_header, is_session_like_name
-from core.parameters import ParameterSerializationError
+from granttrace import cli as api_sentinel
+from granttrace.auditor import APISentinelAuditor
+from granttrace.config_validator import ConfigValidator
+from granttrace.identity_auth import SpecAuth, is_identity_bearing_header, is_session_like_name
+from granttrace.parameters import ParameterSerializationError
 
 GATEWAY_KEY = "gatewayKey-r105-shared-7311"
 OWNER_KEY = "ownerKey-r105-distinct-1001"

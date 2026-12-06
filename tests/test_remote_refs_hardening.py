@@ -19,12 +19,12 @@ from pathlib import Path
 from typing import Any, Dict
 from unittest.mock import MagicMock, patch
 
-from api_sentinel import main
-from core.auditor import APISentinelAuditor
-from core.config_validator import ConfigValidator
-from core.models import Verdict
-from core.parser import OpenAPIParser
-from core.remote_refs import (
+from granttrace.cli import main
+from granttrace.auditor import APISentinelAuditor
+from granttrace.config_validator import ConfigValidator
+from granttrace.models import Verdict
+from granttrace.parser import OpenAPIParser
+from granttrace.remote_refs import (
     PinnedIPHTTPSConnection,
     RemoteRefConfig,
     RemoteRefFetcher,

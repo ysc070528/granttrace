@@ -13,9 +13,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
-import core.scan_safety as scan_safety
-from core.auditor import APISentinelAuditor
-from core.scan_safety import concrete_path_risk, read_only_body_risk, read_only_risk
+import granttrace.scan_safety as scan_safety
+from granttrace.auditor import APISentinelAuditor
+from granttrace.scan_safety import concrete_path_risk, read_only_body_risk, read_only_risk
 
 OK = {"200": {"description": "ok"}}
 IDENTITIES = {"owner": {"id": "1001", "token": "Bearer OWNER_TOK", "parameters": {"id": "1001"}},

@@ -6,8 +6,8 @@ import threading
 import unittest
 from http.server import ThreadingHTTPServer
 
-from core.models import Verdict
-from core.parameters import ParameterSerializationError, serialize_header_parameter
+from granttrace.models import Verdict
+from granttrace.parameters import ParameterSerializationError, serialize_header_parameter
 from tests import test_header_cookie_parameters as helpers
 
 

@@ -11,9 +11,9 @@ from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
-from api_sentinel import main
-from core.config_scaffold import DRAFT_KEY, INPUT_PREFIX, _parameter_notes, build_config_scaffold, config_needs_input
-from core.config_validator import ConfigValidator
+from granttrace.cli import main
+from granttrace.config_scaffold import DRAFT_KEY, INPUT_PREFIX, _parameter_notes, build_config_scaffold, config_needs_input
+from granttrace.config_validator import ConfigValidator
 
 
 class ConfigScaffoldTests(unittest.TestCase):
@@ -54,7 +54,7 @@ class ConfigScaffoldTests(unittest.TestCase):
         stdout, stderr = io.StringIO(), io.StringIO()
         with patch("socket.socket", side_effect=AssertionError("Network socket opened")), \
              patch("urllib.request.urlopen", side_effect=AssertionError("Network request sent")), \
-             patch("api_sentinel.APISentinelAuditor", side_effect=AssertionError("Auditor constructed")), \
+             patch("granttrace.cli.APISentinelAuditor", side_effect=AssertionError("Auditor constructed")), \
              redirect_stdout(stdout), redirect_stderr(stderr):
             code = main(args)
         return code, stdout.getvalue(), stderr.getvalue()
@@ -347,7 +347,7 @@ class HeaderCookieAndPutDraftTests(unittest.TestCase):
             "identities.owner.headers.X-Api-Key", "identities.visitor.headers.X-Api-Key"])
 
     def test_unresolvable_security_schemes_draft_no_header_or_cookie_values(self):
-        with patch("core.config_scaffold.OpenAPIParser.get_security_schemes",
+        with patch("granttrace.config_scaffold.OpenAPIParser.get_security_schemes",
                    side_effect=ValueError("bad schemes")):
             draft, checklist = build_config_scaffold(str(self.spec))
         values = draft["parameter_values"][self.GET]

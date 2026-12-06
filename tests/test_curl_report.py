@@ -12,10 +12,10 @@ from html.parser import HTMLParser
 from pathlib import Path
 from unittest.mock import patch
 
-import api_sentinel
-from core import demo
-from core.reporter import SecurityReportGenerator
-from core.reproduction import CurlTemplate, build_reproduction_templates
+from granttrace import cli as api_sentinel
+from granttrace import demo
+from granttrace.reporter import SecurityReportGenerator
+from granttrace.reproduction import CurlTemplate, build_reproduction_templates
 
 
 class CurlReportParser(HTMLParser):

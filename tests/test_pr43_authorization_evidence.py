@@ -6,11 +6,11 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from core.auditor import APISentinelAuditor
-from core.authorization import AuthorizationEvidence
-from core.config_validator import ConfigValidator
-from core.models import HTTPResult, Verdict
-from core.parser import OpenAPIParser
+from granttrace.auditor import APISentinelAuditor
+from granttrace.authorization import AuthorizationEvidence
+from granttrace.config_validator import ConfigValidator
+from granttrace.models import HTTPResult, Verdict
+from granttrace.parser import OpenAPIParser
 
 
 def response(payload, status=200, **kwargs):

@@ -19,9 +19,9 @@ from pathlib import Path
 from typing import Any, Dict, List
 from urllib.parse import parse_qs, urlsplit
 
-from api_sentinel import main
-from core.auditor import APISentinelAuditor
-from core.models import Verdict
+from granttrace.cli import main
+from granttrace.auditor import APISentinelAuditor
+from granttrace.models import Verdict
 
 KEYS = {"OWNER-QUERY-KEY": "1001", "VISITOR-QUERY-KEY": "1002"}
 OWNERS = {"11": "1001", "22": "1002"}

@@ -21,7 +21,7 @@ from __future__ import annotations
 import unittest
 from typing import Any, Dict
 
-from core.scan_safety import concrete_path_risk, read_only_risk
+from granttrace.scan_safety import concrete_path_risk, read_only_risk
 
 
 def ep(path: str = "/api/items/{id}", summary: str = "", operation_id: str = "getItem",

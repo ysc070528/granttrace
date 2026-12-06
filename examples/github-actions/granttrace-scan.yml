@@ -1,0 +1,63 @@
+# GrantTrace read-only scan with the GrantTrace action: an example.
+#
+# Copy this file to .github/workflows/ and replace the steps marked REPLACE. The job starts the
+# API under test on 127.0.0.1, scans it read-only and keeps the reports. The configuration reads
+# the test credentials from environment variables, so no credential is committed:
+#
+#   "owner":   {"id": "1001", "token": "Bearer ${OWNER_TOKEN}"},
+#   "visitor": {"id": "1002", "token": "Bearer ${VISITOR_TOKEN}"},
+#
+# The step fails when a vulnerability is confirmed (--fail-on-vuln) or when a check errors or
+# stays inconclusive (--fail-on-error). A pass does not show that the API is secure.
+# To compare a pull request with its base branch, see granttrace-security-gate.yml.
+
+name: GrantTrace scan
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Start the API under test
+        # REPLACE: build and start the API on 127.0.0.1:8080, then wait until it answers.
+        run: |
+          docker build --tag api-under-test .
+          docker run --detach --publish 127.0.0.1:8080:8080 api-under-test
+          curl --silent --show-error --retry 30 --retry-connrefused --retry-delay 2 --output /dev/null \
+            http://127.0.0.1:8080/
+
+      - name: Scan with GrantTrace
+        # Pin the release you reviewed, by tag or, better, by commit.
+        uses: ysc070528/granttrace@v3.0.0
+        env:
+          OWNER_TOKEN: ${{ secrets.GRANTTRACE_OWNER_TOKEN }}
+          VISITOR_TOKEN: ${{ secrets.GRANTTRACE_VISITOR_TOKEN }}
+        with:
+          args: >-
+            scan --spec openapi.yaml --config granttrace.config.json
+            --target http://127.0.0.1:8080 --fail-on-vuln --fail-on-error
+            --export-json granttrace-report.json --export-sarif granttrace.sarif -o granttrace-report.html
+
+      - name: Keep the reports
+        # The reports hold redacted evidence; keep them where only trusted people can read them.
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: granttrace-report
+          path: |
+            granttrace-report.json
+            granttrace-report.html
+            granttrace.sarif
+          retention-days: 14
+          if-no-files-found: ignore

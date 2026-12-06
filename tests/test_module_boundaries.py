@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import List, Set
 
 ROOT = Path(__file__).resolve().parents[1]
-PRODUCTION = sorted((ROOT / "core").rglob("*.py")) + [ROOT / "api_sentinel.py"]
+PRODUCTION = sorted((ROOT / "granttrace").rglob("*.py"))
 # Local names that hold another module's object rather than an imported name.
 FOREIGN_INSTANCES = {"auditor"}
 
@@ -23,7 +23,7 @@ FOREIGN_INSTANCES = {"auditor"}
 def _imported_core_names(tree: ast.Module) -> Set[str]:
     names = set()
     for node in ast.walk(tree):
-        if isinstance(node, ast.ImportFrom) and (node.module or "").startswith("core"):
+        if isinstance(node, ast.ImportFrom) and (node.module or "").startswith("granttrace"):
             names.update(alias.asname or alias.name for alias in node.names)
     return names
 
@@ -48,7 +48,7 @@ class ModuleBoundaryTests(unittest.TestCase):
         self.assertEqual(found, [])
 
     def test_detects_a_private_access(self) -> None:
-        source = ("from core.diff import ResponseDiffEngine\n"
+        source = ("from granttrace.diff import ResponseDiffEngine\n"
                   "ResponseDiffEngine._assess_response(200, '{}')\n"
                   "auditor._secret_values\n"
                   "self._own_member, ResponseDiffEngine.__name__\n")
@@ -58,10 +58,10 @@ class ModuleBoundaryTests(unittest.TestCase):
         ])
 
     def test_public_replacements_exist(self) -> None:
-        from core.auditor import APISentinelAuditor
-        from core.authorization import AuthorizationEvidence
-        from core.diff import ResponseDiffEngine
-        from core.generator import SmartDataGenerator
+        from granttrace.auditor import APISentinelAuditor
+        from granttrace.authorization import AuthorizationEvidence
+        from granttrace.diff import ResponseDiffEngine
+        from granttrace.generator import SmartDataGenerator
 
         for owner, names in (
             (ResponseDiffEngine, ("assess_response", "assessment_evidence", "normalise_key",

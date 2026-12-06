@@ -24,11 +24,11 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-import api_sentinel
-from core.auditor import APISentinelAuditor
-from core.config_validator import ConfigValidator
-from core.models import Verdict
-from core.scan_safety import post_path_risk, read_only_body_risk, read_only_risk, read_path_risk
+from granttrace import cli as api_sentinel
+from granttrace.auditor import APISentinelAuditor
+from granttrace.config_validator import ConfigValidator
+from granttrace.models import Verdict
+from granttrace.scan_safety import post_path_risk, read_only_body_risk, read_only_risk, read_path_risk
 
 
 def post(path: str, operation_id: Any = None, summary: Optional[str] = None,

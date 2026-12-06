@@ -21,9 +21,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Dict, List, Tuple
 
-from core.auditor import APISentinelAuditor
-from core.transport import HttpTransport
-from mock_server.server import TargetMockHandler
+from granttrace.auditor import APISentinelAuditor
+from granttrace.transport import HttpTransport
+from granttrace.mock_server import TargetMockHandler
 
 IDENTITIES = {
     "owner": {"id": "1001", "token": "Bearer OWNER_TOKEN", "parameters": {}},
@@ -212,9 +212,9 @@ class RateLimitedScanTests(unittest.TestCase):
         server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
         threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True).start()
         try:
-            config = json.loads((ROOT / "config.example.json").read_text(encoding="utf-8"))
+            config = json.loads((ROOT / "examples" / "mock-server" / "config.json").read_text(encoding="utf-8"))
             auditor = APISentinelAuditor(
-                spec_path=str(ROOT / "openapi.json"), target_base_url=f"http://127.0.0.1:{server.server_port}",
+                spec_path=str(ROOT / "examples" / "mock-server" / "openapi.json"), target_base_url=f"http://127.0.0.1:{server.server_port}",
                 max_workers=3, request_delay=0, identities_config=config["identities"],
                 parameter_values=config["parameter_values"], readback_config=config["readbacks"],
             )

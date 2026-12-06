@@ -38,11 +38,11 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 from unittest.mock import patch
 
-import core.scan_safety as scan_safety
-import core.transport as transport_module
-from core.auditor import APISentinelAuditor
-from core.models import HTTPResult, Verdict
-from core.transport import HttpTransport
+import granttrace.scan_safety as scan_safety
+import granttrace.transport as transport_module
+from granttrace.auditor import APISentinelAuditor
+from granttrace.models import HTTPResult, Verdict
+from granttrace.transport import HttpTransport
 
 UNCHECKED = "Read-only safety policy could not check the request; no request was sent"
 

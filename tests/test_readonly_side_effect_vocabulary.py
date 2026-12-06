@@ -39,10 +39,10 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import quote, unquote
 
-import api_sentinel
-from core import scan_safety
-from core.auditor import APISentinelAuditor
-from core.scan_safety import (
+from granttrace import cli as api_sentinel
+from granttrace import scan_safety
+from granttrace.auditor import APISentinelAuditor
+from granttrace.scan_safety import (
     concrete_path_risk,
     concrete_request_risk,
     query_write_risk,
@@ -499,7 +499,7 @@ class EndToEndScanTests(unittest.TestCase):
                     self.assertEqual(record["evidence"]["reason_category"], "safety_policy")
 
     def test_the_transport_base_policy_refuses_the_new_words_on_its_own(self) -> None:
-        from core.transport import HttpTransport
+        from granttrace.transport import HttpTransport
 
         transport = HttpTransport(request_delay=0, request_timeout=3, max_response_bytes=4096, insecure_ssl=False,
                                   base_url=self.recorder.origin)

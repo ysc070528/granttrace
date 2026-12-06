@@ -24,8 +24,8 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from core.auditor import APISentinelAuditor  # noqa: E402 - standalone script imports from the repository root
-from core.scan_safety import concrete_path_risk, read_decision, relative_request_path  # noqa: E402
+from granttrace.auditor import APISentinelAuditor  # noqa: E402 - standalone script imports from the repository root
+from granttrace.scan_safety import concrete_path_risk, read_decision, relative_request_path  # noqa: E402
 
 
 TARGET = "http://127.0.0.1:8080/api/v1"

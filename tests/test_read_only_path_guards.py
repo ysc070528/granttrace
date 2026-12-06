@@ -16,10 +16,10 @@ from pathlib import Path
 from unittest.mock import MagicMock, patch
 from urllib.parse import quote, unquote, urlsplit
 
-from api_sentinel import main
-from core.auditor import APISentinelAuditor
-from core.models import HTTPResult
-from core.parameters import ParameterSerializationError
+from granttrace.cli import main
+from granttrace.auditor import APISentinelAuditor
+from granttrace.models import HTTPResult
+from granttrace.parameters import ParameterSerializationError
 
 
 def extra_encoding(value, layers):

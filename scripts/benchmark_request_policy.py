@@ -31,8 +31,8 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from core.auditor import APISentinelAuditor  # noqa: E402 - standalone script imports from the repository root
-from core.transport import HttpTransport  # noqa: E402
+from granttrace.auditor import APISentinelAuditor  # noqa: E402 - standalone script imports from the repository root
+from granttrace.transport import HttpTransport  # noqa: E402
 
 IDENTITIES = {
     "owner": {"id": "1001", "token": "Bearer BENCHMARK-OWNER-TOKEN", "parameters": {}},

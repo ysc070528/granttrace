@@ -73,8 +73,8 @@ CONTROL_ONLY_NAMES = {
 
 
 def run_scenario(scenario, *, authority=True):
-    from core.auditor import APISentinelAuditor
-    from core.config_validator import ConfigValidator
+    from granttrace.auditor import APISentinelAuditor
+    from granttrace.config_validator import ConfigValidator
 
     name = scenario["name"]
     is_patch = scenario.get("kind") == "patch"
@@ -322,7 +322,7 @@ def main():
         ["git", "-C", str(args.source_root), "status", "--porcelain"], text=True
     ).strip())
     source_hash = hashlib.sha256()
-    for source in sorted((args.source_root / "core").rglob("*.py")) + [args.source_root / "api_sentinel.py"]:
+    for source in sorted((args.source_root / "granttrace").rglob("*.py")):
         source_hash.update(source.relative_to(args.source_root).as_posix().encode() + b"\0")
         source_hash.update(source.read_bytes())
     result["runtime_source_sha256"] = source_hash.hexdigest()

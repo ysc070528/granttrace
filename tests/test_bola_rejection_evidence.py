@@ -6,9 +6,9 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from core.auditor import APISentinelAuditor
-from core.diff import ResponseDiffEngine
-from core.models import HTTPResult
+from granttrace.auditor import APISentinelAuditor
+from granttrace.diff import ResponseDiffEngine
+from granttrace.models import HTTPResult
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -104,7 +104,7 @@ class AuditorCoverageRegressionTests(unittest.TestCase):
     def setUpClass(cls):
         # Round four sends a GET only to a documented read operation, so the endpoint is documented on
         # top of the mock-server specification.
-        spec = json.loads((ROOT / "openapi.json").read_text(encoding="utf-8"))
+        spec = json.loads((ROOT / "examples" / "mock-server" / "openapi.json").read_text(encoding="utf-8"))
         spec["paths"]["/users/{user_id}"] = {"get": {"operationId": "getUser", "responses": {"200": {
             "description": "ok"}}, "parameters": [{"name": "user_id", "in": "path", "required": True,
                                                    "schema": {"type": "string"}}]}}

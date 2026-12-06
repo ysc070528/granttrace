@@ -22,11 +22,11 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-import api_sentinel
-from core.auditor import APISentinelAuditor
-from core.authorization import AuthorizationEvidence
-from core.identity_auth import UNVERIFIED_BINDING_NOTICE
-from core.models import HTTPResult, Verdict
+from granttrace import cli as api_sentinel
+from granttrace.auditor import APISentinelAuditor
+from granttrace.authorization import AuthorizationEvidence
+from granttrace.identity_auth import UNVERIFIED_BINDING_NOTICE
+from granttrace.models import HTTPResult, Verdict
 
 GATEWAY_KEY = "gatewayKey-anon-shared-5821"
 TOKENS = {

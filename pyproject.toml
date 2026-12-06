@@ -4,10 +4,10 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "granttrace"
-version = "2.8.1"
+version = "3.0.0"
 description = "Evidence-driven, read-only authorization testing for OpenAPI APIs: BOLA/IDOR, broken authentication, BFLA and property-level checks"
 readme = "README.md"
-requires-python = ">=3.9"
+requires-python = ">=3.10"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
 authors = [{name = "GrantTrace contributors"}]
@@ -19,7 +19,6 @@ classifiers = [
   "Intended Audience :: Developers",
   "Intended Audience :: Information Technology",
   "Programming Language :: Python :: 3",
-  "Programming Language :: Python :: 3.9",
   "Programming Language :: Python :: 3.10",
   "Programming Language :: Python :: 3.11",
   "Programming Language :: Python :: 3.12",
@@ -39,18 +38,14 @@ Changelog = "https://github.com/ysc070528/granttrace/blob/main/CHANGELOG.md"
 dev = ["pytest>=8", "ruff>=0.6,<1", "mypy>=1.11,<3", "coverage[toml]>=7.6,<8", "types-PyYAML>=6,<7"]
 
 [project.scripts]
-granttrace = "api_sentinel:main"
-
-[tool.setuptools]
-py-modules = ["api_sentinel"]
+granttrace = "granttrace.cli:main"
 
 [tool.setuptools.packages.find]
-include = ["core*", "granttrace*", "mock_server*"]
+include = ["granttrace*"]
 
 [tool.setuptools.package-data]
-"core" = ["py.typed"]
-"core.demo_assets" = ["*.json"]
 "granttrace" = ["py.typed"]
+"granttrace.demo_assets" = ["*.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -58,7 +53,7 @@ addopts = "-q"
 
 [tool.ruff]
 line-length = 110
-target-version = "py39"
+target-version = "py310"
 
 [tool.ruff.lint]
 # Explicit baseline avoids future defaults forcing a broad modernization.
@@ -66,7 +61,7 @@ select = ["E4", "E7", "E9", "F"]
 
 [tool.coverage.run]
 branch = true
-source = ["core", "api_sentinel"]
+source = ["granttrace"]
 
 [tool.coverage.report]
 show_missing = true
@@ -82,6 +77,6 @@ output = "dist/coverage.json"
 [tool.mypy]
 # Type-check product code on the quality job's interpreter.
 python_version = "3.12"
-files = ["api_sentinel.py", "core", "granttrace"]
+files = ["granttrace"]
 check_untyped_defs = true
 

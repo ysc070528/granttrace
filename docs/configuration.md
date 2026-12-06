@@ -1,83 +1,192 @@
-# 配置指南
+# Configuration guide
 
-> 2.6.0 起的安全边界：针对命令行指定的外部目标，由于无法独立观测服务端权威持久化状态，主动 PATCH / PUT 检查会在发出任何写请求前停止并记为 `INCONCLUSIVE`（`unverified_state_authority`）；现有的 `--allow-write-tests`、`write_allowlist`、`field_map` 和 `consistency: strong` 配置仍可解析，但不会解除该外部写入阻断。内置 `granttrace demo` 直接核验自有数据库，完整演示 PATCH 写入、独立读回与回滚。历史设计与复核记录归档于 [状态权威性复核](audits/pr42-state-authority-review.md) 与 [整合验收](audits/pr43-integration-review.md)。
+[中文](configuration.zh-CN.md) · [Back to the README](../README.md)
 
-[返回项目首页](../README.zh-CN.md)
+> **Safety boundary since 2.6.0.** GrantTrace cannot independently observe the
+> authoritative persisted state of an external target named on the command
+> line, so active PATCH / PUT checks stop before any write request and are
+> recorded as `INCONCLUSIVE` (`unverified_state_authority`). Existing
+> `--allow-write-tests`, `write_allowlist`, `field_map` and
+> `consistency: strong` settings are still parsed, but they do not lift this
+> block. The built-in `granttrace demo` checks its own database directly and
+> shows the full PATCH write, independent readback and rollback. The design
+> and review records are archived in the
+> [state-authority review](audits/pr42-state-authority-review.md) and the
+> [integration review](audits/pr43-integration-review.md).
 
-## 推荐首次接入流程
+## First-time setup
 
-`OpenAPI → --init-config → 人工填写与核对 → --validate-config → --dry-run → 人工确认 → 只读扫描`
+`OpenAPI → granttrace init → fill in and review → granttrace validate → granttrace plan → review → read-only scan`
 
-对外部目标，流程到只读扫描为止；下文第 6 步的主动 PATCH 目前只在能直接核验自有数据的内置 Demo 中执行。
+For an external target the flow ends with the read-only scan; the active
+PATCH of step 6 currently runs only in the built-in demo, which can check its
+own data directly.
 
-1. **离线生成草稿**：
+1. **Draft offline:**
 
-```bash
-granttrace --spec openapi.json --init-config config.local.json
-```
+   ```bash
+   granttrace init --spec openapi.json config.local.json
+   ```
 
-生成 `config.local.json` 与 `config.local.checklist.json`，列出账户、资源参数、GET 必填的 header / cookie 值和 PATCH / PUT 独立读回待填项。业务 header / cookie 按发出请求的 Owner、Visitor、Anonymous 各起草一个占位值（各身份相同时可合并到 `common`）；必填的认证 header 起草在 `identities.*.headers`，必填的认证 cookie 起草在 `identities.*.parameters`，只给 Owner / Visitor。安全要求用到的 `apiKey` `in: cookie` 会话 Cookie（如 `SESSIONID`）即使操作没有声明该参数，也起草在 `identities.owner.parameters` 与 `identities.visitor.parameters`，随该身份的每个请求发送；见 [会话 Cookie](#会话-cookie)。可选参数、被忽略的 `Accept` 等声明和不支持的 cookie 形式不起草，checklist 逐项说明原因。已有文件不会被覆盖，不复制规范里的示例凭据或资源值，不发送请求。`write_allowlist` 默认为空，没有授权任何主动 PATCH。
+   This writes `config.local.json` and `config.local.checklist.json`, listing
+   the accounts, resource parameters, header and cookie values that GET
+   operations require, and the independent readbacks PATCH / PUT would need.
+   Business headers and cookies get one placeholder for each identity that
+   sends the request (Owner, Visitor, Anonymous; merge them into `common` when
+   they are the same). Required authentication headers are drafted in
+   `identities.*.headers` and required authentication cookies in
+   `identities.*.parameters`, for the Owner and Visitor only. A session cookie
+   of an `apiKey` `in: cookie` scheme that a security requirement uses (such as
+   `SESSIONID`) is drafted in `identities.owner.parameters` and
+   `identities.visitor.parameters` even when the operation does not declare it,
+   and is sent with every request of that identity; see
+   [Session cookies](#session-cookies). Optional parameters, ignored
+   declarations such as `Accept` and unsupported cookie forms are not drafted;
+   the checklist says why for each. Existing files are never overwritten,
+   example credentials and resource values from the specification are not
+   copied, and nothing is sent. `write_allowlist` is empty: no active PATCH is
+   authorized. The command also says how many read operations wait for your
+   review (`read_authorization_review` in the checklist).
 
-2. **人工核对配置和 checklist**：填写不同的有效 Owner / Visitor 测试凭据、各自可丢弃资源和业务授权预期；工具不会推断资源归属、管理员或团队共享权限、`expected_visitor_access`、`expected_public`。候选写字段和 GET 路径只是 OpenAPI 合同提示，须自行确认读回独立性、`field_map`、一致性与恢复路径；PUT 读回还须返回完整根文档，`field_map` 只能把字段映射到相同路径。首次只读接入可移除未填写且不用的 `readbacks`，保持 `write_allowlist: []`。替换全部 `__GRANTTRACE_INPUT__:` 占位值，完成审核后才移除 `_granttrace_draft`；未完成的草稿仍会阻止验证、计划与扫描。
+2. **Review the configuration and the checklist.** Fill in different, valid
+   Owner and Visitor test credentials (or `${NAME}` references to environment
+   variables, see [Credentials from environment variables](#credentials-from-environment-variables)),
+   a disposable resource for each, and the expected business authorization.
+   GrantTrace does not infer resource ownership, administrator or team sharing
+   rights, `expected_visitor_access` or `expected_public`. Candidate write
+   fields and GET paths are hints from the OpenAPI contract: confirm readback
+   independence, `field_map`, consistency and the restore path yourself. A PUT
+   readback must also return the complete root document, and `field_map` may
+   only map a field to the same path. For a first read-only setup you can
+   remove unfilled, unused `readbacks` and keep `write_allowlist: []`. Replace
+   every `__GRANTTRACE_INPUT__:` placeholder, and remove `_granttrace_draft`
+   only after the review; an unfinished draft still blocks validation, plans
+   and scans.
 
-3. **离线验证配置与选定规范**，不发送请求：
+3. **Validate the configuration against the selected specification offline**
+   (no requests):
 
-```bash
-granttrace --spec your-openapi.yaml --config config.local.json --validate-config
-```
+   ```bash
+   granttrace validate --spec your-openapi.yaml --config config.local.json
+   ```
 
-检查成功输出中的数量、scope、模式和警告。允许清单有条目时，只表示主动 PATCH 配置存在；这一步没有启用写测试。没有选定规范的 config-only 检查不执行 operation/spec 交叉检查，须再显式提供 `--spec`，详见 [验证模式](advanced.md#离线验证的两种范围)。
+   Check the counts, scope, mode and warnings in the output. Entries in the
+   allowlist only mean that active PATCH configuration exists; this step does
+   not enable write tests. A config-only check without a specification skips
+   the operation and specification cross-checks; give `--spec` (see
+   [the two validation scopes](advanced.md#two-validation-scopes)).
 
-指定规范后，检查配置操作是否声明于规范，以及实际生效的显式 path / query 参数值是否满足支持的 schema 约束。不存在的允许清单、BOLA、operation-level 参数或 readback 关联 PATCH 操作会报错。独立 GET readback 不在规范中时保留支持并给出 warning，须人工确认其路径与参数；这项 warning 不能证明接口存在或可恢复。
+   With a specification, GrantTrace checks that configured operations are
+   declared in it and that the explicit path and query parameter values that
+   take effect satisfy the supported schema constraints. A missing allowlist,
+   BOLA, operation-level parameter or readback-linked PATCH operation is an
+   error. An independent GET readback that is not in the specification is
+   still supported with a warning: confirm its path and parameters yourself;
+   the warning does not show that the endpoint exists or can restore state.
 
-4. **生成并审阅本地计划**：
+4. **Generate and review the local plan:**
 
-```bash
-granttrace --spec your-openapi.yaml --config config.local.json --dry-run --export-json plan.local.json
-```
+   ```bash
+   granttrace plan --spec your-openapi.yaml --config config.local.json --export-json plan.local.json
+   ```
 
-dry-run 发送 **0 请求**，不登录、不刷新凭据、不做 DNS/连接探测，不发送 GET 或 PATCH。stderr 摘要显示检查数量与计划中的写入资格；`plan.local.json` 仍只包含计划 JSON。即使在 dry-run 加入 `--allow-write-tests`，也只是展示真实扫描时可能获得写入资格的操作，没有执行请求。
+   A plan sends **0 requests**: no login, no credential refresh, no DNS or
+   connection probe, no GET and no PATCH. The stderr summary shows the number
+   of checks and the write eligibility in the plan; `plan.local.json` holds
+   only the plan JSON. `--target` is optional here; without it the plan uses a
+   loopback placeholder.
 
-5. **人工确认后，第一次真实扫描保持只读**：将示例地址替换为已授权的测试目标。
+5. **After review, keep the first real scan read-only.** Replace the example
+   address with the authorized test target:
 
-```bash
-granttrace --spec your-openapi.yaml --target https://authorized-test.example \
-  --config config.local.json --export-json result.local.json
-```
+   ```bash
+   granttrace scan --spec your-openapi.yaml --target https://authorized-test.example \
+     --config config.local.json --export-json result.local.json
+   ```
 
-真实扫描会发送读取请求；上例没有 `--allow-write-tests`，因此发送 **0 PATCH**，即使配置中已有允许清单。终端推荐的首次真实扫描同样保持只读。
+   A real scan sends read requests. There is no write option in the example,
+   so it sends **0 PATCH** even when the configuration has an allowlist. The
+   first real scan the console recommends is read-only as well.
 
-6. **以后有需要才显式开启主动 PATCH**：对外部目标，即使满足以下全部条件，PATCH / PUT 仍会在写入前停止并记为 `INCONCLUSIVE`（见文首说明）；这些条件描述的是能核验权威状态的场景。同时需要明确的 `write_allowlist`、合法独立 GET readback 映射、真实扫描中的 `--allow-write-tests`，以及运行时的快照、写入与恢复条件。先人工确认专用可丢弃资源、字段映射、读回一致性及恢复预期，再单独选择写模式；配置条目存在或计划显示 `writes_enabled` 都不证明实际目标可恢复。
+6. **Enable active PATCH only later, when you need it.** Against an external
+   target, PATCH / PUT still stop before the write and are recorded as
+   `INCONCLUSIVE` even when every condition below is met (see the note at the
+   top); the conditions describe a setup in which the authoritative state can
+   be checked. They are: an explicit `write_allowlist`, a valid independent GET
+   readback mapping, `--allow-write-tests` on a real scan, and the runtime
+   snapshot, write and restore conditions. Confirm the dedicated disposable
+   resource, field mapping, readback consistency and restore expectations
+   first, then choose the write mode separately. Neither a configuration entry
+   nor `writes_enabled` in a plan shows that the real target can be restored.
 
-OpenAPI 描述接口合同；validator 检查配置结构及支持的语义。二者不能证明资源归属、预期授权策略、合法测试权限、生产 readback 一致性或真实 PATCH 恢复能力。尤其 `consistency: "strong"` 是操作者经核实后的约定，不是离线工具验证出来的保证。
+OpenAPI describes the interface contract; the validator checks the
+configuration structure and the supported semantics. Neither shows resource
+ownership, the intended authorization policy, legitimate test permission,
+production readback consistency or a real PATCH restore. In particular,
+`consistency: "strong"` is an agreement the operator has verified, not a
+guarantee an offline tool can check.
 
-## 合法团队共享和管理员访问
+## Legitimate team sharing and administrator access
 
 ```json
 {"bola": {"GET /documents/{id}": {"expected_visitor_access": "allow", "resource_id_paths": ["id"]}}}
 ```
 
-`expected_visitor_access` 默认是 `deny`。只有业务方确认当前 Visitor 有权读取所选 Owner 资源时才使用 `allow`。有效且不同的 Visitor 自有资源、可信匿名拒绝及具体跨资源数据证据满足时输出 `AUTHORIZED`，不生成漏洞发现。配置允许却实际拒绝归为 `INCONCLUSIVE`。匿名泄露或无效基线不会被 `allow` 豁免。
+`expected_visitor_access` defaults to `deny`. Use `allow` only when the
+business owner confirms that the current Visitor may read the selected Owner
+resource. With a valid and different Visitor own resource, a trusted
+anonymous denial and concrete cross-resource data evidence, the result is
+`AUTHORIZED` and no finding is reported. A configured `allow` that is actually
+denied is `INCONCLUSIVE`. `allow` never excuses an anonymous leak or an
+invalid baseline.
 
-该配置仅适用于本次身份与资源组合。相同操作检查不获授权的用户或另一租户时，要更换测试配置并设为 `deny`。工具不会由团队名或角色名自动推断权限。真值与统计见 [业务场景验收](business-scenarios.md)。
+The setting applies only to this identity and resource pair. To check the same
+operation for an unauthorized user or another tenant, use another test
+configuration with `deny`. GrantTrace never infers permissions from team or
+role names. See [business scenarios](business-scenarios.md) for the truth
+table and counts.
 
-## 用 404 隐藏他人资源的 API
+## APIs that hide other users' resources with 404
 
 ```json
 {"bola": {"GET /books/{title}": {"resource_id_paths": ["book_title"], "not_found_is_denial": true}}}
 ```
 
-有些 API 不返回 403，而是对他人资源返回 404（例如按“标题 + 当前用户”查询，他人的资源就是“不存在”）。默认情况下 404 不算拒绝：它同样可能是参数值写错或资源已删除，因此结论是 `INCONCLUSIVE`。确认该操作确实用 404 隐藏他人资源后，可设置 `not_found_is_denial: true`，此时 Visitor 或 Anonymous 收到的 404 只在同时满足以下条件时按拒绝处理：
+Some APIs answer another user's resource with 404 instead of 403 (for example,
+a lookup by "title + current user" treats another user's resource as
+nonexistent). By default a 404 is not a denial: it can also mean a wrong
+parameter value or a deleted resource, so the result is `INCONCLUSIVE`. Once
+you have confirmed that the operation hides other users' resources with 404,
+set `not_found_is_denial: true`. A 404 that the Visitor or Anonymous receives
+then counts as a denial only when all of these hold:
 
-- Owner 对同一请求得到有效响应（2xx 非空 JSON）；
-- 404 正文为空，或只是“未找到”类拒绝：`{"detail": "Not found."}`、`{"status": "fail", "message": "Book not found!"}`、`{"code": 404, "message": "Resource not found"}`、Problem Details（`title: "Not Found"`、`status: 404`）等，消息须完整匹配 “not found / does not exist / no such …” 等语法，最多含一个表示资源类型的单词；
-- 正文中没有任何 Owner 响应里的值（例如 `"alice not found"` 在 Owner 名为 alice 时不算）。
+- The Owner received a valid response to the same request (2xx, non-empty
+  JSON).
+- The 404 body is empty or only a "not found" denial: `{"detail": "Not found."}`,
+  `{"status": "fail", "message": "Book not found!"}`,
+  `{"code": 404, "message": "Resource not found"}`, Problem Details
+  (`title: "Not Found"`, `status: 404`) and the like. The message must match
+  a grammar such as "not found / does not exist / no such …" completely, with
+  at most one word naming the resource type.
+- The body contains no value from the Owner's response (`"alice not found"`
+  does not count when the Owner is named alice).
 
-不满足时 404 保持默认含义。满足时 BOLA 可得出 `SECURE`（置信度 0.95，低于明确的 403），匿名 404 也可作为 BOLA 确认和认证检查所需的干净拒绝基线；同一操作的 Broken Authentication、BFLA 和集合检查一并适用，BOPLA 字段规则不受影响。证据中记录 `not_found_is_denial: true`，被采纳的 404 显示为 `AUTH_DENIED`，理由写明该设置。
+Otherwise a 404 keeps its default meaning. When the conditions hold, BOLA can
+conclude `SECURE` (confidence 0.95, below an explicit 403), and an anonymous
+404 can serve as the clean denial baseline that BOLA confirmation and the
+authentication check need. Broken Authentication, BFLA and collection checks
+of the same operation use it as well; BOPLA field rules are not affected. The
+evidence records `not_found_is_denial: true`, an accepted 404 is shown as
+`AUTH_DENIED`, and the reason names the setting.
 
-## 新增只读检测的证据策略
+## Evidence policies for the additional read checks
 
-以下示例仍属于按操作配置的 `bola` 节。`private_data_paths` 表示业务方已核定所选 Owner 基准中这些**具体值属于 Owner 私有数据**；不能仅因字段名敏感或响应中出现 Owner ID 就填写。不要配置公共商品名、通用状态或共享值。
+The examples below are still per-operation `bola` settings.
+`private_data_paths` states that the business owner has confirmed that **these
+concrete values in the selected Owner baseline are the Owner's private data**.
+Do not fill it in only because a field name looks sensitive or the response
+contains the Owner's ID, and do not list public product names, generic states
+or shared values.
 
 ```json
 {
@@ -96,23 +205,78 @@ OpenAPI 描述接口合同；validator 检查配置结构及支持的语义。�
 }
 ```
 
-认证暴露确认要求有效 Owner 基准、规范确实要求认证、匿名有效响应与经核定的私有值精确匹配。公共响应、错误包装、空集合和 HTTP 200 本身不构成高危确认。错误/拒绝正文中的私有匹配仅保留为线索。全局 `security` 被操作级声明覆盖；`security: []` 和包含 `{}` 的可选认证允许匿名，不能据此确认认证缺失。规范未要求认证、但某字段仍不得被匿名或其他用户读取时（例如调试接口列出所有用户的密码），用 [BOPLA 字段规则](#bopla对象允许读取特定字段仍禁止读取)声明该字段只许 Owner 读取；字段 deny 不受操作公开影响。
+Confirming an authentication exposure requires a valid Owner baseline, a
+specification that really requires authentication, and a valid anonymous
+response that exactly matches a confirmed private value. Public responses,
+error wrappers, empty collections and HTTP 200 alone are never a high-severity
+confirmation. A private match in an error or denial body stays a lead. An
+operation-level `security` overrides the global one; `security: []` and
+optional authentication containing `{}` allow anonymous access, so a missing
+authentication cannot be confirmed for them. When the specification requires
+no authentication but a field must still not be read anonymously or by other
+users (for example a debug endpoint that lists every user's password), declare
+that only the Owner may read it with a
+[BOPLA field rule](#bopla-the-object-may-be-read-a-field-may-not); a field
+`deny` is not affected by a public operation.
 
-BFLA 的角色仅做精确比较，不推断角色继承。Owner 必须具有明确要求的角色，Visitor 必须不具有该角色，且存在受保护业务数据证据和干净匿名拒绝基线。管理路径、tag、operationId 和 summary 只能选择候选检查；无权限策略时不能确认严重越权。公开策略与所需角色或私有值策略冲突时保守输出 `INCONCLUSIVE`。
+BFLA roles are compared exactly; role inheritance is not inferred. The Owner
+must have the required role, the Visitor must not, and there must be evidence
+of protected business data and a clean anonymous denial baseline. Admin paths,
+tags, operationIds and summaries only select candidate checks; without a
+permission policy a serious privilege escalation cannot be confirmed. A
+public policy that conflicts with a required role or private-value policy
+conservatively gives `INCONCLUSIVE`.
 
-无选择器的认证集合会进行只读比较；缺少私有值策略时，Visitor 的 200 响应和“没有 Owner ID”都不能证明隔离。明确配置私有路径的无路径占位符集合也支持分页等 query 参数。精确数组索引不跟踪重排或分页中的其他记录；值改名、换索引或未配置的字段可能漏检，不能从未匹配推导安全。Visitor 干净拒绝且 Owner 基准有效时才可在该拒绝范围判为 `SECURE`。明确允许共享仍需正向数据证据与干净匿名拒绝，结论仅为所选身份对的 `AUTHORIZED`。
+Authenticated collections without a selector are compared read-only. Without
+a private-value policy, neither the Visitor's 200 nor "no Owner ID in the
+response" shows isolation. A collection without a path placeholder whose
+private paths are configured also supports query parameters such as
+pagination. An exact array index does not follow reordering or other records
+on other pages; a renamed value, a different index or an unconfigured field
+can be missed, so no match never shows that the API is secure. Only a clean
+Visitor denial with a valid Owner baseline can be `SECURE`, and only for the
+scope of that denial. Explicitly allowed sharing still needs positive data
+evidence and a clean anonymous denial, and its result is `AUTHORIZED` for the
+selected identity pair only.
 
-已有对象选择器默认维持 BOLA 证据模型；显式新增私有值或角色策略后才增加独立检测项。同一组 GET 观察可以支持多项检查，不会为每项重复发送请求。端点按方法加规范路径去重；未启用 BOPLA 时确认数量维持原检测项语义，启用 BOPLA 的操作按下述关联泄露组去重。确定性端点要求每种已选检查均有确定且实际尝试过的结果。
+Existing object selectors keep the BOLA evidence model by default; adding an
+explicit private-value or role policy adds separate checks. One set of GET
+observations can support several checks, so requests are not repeated for
+each. Endpoints are deduplicated by method and specification path. Without
+BOPLA, the confirmed count keeps the meaning of the original checks; operations
+with BOPLA are deduplicated by the related-leak groups described below. A
+conclusive endpoint needs a conclusive, actually attempted result for every
+selected check.
 
-已有 `resource_id_paths` 只声明对象标识证据，不声明整个集合的所有权；无对象选择器且只有该旧策略时，原 BOLA 项仍为 `SKIPPED`。认证和功能检查单独记录；添加经过人工核定的 `private_data_paths` 才选择新的集合证据模型。
+`resource_id_paths` only declares object identifier evidence, not ownership of
+the whole collection. Without an object selector and with only that older
+policy, the original BOLA check stays `SKIPPED`. Authentication and function
+checks are recorded separately; adding reviewed `private_data_paths` selects
+the newer collection evidence model.
 
-PUT 的配置能解析不表示可执行。普通外部 PUT 始终受权威状态门阻断。仅内部直接观察实际状态的受控集成支持 `application/json` 全根文档替换：拒绝 envelope、非恒等字段映射、忽略字段和 baseline overrides；完整原快照用于恢复。该夹具能力不能作为通用外部 API 的证明。PUT 不导出仅含探针字段的 cURL 命令。
+A PUT configuration that parses is not necessarily executable. An ordinary
+external PUT is always blocked by the authoritative-state gate. Only a
+controlled integration that observes the real state internally supports
+`application/json` whole-root replacement: envelopes, non-identity field
+mappings, ignored fields and baseline overrides are refused, and the complete
+original snapshot is used to restore. That fixture capability is no proof for
+a general external API. PUT exports no cURL command that contains only the
+probe field.
 
-## BOPLA：对象允许读取，特定字段仍禁止读取
+## BOPLA: the object may be read, a field may not
 
-`bopla` 是独立、显式启用的字段许可节；不改变已有 `bola.expected_visitor_access`、匿名认证或功能角色规则。共享对象可以继续按 BOLA 判断为 `AUTHORIZED`，其中仅 Owner 可读的字段仍按 BOPLA 的 deny 规则检查。OpenAPI `security: []` 允许匿名读取操作，也不覆盖明确的字段限制。`readOnly` 和字段名称均不产生读取授权规则。
+`bopla` is a separate, explicitly enabled section of field permissions. It
+does not change `bola.expected_visitor_access`, anonymous authentication or
+function role rules. A shared object can still be `AUTHORIZED` under BOLA
+while a field that only the Owner may read is checked against the BOPLA deny
+rule. OpenAPI `security: []` allows anonymous reads of the operation, but does
+not override an explicit field restriction. Neither `readOnly` nor field names
+create read authorization rules.
 
-下面是需要合并进已有测试身份配置的最小示例。先由业务方核定身份、资源归属、字段许可及私有值的完整表示，再执行原有离线验证与只读扫描流程：
+The minimal example below has to be merged into an existing test identity
+configuration. Have the business owner confirm the identities, resource
+ownership, field permissions and the complete representation of the private
+value first, then run the usual offline validation and read-only scan:
 
 ```json
 {
@@ -139,47 +303,103 @@ PUT 的配置能解析不表示可执行。普通外部 PUT 始终受权威状�
 }
 ```
 
-`resource_binding` 直接配置响应精确路径与本次预选资源值，例如 `{"tenant_id":"tenant-a","id":"doc-a"}`。Owner 与低权成功响应都必须匹配全部锚点，JSON 类型也须一致。这里使用显式选中值，没有自动从参数推导资源归属。数组字段如 `items[0].private_note` 还必须配置同项锚点，例如 `{"items[0].id":"doc-a"}`；只比较固定位置，不搜索其他项或追页。同名字段在其他路径、不同资源或不同 context 中不能复用本规则的结论。
+`resource_binding` maps exact response paths to the values of the resource
+selected for this run, for example `{"tenant_id":"tenant-a","id":"doc-a"}`.
+Successful Owner and lower-privileged responses must match every anchor, with
+the same JSON types. The values are selected explicitly; resource ownership
+is not derived from parameters. An array field such as
+`items[0].private_note` also needs an anchor in the same item, such as
+`{"items[0].id":"doc-a"}`. Only the fixed position is compared; other items
+and pages are not searched. A field of the same name at another path, in
+another resource or in another context cannot reuse this rule's result.
 
-每条字段规则必须明确 Owner `allow`。Visitor/Anonymous 的许可分别配置；缺项是未知，不能默认为 deny。公开或合法共享字段配置 `allow`，其有效正面比较为 `AUTHORIZED`。deny 的确认还要求 `full_private_value` 和 `value_is_resource_specific: true`：二者是业务核定声明，不能为公共常量、通用状态、重复常见值或已脱敏值虚填。缺声明、无效 Owner、不同值/类型、缺字段、null、mask、不完整响应或绑定失败均不能确认，也不能据此宣称整个对象安全。冲突、非法路径及非 GET 配置离线报错，运行时不发送请求。
+Every field rule must give the Owner `allow`. Visitor and Anonymous
+permissions are configured separately; a missing entry is unknown, not deny.
+Configure `allow` for public or legitimately shared fields; a valid positive
+comparison is then `AUTHORIZED`. Confirming a deny also needs
+`full_private_value` and `value_is_resource_specific: true`. Both are business
+statements: do not set them for public constants, generic states, common
+repeated values or masked values. A missing statement, an invalid Owner, a
+different value or type, a missing field, null, a mask, an incomplete response
+or a failed binding never confirms, and never shows that the whole object is
+secure either. Conflicting rules, invalid paths and non-GET configurations are
+validation errors offline, and nothing is sent at run time.
 
-已取得的同操作/资源/身份 GET 观察由各检查共享，不按字段重复请求；只选择 BOPLA 的操作仍须取得必要的身份基准。默认 GET 安全门和外部 PATCH/PUT 阻断保持。BOPLA 操作的响应 body/hash 不持久化，已知字段私有值强制脱敏，`--include-sensitive-evidence` 也不能解除。字段、身份检查项与关联泄露组分别计数；多个标签不增加独立漏洞数。完整 verdict、统计和不支持边界见 [BOPLA 只读说明](bopla-readonly.md)。
+GET observations of the same operation, resource and identity are shared
+between checks, so fields do not repeat requests; an operation with only BOPLA
+selected still needs the identity baselines. The default GET safety gate and
+the external PATCH/PUT block stay in place. Response bodies and hashes of BOPLA
+operations are not persisted, known private field values are always redacted,
+and `--include-sensitive-evidence` cannot lift that. Fields, identity checks
+and related-leak groups are counted separately; several labels do not add
+independent findings. See [BOPLA read-only field authorization](bopla-readonly.md)
+for every verdict, the counters and the unsupported cases.
 
-## 参数值与编码
+## Parameter values and encoding
 
-优先使用参数声明对应的原生 JSON 类型；历史标量字符串仅按下述规则兼容。数组和布尔值统一按规范序列化，独立读回使用同一编码器。支持范围与明确拒绝的格式见 [参数规则](parameter-serialization.md)。
+Prefer the native JSON type the parameter declares; older scalar strings are
+accepted only under the rules below. Arrays and booleans are serialized as the
+specification says, and independent readback uses the same encoder. See
+[parameter serialization](parameter-serialization.md) for the supported and
+refused forms.
 
-`integer` 参数同时支持 `1001` 和历史字符串 `"1001"`；字符串必须是规范 ASCII 十进制整数，例如 `"0"`、`"-1"`。拒绝 `"01"`、`"+1"`、`"-0"`、带空白的值、`"1001x"`、`"1.5"`，布尔值也不能冒充整数。`number` 的历史字符串必须是合法 JSON 数字、解析后有限，且 `str(parsed) == input`，从而保持请求中的数值文本不变；不会将 `"1e2"` 改写成 `100.0`。`boolean` 除原生布尔值外，仅兼容精确的 `"true"` / `"false"`，不接受 `"True"`、`"1"` 等别名。
+An `integer` parameter accepts `1001` and the older string `"1001"`; the
+string must be a canonical ASCII decimal integer such as `"0"` or `"-1"`.
+`"01"`, `"+1"`, `"-0"`, values with whitespace, `"1001x"` and `"1.5"` are
+refused, and a boolean cannot pass as an integer. An older `number` string must
+be a valid JSON number, finite once parsed, with `str(parsed) == input`, so
+the numeric text of the request does not change; `"1e2"` is never rewritten to
+`100.0`. Besides native booleans, `boolean` accepts only the exact strings
+`"true"` and `"false"`; aliases such as `"True"` or `"1"` are refused.
 
-不会把数组或对象字符串解析为容器。兼容标量经规范化后仍须满足支持的 enum、数值范围、字符串及容器约束；复杂或不支持的 schema 不能建立参数有效性。身份的 `id` 是身份标识，不代替 `parameters` 中参数自身的类型约定。
+Strings that look like arrays or objects are never parsed into containers.
+Accepted scalars must still satisfy the supported enum, numeric range, string
+and container constraints after normalization; complex or unsupported schemas
+cannot establish that a parameter is valid. An identity's `id` identifies the
+identity; it does not replace the type of a parameter in `parameters`.
 
-## 配置结构
+## Configuration structure
 
-`config.json` 支持以下信息：
+`config.json` can hold:
 
-- `identities`：Owner、Visitor 和 Anonymous 的 ID、令牌、请求头及身份参数。
-- `parameter_values`：按 `METHOD /path` 为非身份参数提供确定的有效资源值。
-- `write_allowlist`：声明 PATCH / PUT 检查范围；仍受权威状态验证门控制，普通外部 API 不会因该声明解锁写入。
-- `readbacks`：写接口对应的独立 GET 路径、字段映射及一致性约定。
-- `read_authorizations`（可选）：操作者确认只读、但缺少一致读取证据（UNKNOWN）或仅因规范元数据被拒绝的操作，
-  按 `METHOD /path` 逐项列出，见[只读授权](#只读授权read_authorizations)。
-- `bola`（可选）：按操作配置公开/共享策略、资源标识、私有数据证据路径、明确的功能权限边界，以及是否把隐藏资源的 404 视为拒绝（`not_found_is_denial`）。
-- `bopla`（可选）：按操作和选中资源配置精确字段许可；仅支持 GET，字段规则不继承整对象公开/共享许可。
-- `identity_isolation`（可选）：明确授权多个身份共享的应用级网关请求头（`shared_gateway_headers`），见下文“共享网关请求头”。
+- `identities`: the ID, token, request headers and identity parameters of the
+  Owner, Visitor and Anonymous. Strings here can read environment variables,
+  see [below](#credentials-from-environment-variables).
+- `parameter_values`: valid resource values for non-identity parameters, by
+  `METHOD /path`.
+- `write_allowlist`: the scope of PATCH / PUT checks. It is still subject to
+  the authoritative-state gate; an ordinary external API is not unlocked by it.
+- `readbacks`: the independent GET path, field mapping and consistency
+  agreement of each write operation.
+- `read_authorizations` (optional): operations the operator confirmed to be
+  read-only that lack consistent read evidence (UNKNOWN) or were refused only
+  because of specification metadata, listed by `METHOD /path`; see
+  [read authorizations](#read-authorizations-read_authorizations).
+- `bola` (optional): per-operation public and sharing policy, resource
+  identifiers, private-data evidence paths, explicit function permission
+  boundaries, and whether a 404 that hides a resource is a denial
+  (`not_found_is_denial`).
+- `bopla` (optional): exact field permissions per operation and selected
+  resource; GET only. Field rules do not inherit public or sharing permission
+  of the whole object.
+- `identity_isolation` (optional): application-level gateway request headers
+  that identities may explicitly share (`shared_gateway_headers`); see
+  [shared gateway headers](#shared-gateway-headers-identity_isolation).
 
-简化示例：
+A short example:
 
 ```json
 {
+  "$schema": "https://raw.githubusercontent.com/ysc070528/granttrace/main/config.schema.json",
   "identities": {
     "owner": {
       "id": "1001",
-      "token": "Bearer OWNER_TOKEN",
+      "token": "Bearer ${OWNER_TOKEN}",
       "parameters": {"user_id": "1001"}
     },
     "visitor": {
       "id": "1002",
-      "token": "Bearer VISITOR_TOKEN",
+      "token": "Bearer ${VISITOR_TOKEN}",
       "parameters": {"user_id": "1002"}
     },
     "anonymous": {"id": null, "token": null, "parameters": {}}
@@ -198,24 +418,74 @@ PUT 的配置能解析不表示可执行。普通外部 PUT 始终受权威状�
 }
 ```
 
-凭证也可以通过 `headers` 配置 API Key、Cookie 或自定义鉴权头。实际配置文件应放入密钥管理系统或加入 `.gitignore`，不要提交真实凭证。
+Credentials can also be API keys, cookies or custom authentication headers in
+`headers`. Keep real configuration files in a secret manager or in
+`.gitignore`, and never commit real credentials.
 
-### 只读授权（read_authorizations）
+### Credentials from environment variables
 
-每个已记录的 GET、HEAD 操作，以及声明 `read_only: true` 的 POST，都会被归为三类之一：
+Since 3.0, any string under `identities` can contain `${NAME}` references,
+which are replaced with the value of the environment variable `NAME` when the
+configuration is loaded:
 
-- **WRITE**：有写入信号（路径动作词、查询或请求体中的写入开关、方法改写，或 operationId、summary、
-  description 中的写入措辞），扫描拒绝；
-- **READ**：没有写入信号，且 operationId 提供读取证据：其方法部分（按命名空间解析，如 `repos/get`、
-  `BillingService.getInvoice`、`Orders_GetById`）以读取动词开头，或将动作同形词与读取对象搭配（如 `openPrice`、
-  `resolveHostname`）。summary 不能把 UNKNOWN 操作变为读取：命中写入或副作用规则时会否决，在 operationId 已以读取动词开头时
-  也可用于解除路径中的可消歧同形词（记为 `specification_metadata_clearance`），
-  不要求以读取动词开头：名词短语（"User details"）照常读取，用策略词表以外的措辞或被动语态描述的写入
-  （"The job is permanently deleted"）也不会被识别；扫描发送；
-- **UNKNOWN**：两者都没有，例如没有 operationId，或 operationId 以其他词开头（`completeCart`、`payrent`）。
-  扫描**默认拒绝**（`safety_signal: unverified_read`）。
+```json
+"identities": {
+  "owner":   {"id": "1001", "token": "Bearer ${OWNER_TOKEN}"},
+  "visitor": {"id": "1002", "headers": {"X-Api-Key": "${VISITOR_API_KEY}"}},
+  "anonymous": {}
+}
+```
 
-确认某个 UNKNOWN 操作、或仅因规范元数据被拒绝的操作确实只读后，可以显式授权：
+- References are resolved by `validate`, `plan` and `scan` (and the 2.x flag
+  forms), before validation and before any request. The configuration file
+  can then be committed or shared, and CI supplies the values from its secret
+  store (see [the GitHub Action example](../examples/github-actions/granttrace-scan.yml)).
+- Only strings under `identities` are resolved, because credentials belong
+  there; resource values, policies and paths stay reviewable in the file. A
+  `${` anywhere else is kept as written.
+- `NAME` is a letter or underscore followed by letters, digits and
+  underscores. `$${` writes a literal `${`; any other `${` that does not start
+  a reference is an error.
+- An unset or empty variable stops the command with exit code 2 before
+  anything is sent. Messages name the variable and the configuration path
+  (`environment variable OWNER_TOKEN is not set (in identities.owner.token)`),
+  never a value. The console lists the variables it read, by name.
+- Resolved values are treated like any other credential: they are redacted in
+  every report and log, and the identity isolation rules below apply to them.
+
+GrantTrace reads the values once, when the configuration is loaded. To use a
+short-lived token, fetch it before the run (for example in an earlier CI step)
+and export it.
+
+### Read authorizations (`read_authorizations`)
+
+Every documented GET and HEAD operation, and every POST declared
+`read_only: true`, falls into one of three classes:
+
+- **WRITE**: there is a write signal (an action word in the path, a write
+  switch in the query or body, a method override, or write wording in the
+  operationId, summary or description). The scan refuses it.
+- **READ**: there is no write signal and the operationId provides read
+  evidence: its method part (parsed by namespace, as in `repos/get`,
+  `BillingService.getInvoice`, `Orders_GetById`) starts with a read verb, or
+  pairs an action homograph with a read object (`openPrice`,
+  `resolveHostname`). Since 3.0, a drf-spectacular style
+  `<path words>_list` / `<path words>_retrieve` on a GET or HEAD whose words
+  all come from the operation's own path is read evidence too
+  (`operation_id_framework_read_action`). A summary never turns an UNKNOWN
+  operation into a read: it vetoes when it matches a write or side-effect
+  rule, and when the operationId already starts with a read verb it can clear
+  a resolvable homograph in the path (recorded as
+  `specification_metadata_clearance`). It does not have to start with a read
+  verb: a noun phrase ("User details") reads as usual, and a write described
+  in words outside the policy vocabulary or in the passive voice ("The job is
+  permanently deleted") is not recognized either. The scan sends it.
+- **UNKNOWN**: neither, for example no operationId, or an operationId that
+  starts with another word (`completeCart`, `payrent`). The scan **refuses it
+  by default** (`safety_signal: unverified_read`).
+
+Once you have confirmed that an UNKNOWN operation, or one refused only because
+of specification metadata, really only reads, authorize it explicitly:
 
 ```json
 {
@@ -223,173 +493,385 @@ PUT 的配置能解析不表示可执行。普通外部 PUT 始终受权威状�
 }
 ```
 
-- 每一项只授权该操作；未匹配任何已记录操作的项在配置校验中报错，不授权任何操作。
-- `--authorize-unverified-reads` 一次授权所有 UNKNOWN 的 GET 和 HEAD；它不授权 POST，也不放行 WRITE。
-- 授权**永远不会**放行硬信号：路径中的词表动作（`/payments/{id}/refund`）、填入值中的动作、查询或请求体中的
-  写入开关、方法改写、歧义路径或写方法。GET 路径中可由读取证据解除的动作同形词（如 `GET /gists/{id}/star`）
-  在授权后按该模板的字面值放行，填入的值仍逐一检查。
-- POST 仍须在 `bola` 中声明 `read_only: true` 并提供请求体。
-- dry-run 计划和 JSON 报告的 `read_authorization` 记录列出每个读取操作的 `risk_class` 和 `authorization_source`
-  （`policy:read_evidence`、`specification_metadata_clearance`、`operator_authorization`、`operator_blanket`），
-  并在 `unverified_authorized` 中逐项列出未凭策略自身读取证据放行的操作及实际尝试的请求数；控制台和 HTML 报告同样逐项列出。
-  `specification_metadata_clearance` 表示规范元数据解除了动作同形词：元数据不可信，这不是无副作用的证明。
-- `--init-config` 生成的检查清单在 `read_authorization_review` 中列出待确认的操作（`pending`，附原因代码）
-  和任何授权都不能放行的操作（`not_releasable`）。
-- 有些生成器只用路径和 HTTP 方法生成 operationId，例如 drf-spectacular（Django REST framework）生成的
-  `<资源>_list` / `<资源>_retrieve`。这类 operationId 不是读取证据，所以这些 GET 全部是 UNKNOWN。
-  NetBox 4.7.6 的 307 个 GET 在默认情况下一个都不发送。
-  - 当所有已记录的 GET/HEAD 都未放行时，控制台会给出说明，检查清单会加上
-    `read_authorization_review.no_read_evidence`。
-  - 处理方法：逐项确认后写入 `read_authorizations`；或者在测试环境中使用 `--authorize-unverified-reads`，
-    它仍会拦截所有带写信号的操作。
-  - 详见 [只读请求安全策略](read-only-request-policy.zh-CN.md#由-http-方法自动生成的-operationid)（英文完整规范：[read-only-request-policy.md](read-only-request-policy.md#operationids-generated-from-the-http-method)）。
+- Each entry authorizes that operation only. An entry that matches no
+  documented operation is a validation error and authorizes nothing.
+- `--authorize-unverified-reads` authorizes every UNKNOWN GET and HEAD at once.
+  It does not authorize POST and never releases WRITE.
+- An authorization **never** releases a hard signal: a vocabulary action in
+  the path (`/payments/{id}/refund`), an action in a filled value, a write
+  switch in the query or body, a method override, an ambiguous path or a write
+  method. An action homograph in a GET path that read evidence could clear
+  (such as `GET /gists/{id}/star`) is released for that template's literal
+  once authorized; filled values are still checked one by one.
+- A POST still needs `read_only: true` and a request body in `bola`.
+- The plan's and the JSON report's `read_authorization` record lists the
+  `risk_class` and `authorization_source` of every read operation
+  (`policy:read_evidence`, `specification_metadata_clearance`,
+  `operator_authorization`, `operator_blanket`), and `unverified_authorized`
+  lists each operation released without the policy's own read evidence, with
+  the number of requests actually attempted; the console and the HTML report
+  list them too. `specification_metadata_clearance` means that specification
+  metadata cleared an action homograph: metadata is not trusted, and this is
+  no proof of being free of side effects.
+- The checklist that `granttrace init` writes lists the operations waiting for
+  review in `read_authorization_review` (`pending`, with a reason code) and
+  the operations no authorization can release (`not_releasable`).
+- Some generators build operationIds from the path and the HTTP method alone.
+  3.0 accepts the drf-spectacular form above, and NetBox 4.7.6 now has 304 of
+  its 307 GET operations READ by default; the other 3 stay UNKNOWN. A
+  generator whose names carry no read verb at all still leaves every GET
+  UNKNOWN.
+  - When no documented GET or HEAD operation is released, the console says so
+    and the checklist adds `read_authorization_review.no_read_evidence`.
+  - Review the operations and list them in `read_authorizations`, or, in a
+    test environment, use `--authorize-unverified-reads`, which still refuses
+    every operation with a write signal.
+  - See [the read-only request policy](read-only-request-policy.md#operationids-generated-from-the-http-method).
 
-目标 URL 的路径（`--target`）中任何一段表明动作时（如 `https://host/x/delete-all/api/v1`），扫描在发送前拒绝该目标。
-确认该路径安全后，用 `--allow-action-target-path <目标路径>` 授权这个确切路径；路径不一致时仍拒绝。
-该授权只覆盖目标基础路径，其下每个请求仍逐一检查，计划和报告记录在 `target_path_authorization` 中。
+When any segment of the target URL's path (`--target`) names an action (such
+as `https://host/x/delete-all/api/v1`), the scan refuses the target before
+sending. Once you have confirmed that the path is safe, authorize that exact
+path with `--allow-action-target-path <target path>`; a different path is
+still refused. The authorization covers only the target base path; every
+request below it is still checked, and the plan and report record it in
+`target_path_authorization`.
 
-### 会话 Cookie
+### Session cookies
 
-规范以 `apiKey`、`in: cookie` 声明的会话 Cookie 是身份的认证凭据。按方案声明的名称写进 `identities.<身份>.parameters`（`--init-config` 起草的位置），或写进该身份的 `headers.Cookie`，两处只能选一处。它随该身份的每个请求发送，GET、只读 POST 和角色探测都一样，并与身份的 `Cookie` 请求头和已声明的业务 Cookie 合并成一个 `Cookie` 请求头；Anonymous 从不发送。
+A session cookie that the specification declares with `apiKey`, `in: cookie`
+is an authentication credential of the identity. Write it, under the name the
+scheme declares, in `identities.<identity>.parameters` (where
+`granttrace init` drafts it) or in that identity's `headers.Cookie`, not both.
+It is sent with every request of that identity (GET, read-only POST and role
+probes alike) and merged with the identity's `Cookie` header and declared
+business cookies into one `Cookie` header. Anonymous never sends it.
 
 ```json
 "identities": {
-  "owner":   {"id": "1001", "parameters": {"SESSIONID": "<Owner 会话>"}},
-  "visitor": {"id": "1002", "parameters": {"SESSIONID": "<Visitor 会话>"}},
+  "owner":   {"id": "1001", "parameters": {"SESSIONID": "${OWNER_SESSION}"}},
+  "visitor": {"id": "1002", "parameters": {"SESSIONID": "${VISITOR_SESSION}"}},
   "anonymous": {},
   "roles": {
-    "admin":  {"role": "administrator", "parameters": {"SESSIONID": "<admin 会话>"}},
-    "viewer": {"role": "viewer", "parameters": {"SESSIONID": "<viewer 会话>"}}
+    "admin":  {"role": "administrator", "parameters": {"SESSIONID": "${ADMIN_SESSION}"}},
+    "viewer": {"role": "viewer", "parameters": {"SESSIONID": "${VIEWER_SESSION}"}}
   }
 }
 ```
 
-配置验证、`APISentinelAuditor` 构造和每个请求使用同一套身份规则（`core/identity_auth.py`）：
+Configuration validation, `APISentinelAuditor` construction and every request
+use the same identity rules (`granttrace/identity_auth.py`):
 
-- Owner、Visitor 和每个角色都必须有有效认证材料：token、认证头或会话 Cookie。主题、语言等普通 Cookie 不是凭据：规范声明了会话 Cookie 时只认这些 Cookie，没有声明时按名称识别（如 `session`、`sid`、`token`、`auth`）；只带普通 Cookie 的身份会被拒绝，以免它的请求以未认证身份发出、401 被误读为授权拒绝。
-- Owner 与 Visitor 之间、任意两个角色之间，认证材料不能相同，也**默认不能共用任何可能识别调用者的请求头或会话 Cookie 的值**：`Authorization`、规范声明的 `apiKey` 请求头、`auth_header_names` 所列请求头，以及名称像 key、token、secret、session、sid、user、credential、signature 的请求头（如 `X-API-Key`、`X-Gateway-Token`、`Ocp-Apim-Subscription-Key`、`X-SessionKey`、`X-User-Id`），还有名称像会话的 Cookie（`JSESSIONID`、`PHPSESSID`、`connect.sid` 等，即使规范声明了别的 Cookie）。只换第二个 Cookie 或 Bearer token 不能掩盖共用的凭据。`Accept`、`X-Tenant-Id`、`X-Request-Id` 等普通请求头可以相同。唯一例外是下文经明确授权并通过校验的共享网关请求头。
-- 规范的 `security` 是若干备选项（“或”），同一备选项中的方案须同时提供（“与”）。每个安全要求的每个备选项都包含的凭据（包括 `Authorization`）是必需凭据：Owner、Visitor 和所有角色要么都发送，要么都不发送；`auth_header_names` 所列认证头同样如此。缺少必需凭据的身份会因未认证被拒绝，这种拒绝会被误读为授权拒绝。规范提供备选项时（如 `[{bearerAuth: []}, {sessionAuth: []}]`），各身份可以使用不同的认证方式。
-- Anonymous 不能带会话 Cookie 或规范声明的认证值，包括 `identities.anonymous.parameters` 和 `parameter_values.*.anonymous`，也不能有自己的 `Cookie` 请求头；会话 Cookie 也不能写在 `parameter_values` 的 `common` 或操作级共享值中。
-- 会话值必须是合法的 RFC 6265 cookie 值，不能含分号、空白、引号或逗号。
+- The Owner, the Visitor and every role need valid authentication material: a
+  token, an authentication header or a session cookie. Ordinary cookies such
+  as theme or language are not credentials: when the specification declares
+  session cookies only those count, otherwise cookies are recognized by name
+  (such as `session`, `sid`, `token`, `auth`). An identity with only ordinary
+  cookies is refused, so that its requests are not sent unauthenticated and a
+  401 is not misread as an authorization denial.
+- Between the Owner and the Visitor, and between any two roles, the
+  authentication material must differ, and **by default they cannot share the
+  value of any request header or session cookie that may identify the
+  caller**: `Authorization`, `apiKey` headers the specification declares,
+  headers listed in `auth_header_names`, and headers whose names look like a
+  key, token, secret, session, sid, user, credential or signature (such as
+  `X-API-Key`, `X-Gateway-Token`, `Ocp-Apim-Subscription-Key`, `X-SessionKey`,
+  `X-User-Id`), as well as cookies whose names look like a session
+  (`JSESSIONID`, `PHPSESSID`, `connect.sid` and so on, even when the
+  specification declares another cookie). Changing only a second cookie or the
+  Bearer token does not hide a shared credential. Ordinary headers such as
+  `Accept`, `X-Tenant-Id` and `X-Request-Id` may be the same. The only
+  exception is an explicitly authorized and validated shared gateway header,
+  described below.
+- A specification's `security` lists alternatives (OR); the schemes in one
+  alternative must all be provided (AND). A credential included in every
+  alternative of every security requirement (including `Authorization`) is
+  required: the Owner, the Visitor and every role either all send it or none
+  does; so do authentication headers listed in `auth_header_names`. An identity
+  missing a required credential would be refused as unauthenticated, and that
+  refusal would be misread as an authorization denial. When the specification
+  offers alternatives (such as `[{bearerAuth: []}, {sessionAuth: []}]`),
+  identities may authenticate in different ways.
+- Anonymous cannot carry a session cookie or a declared authentication value,
+  including in `identities.anonymous.parameters` and
+  `parameter_values.*.anonymous`, nor a `Cookie` header of its own. Session
+  cookies cannot be written in `parameter_values` `common` or in
+  operation-level shared values either.
+- A session value must be a valid RFC 6265 cookie value, without semicolons,
+  whitespace, quotes or commas.
 
-构造之后再修改身份时，构造每个请求前都会按当时的身份再检查一次：违反规则的身份不发送请求，相关检查记为 `INCONCLUSIVE` 或 `ERROR`，原因写明 "no request was sent"。错误信息只列身份、请求头和 Cookie 的名称，不含值。
+When an identity is modified after construction, it is checked again, as it
+is at that moment, before every request is built: an identity that breaks a
+rule sends nothing, the affected checks are `INCONCLUSIVE` or `ERROR`, and the
+reason says "no request was sent". Error messages list identity, header and
+cookie names, never values.
 
-没有安全方案声明、只是名称像认证 Cookie 的参数（例如操作上声明的 `session_token`），其 `identities.*.parameters` 值只随声明它的操作发送，不算身份的认证材料。
+A parameter that only looks like an authentication cookie by name, without a
+security scheme (for example `session_token` declared on an operation), is
+sent from `identities.*.parameters` only with the operations that declare it,
+and does not count as the identity's authentication material.
 
-### 共享网关请求头（`identity_isolation`）
+### Shared gateway headers (`identity_isolation`)
 
-有些 API 要求每个调用方同时提供一个应用级网关密钥（例如 API 网关订阅密钥，所有测试账户相同）和自己的 Bearer token。默认情况下这种共享会被拒绝；只有操作员在配置中明确列出该请求头，并且规范经过逐个操作的完整校验后，才允许共享：
+Some APIs require every caller to send both an application-level gateway key
+(such as an API gateway subscription key, the same for every test account) and
+its own Bearer token. Such sharing is refused by default; it is allowed only
+when the operator lists the header explicitly and the specification passes a
+complete per-operation check:
 
 ```json
 {
   "identity_isolation": {"shared_gateway_headers": ["X-API-Key"]},
   "identities": {
-    "owner":   {"id": "1001", "token": "Bearer <Owner token>",   "headers": {"X-API-Key": "<网关密钥>"}},
-    "visitor": {"id": "1002", "token": "Bearer <Visitor token>", "headers": {"X-API-Key": "<网关密钥>"}},
+    "owner":   {"id": "1001", "token": "Bearer ${OWNER_TOKEN}",   "headers": {"X-API-Key": "${GATEWAY_KEY}"}},
+    "visitor": {"id": "1002", "token": "Bearer ${VISITOR_TOKEN}", "headers": {"X-API-Key": "${GATEWAY_KEY}"}},
     "anonymous": {}
   }
 }
 ```
 
-完整示例见 [`examples/shared-gateway-key/`](../examples/shared-gateway-key/)。列出的请求头只有在以下条件全部满足时才被接受（配置验证、Python API `APISentinelAuditor(..., identity_isolation=...)` 和每个请求前的检查使用同一规则）：
+See [`examples/shared-gateway-key/`](../examples/shared-gateway-key/) for a
+complete example. A listed header is accepted only when all of the following
+hold (configuration validation, the Python API
+`APISentinelAuditor(..., identity_isolation=...)` and the check before every
+request apply the same rules):
 
-- 它不是 `Authorization`、`Proxy-Authorization`、`Cookie`，名称不像会话（`X-Session-Key`、`X-SessionKey`、`SessionId`、`X-Sid` 等），也不在 `auth_header_names` 中。
-- 规范的每个操作都能按扫描器实际使用的方式解析：路径项 `$ref`（OpenAPI 3.1 `components/pathItems`、3.0 外部文件）同样展开，每个 `security` 声明都格式正确。任何操作或声明无法解析时一律拒绝。
-- 没有任何操作允许共享的凭据单独认证：`[{ApiKeyAuth: []}]`、`[{ApiKeyAuth: []}, {bearerAuth: []}]`，以及带匿名备选项的 `[{ApiKeyAuth: []}, {}]` 都会导致拒绝（`{}` 只表示允许匿名，不会让“仅凭 Key”的备选项失效）。
-- 含该请求头的备选项不能包含 GrantTrace 无法发送或检查的方案（未定义的方案、查询参数中的 Key、mutual TLS）。
-- 在该请求头适用的每个操作上（规范声明了它时为含它的操作，未声明时为所有受保护操作），每个身份都满足一个包含自己独立凭据的备选项。
-- 规范中至少有一个受保护操作；仅有配置、没有规范时无法校验，一律拒绝。
+- It is not `Authorization`, `Proxy-Authorization` or `Cookie`, its name does
+  not look like a session (`X-Session-Key`, `X-SessionKey`, `SessionId`,
+  `X-Sid` and so on), and it is not in `auth_header_names`.
+- Every operation of the specification resolves the way the scanner actually
+  uses it: path item `$ref`s (OpenAPI 3.1 `components/pathItems`, 3.0 external
+  files) are expanded too, and every `security` declaration is well formed. Any
+  operation or declaration that does not resolve means refusal.
+- No operation lets the shared credential authenticate on its own:
+  `[{ApiKeyAuth: []}]`, `[{ApiKeyAuth: []}, {bearerAuth: []}]` and, with an
+  anonymous alternative, `[{ApiKeyAuth: []}, {}]` all cause refusal (`{}` only
+  allows anonymous access; it does not cancel the key-only alternative).
+- An alternative containing the header cannot contain a scheme GrantTrace
+  cannot send or check (an undefined scheme, a key in a query parameter,
+  mutual TLS).
+- On every operation the header applies to (those that declare it when the
+  specification declares it, otherwise every protected operation), every
+  identity satisfies an alternative that contains its own separate credential.
+- The specification has at least one protected operation; a configuration
+  without a specification cannot be checked and is refused.
 
-即使全部满足，GrantTrace 也只证明了**规范**要求每个身份的独立凭据，并不证明后端真的按该凭据识别调用者。因此：
+Even when all of this holds, GrantTrace has only shown that the
+**specification** requires a separate credential for each identity, not that
+the backend identifies the caller by it. Therefore:
 
-- 控制台打印 `[WARN] identity_isolation.shared_gateway_headers authorizes ...`。
-- JSON 报告和 `--dry-run` 计划增加顶层 `identity_isolation`：`shared_gateway_headers`（配置授权的名称）、`shared_in_scan`（本次实际以相同值共享的名称）、`"authorized_by": "configuration"`、`"backend_identity_binding": "unverified"` 和说明文字。
-- HTML 报告在范围提示前显示“身份隔离提示：共享网关请求头已获配置授权，但后端身份绑定未验证”。
-- 结论解读：若后端只按共享请求头识别调用者，多个身份会被当成同一调用者，可能出现 `CONFIRMED` 或 `SUSPICIOUS`（需人工确认），也可能因基线失败而 `INCONCLUSIVE`。
-- Anonymous 不发送共享请求头（或发送的值不同）时，网关可能因缺少该请求头而拒绝它，这种拒绝不能说明操作要求每个身份的独立凭据。因此在 Owner 发送该请求头的操作上，`BROKEN_AUTH` 和以 Anonymous 为主体的 BOPLA 字段规则记为 `INCONCLUSIVE`（`decision_evidence.anonymous_without_shared_gateway_header: true`），不记为 `SECURE`；这些操作的认证要求本次未得到检验。
-- 其他 `SECURE` 结论要求发送相同共享请求头的身份得到不同的授权结果，只按共享请求头识别调用者的后端不会产生这种结果。凭据失效的处理见下文。
+- The console prints `[WARN] identity_isolation.shared_gateway_headers authorizes ...`.
+- The JSON report and the plan gain a top-level `identity_isolation`:
+  `shared_gateway_headers` (the names the configuration authorizes),
+  `shared_in_scan` (the names actually shared with the same value in this
+  run), `"authorized_by": "configuration"`,
+  `"backend_identity_binding": "unverified"` and an explanation.
+- The HTML report shows an identity isolation notice before the scope notice:
+  shared gateway headers are authorized by the configuration, but the backend
+  identity binding is unverified.
+- Reading the results: if the backend identifies callers only by the shared
+  header, several identities look like one caller, which can produce
+  `CONFIRMED` or `SUSPICIOUS` (to be checked by hand), or `INCONCLUSIVE` when a
+  baseline fails.
+- When Anonymous does not send the shared header (or sends another value), the
+  gateway may refuse it for the missing header, and that refusal does not show
+  that the operation requires a separate credential per identity. On
+  operations where the Owner sends the header, `BROKEN_AUTH` and BOPLA field
+  rules with Anonymous as the subject are therefore `INCONCLUSIVE`
+  (`decision_evidence.anonymous_without_shared_gateway_header: true`), not
+  `SECURE`; the authentication requirement of those operations was not tested
+  in this run.
+- Other `SECURE` results require that identities sending the same shared
+  header received different authorization results, which a backend that
+  identifies callers only by the shared header cannot produce. See below for
+  expired credentials.
 
-升级说明：此前接受的配置若让多个身份以相同值发送可能识别调用者的请求头（例如共享的 `X-API-Key`、`X-Gateway-Token`、`Ocp-Apim-Subscription-Key`），现在会在配置验证和构造时被拒绝（退出码 2），不发送任何请求。处理方式：为每个身份配置各自的值；或确认它是应用级网关密钥后，在规范中声明它并让每个操作同时要求每个身份的独立凭据，再把它列入 `identity_isolation.shared_gateway_headers`。不要通过让 Visitor 省略该请求头来绕过：缺少网关密钥的请求会被拒绝，这种拒绝可能被误读为授权拒绝。
+Upgrade note (2.8.0): a previously accepted configuration in which several
+identities send the same value in a header that may identify the caller (such
+as a shared `X-API-Key`, `X-Gateway-Token` or `Ocp-Apim-Subscription-Key`) is
+now refused at validation and construction (exit code 2), and nothing is sent.
+Give each identity its own value, or, after confirming that it is an
+application-level gateway key, declare it in the specification with a
+separate per-identity credential on every operation and list it in
+`identity_isolation.shared_gateway_headers`. Do not work around it by leaving
+the header out of the Visitor's requests: a request without the gateway key is
+refused, and that refusal can be misread as an authorization denial.
 
-以下情况静态检查无法判断，须自行确认：
+A static check cannot decide the following; confirm them yourself:
 
-- 必需凭据规则不逐个操作检查，也不展开路径项 `$ref`：身份可以用规范未描述的凭据认证（`auth_header_names`、`parameter_values` 中按操作配置的认证 Cookie），只有每个安全要求都包含的凭据才按必需凭据检查。规范提供备选项时，身份只带其他凭据（两个备选项都不满足）也不会被拒绝。共享网关请求头的授权则按上文逐个已解析的操作检查。
-- 未定义的方案名、查询参数中的 API Key 和 mutual TLS 不参与必需凭据判断；与共享网关请求头同在一个备选项时，共享授权会被拒绝。
-- 名称不像凭据、但后端用来识别调用者的请求头（例如自定义的 `X-Account`）不在默认拒绝范围内；如有此类请求头，请为每个身份配置不同的值，或把它列入 `auth_header_names`。
-- 两份不同的凭据可能属于同一账户。对已正确授权的 API，Visitor 自有资源基线会失败，BOLA 记为 `INCONCLUSIVE`；角色探测没有这种基线，低权限角色若实际是特权账户，会被确认为 RBAC 违规。
-- 拒绝只有在服务端接受了该身份凭据时才是授权证据。集合 BOLA、BFLA、RBAC 角色探测和 Visitor 的 BOPLA 字段规则在同一批次中没有有效的 Visitor 自有资源基线；这时 Visitor 或角色的请求若得到 401（服务端未接受凭据：失效、被撤销或格式错误），或得到与 Anonymous 相同的拒绝（状态码相同，响应体除 `request_id`、`trace_id`、`timestamp` 等逐请求追踪字段外也相同；
-  这类字段只在干净的 JSON 拒绝体或 RFC 9457 问题详情中忽略），记为 `INCONCLUSIVE`（`reason_category: missing_baseline`，`decision_evidence.subject_denied_with_401` 或 `subject_denial_same_as_anonymous`），不记为 `SECURE`。对象级 BOLA、对象操作上的 BFLA 和带自有资源基线的字段规则由有效的自有资源基线证明凭据被接受，可豁免与 Anonymous 相同的非 401 拒绝；但跨资源请求得到 401 时，无论自有资源基线如何都记为 `INCONCLUSIVE`（`subject_denied_with_401`）。
-- 同一批次的请求按 Owner、Visitor 跨资源请求、Anonymous、Visitor 自有资源基线的顺序发送：凭据若在两次 Visitor 请求之间失效，自有资源基线随之失败，检查记为 `INCONCLUSIVE`。有效的自有资源基线只说明凭据在那次较晚的请求中被接受，不能说明跨资源请求时也被接受，例如自有资源端点本身不校验凭据（无需认证即可读取），或令牌在跨资源请求发送时尚未生效。
-- 仍然存在的限制：服务端对失效凭据的拒绝如果既不是 401、又与 Anonymous 收到的拒绝不同（例如 Anonymous 得到 401，失效凭据得到内容不同的 403），仍会被当作授权拒绝；同一批次有有效的自有资源基线时，任何非 401 的拒绝同样如此。API 若对 Anonymous 和无权限的有效身份返回相同的拒绝，没有自有资源基线的上述检查只能记为 `INCONCLUSIVE`。
+- The required-credential rule is not checked per operation and does not
+  expand path item `$ref`s: an identity can authenticate with a credential the
+  specification does not describe (`auth_header_names`, per-operation
+  authentication cookies in `parameter_values`), and only a credential
+  included in every security requirement is checked as required. When the
+  specification offers alternatives, an identity carrying only some other
+  credential (satisfying neither alternative) is not refused. The shared
+  gateway header authorization, by contrast, is checked on every resolved
+  operation as described above.
+- Undefined scheme names, API keys in query parameters and mutual TLS do not
+  take part in the required-credential decision; in the same alternative as a
+  shared gateway header, they cause the sharing authorization to be refused.
+- A header whose name does not look like a credential but that the backend
+  uses to identify the caller (such as a custom `X-Account`) is not refused by
+  default; give each identity a different value for it, or list it in
+  `auth_header_names`.
+- Two different credentials can belong to the same account. For a correctly
+  protected API, the Visitor's own-resource baseline then fails and BOLA is
+  `INCONCLUSIVE`; role probes have no such baseline, so a lower-privileged role
+  that is really a privileged account is confirmed as an RBAC violation.
+- A denial is authorization evidence only when the server accepted that
+  identity's credential. Collection BOLA, BFLA, the RBAC role probes and the
+  Visitor's BOPLA field rules have no valid Visitor own-resource baseline in
+  the same batch. When the Visitor's or the role's request is answered with
+  401 (the server did not accept the credential: expired, revoked or
+  malformed), or with the same denial Anonymous received (the same status, and
+  the same body apart from per-request tracing members such as `request_id`,
+  `trace_id` and `timestamp`, which are ignored only in a clean JSON denial
+  body or an RFC 9457 problem detail), the result is `INCONCLUSIVE`
+  (`reason_category: missing_baseline`,
+  `decision_evidence.subject_denied_with_401` or
+  `subject_denial_same_as_anonymous`), not `SECURE`. Object BOLA, BFLA on an
+  object operation and field rules with an own-resource baseline have a valid
+  own-resource baseline that shows the credential was accepted, which excuses
+  a non-401 denial equal to Anonymous's; but a cross-resource request answered
+  with 401 is `INCONCLUSIVE` (`subject_denied_with_401`) whatever its
+  own-resource baseline shows.
+- The requests of a batch are sent in this order: Owner, the Visitor's
+  cross-resource request, Anonymous, the Visitor's own-resource baseline. If
+  the credential expires between the two Visitor requests, the own-resource
+  baseline fails with it and the check is `INCONCLUSIVE`. A valid own-resource
+  baseline only shows that the credential was accepted in that later request,
+  not in the cross-resource request: for example, when the own-resource
+  endpoint does not check credentials at all (readable without
+  authentication), or the token was not yet valid when the cross-resource
+  request was sent.
+- Remaining limit: a server's denial of an expired credential that is neither
+  401 nor equal to what Anonymous received (for example, Anonymous gets 401 and
+  the expired credential a 403 with another body) is still taken as an
+  authorization denial; so is any non-401 denial when the batch has a valid
+  own-resource baseline. If an API returns the same denial to Anonymous and to
+  a valid identity without permission, the checks above without an
+  own-resource baseline can only be `INCONCLUSIVE`.
 
-## 配置语义校验与 IDE Schema 支持
+## Semantic validation and IDE schema support
 
-从 v2.3.0 起，项目内置了权威的离线配置语义校验引擎（`core/config_validator.py`）以及标准的 JSON Schema 规范文件（`config.schema.json`）：
+GrantTrace has an offline semantic configuration validator
+(`granttrace/config_validator.py`) and a JSON Schema
+(`config.schema.json` at the root of the repository and the source
+distribution):
 
-1. **Schema 关联与 IDE 提示**：
-   在配置文件（如 `config.example.json`）首行加入：
+1. **Schema and editor hints.** Put a `$schema` member at the top of the
+   configuration:
+
    ```json
    {
-     "$schema": "./config.schema.json",
-     "description": "..."
+     "$schema": "https://raw.githubusercontent.com/ysc070528/granttrace/main/config.schema.json",
+     "identities": {}
    }
    ```
-   即可在 VS Code、PyCharm 等现代编辑器中获得字段自动补全、类型提示与悬停说明。
 
-2. **离线配置语义校验 (`--validate-config`)**：
-   无需目标服务在线或建立任何网络连接，检查配置结构及支持的语义：
-   - 校验 HTTP 操作键格式（严格规范为单空格 `<METHOD> /<path>`，方法必须大写）；
-   - 检查 `write_allowlist` 与 `readbacks` 的完整映射及声明的一致性值（`consistency: "strong"`），不证明实际服务满足该声明；
-   - 执行 `ignore_readback_paths` 与写入路径/读回路径的全维度对称碰撞检测；
-   - 校验身份凭证、自定义认证头提取一致性，并对未知/拼错字段提供相似度提示（Levenshtein 智能建议）。
+   A relative path such as `"./config.schema.json"` works too when the schema
+   sits beside the file. Editors such as VS Code and PyCharm then complete
+   members, check types and show descriptions on hover.
 
-   基本用法：
+2. **Offline semantic validation (`granttrace validate`).** No target and no
+   network connection are needed. It checks the configuration structure and the
+   supported semantics:
+   - the format of HTTP operation keys (exactly `<METHOD> /<path>` with one
+     space, the method in upper case);
+   - the complete mapping between `write_allowlist` and `readbacks` and the
+     declared consistency (`consistency: "strong"`); it does not show that the
+     real service meets that declaration;
+   - symmetric collision checks between `ignore_readback_paths` and the write
+     and readback paths;
+   - identity credentials and the consistency of custom authentication header
+     extraction, with suggestions for unknown or misspelled members (Levenshtein
+     distance).
+
    ```bash
-   # 同时检查配置和规范（返回码 0 为当前检查通过）
-   granttrace --spec openapi.json --config config.json --validate-config
+   # Check the configuration and the specification (exit code 0: the checks passed)
+   granttrace validate --spec openapi.json --config config.json
 
-   # 校验示例配置
-   granttrace --spec openapi.json --config config.example.json --validate-config
+   # Check the mock server's example configuration
+   granttrace validate --spec examples/mock-server/openapi.json --config examples/mock-server/config.json
    ```
 
-   - **退出码 0**：当前配置检查通过；有 warning 也保留此成功退出码，应人工阅读警告；
-   - **退出码 2**：配置存在非法字段或语义冲突，一次性输出所有违规字段路径、预期值与实际值。
-   > **注意**：正常扫描加载配置时，CLI 也会在初始化阶段调用同款校验逻辑；配置非法则拒绝启动（退出码 2）。离线检查成功不能证明业务授权策略正确，也不授权写测试。原有字段含义、草稿阻断和验证判定保持不变。
+   - **Exit code 0:** the configuration passed the checks. Warnings keep this
+     exit code; read them.
+   - **Exit code 2:** the configuration has invalid members or semantic
+     conflicts; every violation is listed with its path, the expected value and
+     the actual value.
 
-## 扩展只读检测能力配置（自 v2.7.0 起引入）
+   > **Note:** a normal scan runs the same validation when it loads the
+   > configuration, and refuses to start (exit code 2) when it fails. Passing
+   > the offline check does not show that the business authorization policy is
+   > right, and it does not authorize write tests.
 
-以下三项均为显式启用；未配置时不发送任何额外请求。
+## Additional read checks (since 2.7.0)
 
-### 1. 查询类 POST 的 BOLA 审计
+All three are enabled explicitly; without configuration they send no extra
+requests.
 
-POST 在 HTTP 语义上不是只读的。只有同时满足以下条件，GrantTrace 才会发送 POST：
+### 1. BOLA for query-style POST
 
-1. `bola` 中该 POST 操作声明 `"read_only": true`（必须是布尔值 `true`）；
-2. 提供请求体：`body`（每个身份原样发送的字面请求体），或 `identity_bodies`（见下）；
-3. 操作的路径、`operationId`、`summary`、`description` 及填入的具体路径值（如 `{id}` 的实际值）都不表明修改（create、update、delete、add、register、login、send、approve 等）；此外 `operationId` 须提供读取证据（方法部分以 search、query、lookup、find、get、list 等读取动词开头；summary 不提供读取证据，只在命中写入或副作用规则时否决，用词表以外的措辞或被动语态描述的写入不会被识别），否则该 POST 为 UNKNOWN，只有列入 `read_authorizations` 才会发送（见[只读授权](#只读授权read_authorizations)）；
-4. 读取动作不能"洗白"组合名称：`getOrCreateCart`、`findOrCreateUser`、`fetchOrGenerateKey`、
-   `getOrInitializeSession`、`findOrInsertRow`、`getAndSet`、`getOrPut`、`getOrRefreshToken`、
-   `getOrRotateKey`、`searchAndArchive`、`computeIfAbsent`、
-   `createTableIfNotExists` 这类在资源不存在时会写入的名称一律拒绝，camelCase、snake_case、kebab-case、
-   点分写法及路径段（`/carts/get-or-create`）同样适用，读取动作与写入之间隔着资源名或修饰词
-   （`getNextAndDequeue`、`fetchMessagesAndAck`、`getOrAutoCreate`）、名称中夹带零宽字符或组合附加符号时也会拒绝；
-   summary 或 description 写成 "Get or create a cart"、"Returns the cart, or creates one if none exists"、
-   "If the cart does not exist, a new one is created" 也会拒绝。GET 与 HEAD 遵循同一组合规则。
-   `getOrDefault`、`findOrFail`、`searchByNameOrEmail`、`searchOrders`、"View or export a report" 这类名称不受影响；
-5. 请求体本身不得要求写入：GraphQL `mutation`（含逗号、注释等忽略符号的写法）、表示写操作的
-   `action` / `op` / `mode` / `operationName`（含 JSON Patch 的 `op: replace`、`cart.create`、`users:delete`）、
-   改写 HTTP 方法的 `_method: DELETE` 或 `X-HTTP-Method-Override`、为 `true` 的 `upsert`、`createIfMissing`、
-   `auto_create`、`save_search` 等标志，以及设为 `false` 的 `dry_run`，以字符串形式内嵌的 JSON 同样检查。
-   `create_by`、`update_time`、`delete_flag` 这类以动词开头的数据字段不算写入开关。离线验证会报错并给出原因
-   （不回显请求体内容），扫描前即停止；
-6. 请求的查询字符串不得包含同样的写入开关（`?upsert=true`、`?create=1`、`?_method=DELETE`、`?dry_run=false`）。
-   规范中的默认值、必填参数生成值和 `parameter_values` 填入的值都在发送前检查，GET 与只读 POST 同样适用
-   （结果信号 `query`）；`?page=2`、`?include_deleted=true`、`?store=1` 不受影响。
+POST is not read-only in HTTP semantics. GrantTrace sends a POST only when all
+of the following hold:
 
-任一条件不满足即记录 `SKIPPED` 或 `INCONCLUSIVE`，请求数为 0。拒绝原因写明命中的规则（例如"读取动作与
-条件写入组合"），不回显规范或请求体原文。operationId 或路径中出现 ASCII 与非 ASCII 字母混写的单词
-（如把 `getOrCreate` 中的 e 换成形似的西里尔字母）时，因无法检查其中的动作词，同样拒绝。这些规则只能拦截明显的写操作，
-**不能证明** POST 没有副作用；只为确认无副作用的操作声明 `read_only`。POST 遇到 429/503 不会重试。
+1. The POST operation in `bola` declares `"read_only": true` (the boolean
+   `true`).
+2. A request body is given: `body` (sent literally for every identity) or
+   `identity_bodies` (see below).
+3. Neither the path, the `operationId`, the `summary`, the `description` nor
+   the concrete values filled into the path (such as the value of `{id}`)
+   names a change (create, update, delete, add, register, login, send,
+   approve and so on). In addition, the `operationId` must provide read
+   evidence (its method part starts with a read verb such as search, query,
+   lookup, find, get or list; a summary provides no read evidence and only
+   vetoes when it matches a write or side-effect rule, and a write described
+   outside the vocabulary or in the passive voice is not recognized).
+   Otherwise the POST is UNKNOWN and is sent only when listed in
+   `read_authorizations` (see [read authorizations](#read-authorizations-read_authorizations)).
+4. A read action cannot "launder" a combined name: names that write when the
+   resource does not exist, such as `getOrCreateCart`, `findOrCreateUser`,
+   `fetchOrGenerateKey`, `getOrInitializeSession`, `findOrInsertRow`,
+   `getAndSet`, `getOrPut`, `getOrRefreshToken`, `getOrRotateKey`,
+   `searchAndArchive`, `computeIfAbsent` and `createTableIfNotExists`, are
+   always refused, in camelCase, snake_case, kebab-case, dotted form and path
+   segments (`/carts/get-or-create`) alike. They are also refused when a
+   resource name or modifier sits between the read action and the write
+   (`getNextAndDequeue`, `fetchMessagesAndAck`, `getOrAutoCreate`), and when
+   the name contains zero-width characters or combining marks. A summary or
+   description such as "Get or create a cart", "Returns the cart, or creates
+   one if none exists" or "If the cart does not exist, a new one is created"
+   is refused too. GET and HEAD follow the same combination rules. Names such
+   as `getOrDefault`, `findOrFail`, `searchByNameOrEmail`, `searchOrders` and
+   "View or export a report" are not affected.
+5. The body itself must not ask for a write: a GraphQL `mutation` (including
+   forms with commas, comments and other ignored tokens); `action`, `op`,
+   `mode` or `operationName` naming a write (including JSON Patch's
+   `op: replace`, `cart.create`, `users:delete`); `_method: DELETE` or
+   `X-HTTP-Method-Override` overriding the HTTP method; `upsert`,
+   `createIfMissing`, `auto_create`, `save_search` and similar flags set to
+   `true`; and `dry_run` set to `false`. JSON embedded as a string is checked
+   too. Data fields that start with a verb, such as `create_by`,
+   `update_time` and `delete_flag`, are not write switches. Offline
+   validation reports the reason (without echoing the body) and the run stops
+   before scanning.
+6. The query string must not contain the same write switches (`?upsert=true`,
+   `?create=1`, `?_method=DELETE`, `?dry_run=false`). Specification defaults,
+   generated values of required parameters and values from
+   `parameter_values` are all checked before sending, for GET and read-only
+   POST alike (result signal `query`); `?page=2`, `?include_deleted=true` and
+   `?store=1` are not affected.
+
+If any condition fails, the check is `SKIPPED` or `INCONCLUSIVE` with 0
+requests. The reason names the rule that matched (for example "read action
+combined with a conditional write") without echoing the specification or the
+body. An operationId or path word that mixes ASCII and non-ASCII letters (such
+as `getOrCreate` with a Cyrillic look-alike for "e") is refused as well,
+because its action words cannot be checked. These rules only stop obvious
+writes and **cannot show** that a POST has no side effects; declare
+`read_only` only for operations confirmed to be free of side effects. POST is
+never retried on 429/503.
 
 ```json
 {
@@ -405,42 +887,82 @@ POST 在 HTTP 语义上不是只读的。只有同时满足以下条件，GrantT
 }
 ```
 
-- `identity_bodies.owner` 选择 Owner 的对象；Visitor 的越权请求和 Anonymous 请求**原样重复 Owner 的请求体**，
-  只更换凭据。`visitor_self`（可选）选择 Visitor 自己的对象，作为自身基线。
-- `body` 永远按字面发送，不会被解释为身份映射：`{"owner": "alice"}` 就是发送给服务器的请求体。
-- `body` 与 `identity_bodies` 只能二选一；请求体必须是有限的 JSON（不含 NaN/Infinity），不超过 64 KiB、
-  嵌套不超过 32 层。GET 操作配置 `read_only`、`body` 或 `identity_bodies` 会被拒绝，GET 从不携带请求体。
-- 非空对象、数组、字符串或数字（包括 `0`）视为选择了某个对象，按对象级 BOLA 比较；`{}`、`[]`、`""`、
-  `false` 按集合接口比较，需要 `private_data_paths` 才能确认。
+- `identity_bodies.owner` selects the Owner's object. The Visitor's
+  cross-resource request and the Anonymous request **repeat the Owner's body
+  unchanged** and change only the credential. `visitor_self` (optional) selects
+  the Visitor's own object as its baseline.
+- `body` is always sent literally and is never interpreted as an identity
+  mapping: `{"owner": "alice"}` is the body the server receives.
+- Use either `body` or `identity_bodies`, not both. The body must be finite
+  JSON (no NaN or Infinity), at most 64 KiB and at most 32 levels deep. A GET
+  operation configured with `read_only`, `body` or `identity_bodies` is
+  refused; GET never carries a body.
+- A non-empty object, array, string or number (including `0`) selects an
+  object and is compared as object-level BOLA; `{}`, `[]`, `""` and `false` are
+  compared as a collection and need `private_data_paths` to confirm.
 
-身份或角色的 `headers` 中把方法改写为 GET/HEAD 以外的 `X-HTTP-Method-Override`、`X-HTTP-Method`、
-`X-Method-Override` 会被离线验证拒绝：这些头随该身份的每个请求发送，会把读取变成写入。
+`X-HTTP-Method-Override`, `X-HTTP-Method` or `X-Method-Override` headers in an
+identity's or role's `headers` that override the method to anything but
+GET/HEAD are refused by offline validation: those headers are sent with every
+request of the identity and would turn reads into writes.
 
-同样的规则不依赖 CLI：直接在 Python 中构造 `APISentinelAuditor` 时，带方法改写头的身份、要求写入的角色请求体会在
-构造时以 `ValueError` 拒绝；构造之后再修改身份、或以其他方式传入的请求，在发送前由传输层再检查一次——带方法改写头的任何请求、
-查询字符串要求写入的 GET / HEAD / POST、请求体要求写入的 POST 都不会建立连接，结果记为 `ERROR`，原因写明
-"no request was sent"，不计入已发送的请求。
+The same rules do not depend on the CLI. When `APISentinelAuditor` is built
+directly in Python, an identity with a method-override header or a role body
+that asks for a write is refused with `ValueError` at construction. Identities
+modified after construction, and requests passed in some other way, are
+checked again by the transport before sending: a request with a method
+override header, a GET / HEAD / POST whose query string asks for a write, or a
+POST whose body asks for a write never opens a connection; the result is
+`ERROR`, the reason says "no request was sent", and it is not counted as a
+sent request.
 
-以下情况静态词表**不会**识别为写入，声明 `read_only` 或加入 `read_authorizations` 前须人工确认：
+The static vocabulary does **not** recognize the following as writes; confirm
+them by hand before declaring `read_only` or adding them to
+`read_authorizations`:
 
-- 单独表示“拉取 / 接收即消费队列消息”的名称，如 `pollMessages`、`receiveMessages`：它们不含读取动词，默认归为 `UNKNOWN` 而被拒绝，但若你手动将其列入 `read_authorizations` 则会发送（注：`markAsRead`、`consumeEvents`、`getNextAndLock`、`findExpiredAndClaim`、`getorcreatecart`、`GETORCREATECART` 自 2.8.0 起已全部识别为 `WRITE` 拒绝）；
-- 长度不足 5 个字母的前缀动词与未知名词无分隔连写（如自定义短缩写），或使用领域专有隐语而未出现词表动作词；
-- 使用被动语态或词表以外措辞描述的副作用，如 `"The job is permanently deleted"`、`"Each search increments the quota"`；
-- `"export"` 按读取（下载）处理：`queryAndExport`、`"Search or export reports"` 不会拒绝；
-- 过滤条件中的动作字段，如 `{"filter": {"action": "delete"}}`、`?action=delete`，会按写入拒绝（保守处理）；动作开关（`action`、`op`、`command`、`mode` 等）的值若是 open、close 这类同形动作词加其作用对象（`?action=openTicket`、`{"op": "closeAccount"}`）同样拒绝；单独的状态过滤值（`?mode=open`、`?status=closed`）或其读取对象（`?action=openOrders`）照常发送；
-- 幂等（`Idempotency-Key`、PUT 语义）不代表只读，GrantTrace 从不据此放行。
+- Names that only mean pulling or receiving queue messages (consuming them),
+  such as `pollMessages` and `receiveMessages`. They contain no read verb and
+  are `UNKNOWN`, so they are refused by default, but they are sent if you list
+  them in `read_authorizations` (`markAsRead`, `consumeEvents`,
+  `getNextAndLock`, `findExpiredAndClaim`, `getorcreatecart` and
+  `GETORCREATECART` are all recognized as `WRITE` and refused since 2.8.0).
+- A prefix verb of fewer than five letters run together with an unknown noun
+  (such as a custom short abbreviation), or domain jargon without a vocabulary
+  action word.
+- Side effects described in the passive voice or in words outside the
+  vocabulary, such as `"The job is permanently deleted"` or
+  `"Each search increments the quota"`.
+- `"export"` counts as a read (a download): `queryAndExport` and
+  `"Search or export reports"` are not refused.
+- Action fields in filter conditions, such as
+  `{"filter": {"action": "delete"}}` and `?action=delete`, are refused as
+  writes (conservatively). Values of action switches (`action`, `op`,
+  `command`, `mode` and so on) that pair a homograph action word such as open
+  or close with its object (`?action=openTicket`, `{"op": "closeAccount"}`) are
+  refused too; a plain state filter (`?mode=open`, `?status=closed`) or its
+  read object (`?action=openOrders`) is sent as usual.
+- Idempotency (`Idempotency-Key`, PUT semantics) does not mean read-only;
+  GrantTrace never releases an operation because of it.
 
-### 2. 敏感字段线索（BOPLA 启发式）
+### 2. Sensitive field hints (BOPLA heuristic)
 
-在操作配置中添加 `"detect_sensitive_exposure": true`。GrantTrace 比较同一 JSON 路径上 Owner 与 Visitor
-的值，找出名称敏感（如 `phone`、`salary`、`password`、`id_card`）且未脱敏、Visitor 拿到与 Owner 相同的值：
+Add `"detect_sensitive_exposure": true` to an operation. GrantTrace compares
+the Owner's and the Visitor's values at the same JSON path and finds fields
+with sensitive names (such as `phone`, `salary`, `password`, `id_card`) that
+are not masked and where the Visitor received the Owner's value:
 
-- 只有同时满足以下条件才判为 `CONFIRMED`：`expected_visitor_access` 显式为 `"deny"`；同一组观测的
-  对象级 BOLA 已判为 `CONFIRMED`；该值与 Visitor 自身基线在同一路径的值不同。其余情况为 `SUSPICIOUS`
-  （线索），并在 `missing_evidence` 中列出缺少的证据。字段名本身从不构成确认。
-- 与 Visitor 自身记录相同的值（如共享的总机号码）不报告；`expected_visitor_access: "allow"` 或公开接口不检查。
-- 报告只包含字段路径，不包含值；Owner 的敏感值会加入脱敏列表。非标识符形式的键（如以邮箱为键）
-  在路径中显示为 `*`。响应超过深度或节点上限时记为 `INCONCLUSIVE`，不做部分分析。
+- The result is `CONFIRMED` only when `expected_visitor_access` is explicitly
+  `"deny"`, the object-level BOLA of the same observations is `CONFIRMED`, and
+  the value differs from the Visitor's own baseline at the same path.
+  Otherwise it is `SUSPICIOUS` (a lead), with the missing evidence listed in
+  `missing_evidence`. A field name alone never confirms anything.
+- A value equal to the Visitor's own record (such as a shared switchboard
+  number) is not reported; `expected_visitor_access: "allow"` and public
+  operations are not checked.
+- Reports contain field paths, not values; the Owner's sensitive values are
+  added to the redaction list. Keys that are not identifiers (such as email
+  addresses used as keys) are shown as `*` in paths. A response that exceeds
+  the depth or node limits is `INCONCLUSIVE`; it is never partly analyzed.
 
 ```json
 {
@@ -453,22 +975,24 @@ POST 在 HTTP 语义上不是只读的。只有同时满足以下条件，GrantT
 }
 ```
 
-需要对单个字段作出确定结论时，使用 `bopla` 中按字段的规则（见[字段级授权检查](bopla-readonly.md)）。
+For a definite result on a single field, use a per-field rule in `bopla`
+(see [BOPLA read-only field authorization](bopla-readonly.md)).
 
-### 3. 角色矩阵（RBAC）
+### 3. Role matrix (RBAC)
 
-在 `identities.roles` 中定义命名角色，并在操作上设置 `required_role`：
+Define named roles in `identities.roles` and set `required_role` on an
+operation:
 
 ```json
 {
   "identities": {
-    "owner": {"id": "1001", "token": "Bearer owner_tok"},
-    "visitor": {"id": "1002", "token": "Bearer viewer_tok"},
+    "owner": {"id": "1001", "token": "Bearer ${OWNER_TOKEN}"},
+    "visitor": {"id": "1002", "token": "Bearer ${VISITOR_TOKEN}"},
     "anonymous": {},
     "roles": {
-      "admin": {"token": "Bearer admin_tok", "role": "administrator"},
-      "operator": {"token": "Bearer op_tok", "role": "operator"},
-      "viewer": {"token": "Bearer view_tok", "role": "viewer"}
+      "admin": {"token": "Bearer ${ADMIN_TOKEN}", "role": "administrator"},
+      "operator": {"token": "Bearer ${OPERATOR_TOKEN}", "role": "operator"},
+      "viewer": {"token": "Bearer ${VIEWER_TOKEN}", "role": "viewer"}
     }
   },
   "bola": {
@@ -480,17 +1004,31 @@ POST 在 HTTP 语义上不是只读的。只有同时满足以下条件，GrantT
 }
 ```
 
-- 没有 `required_role` 的操作不探测角色。第一个 `role` 等于 `required_role` 的角色作为特权基线；
-  基线无效时不再探测其他角色，记为 `INCONCLUSIVE`。每个其他角色发送一次同样的请求（同一 URL；POST 使用
-  Owner 请求体，角色可用自己的 `body` 覆盖）。
-- 判定沿用 BFLA 的证据标准：特权基线有效、Anonymous 被干净拒绝、低权限角色的有效响应包含基线中
-  `private_data_paths` 的值，才为 `CONFIRMED`（矩阵中显示 `VIOLATION`）。返回数据但缺少这些证据显示为
-  `UNPROVEN`（结论 `INCONCLUSIVE`）；HTML 登录页显示为 `UNREADABLE`；401/403 等拒绝显示为 `DENIED`；
-  204 显示为 `EMPTY`；404 只有在开启 `not_found_is_denial` 时才视为拒绝。
-- 每个被探测的角色在结果中各有一条 `RBAC` 记录，确定性覆盖率要求所有角色均有确定结论。
-  矩阵出现在 HTML 报告和 JSON 的 `rbac_matrix` 中；确认的违规导出为 SARIF 规则 `GT-BFLA-001`。
-- 角色名不能使用 `owner`、`visitor`、`anonymous`、`roles`；所有角色请求头的值都会脱敏。
-- 每个角色需要自己的认证材料，与其他角色不同，并发送规范每个安全要求都包含的必需凭据（规则见
-  [会话 Cookie](#会话-cookie)），会话 Cookie 写在角色的 `parameters` 或 `headers.Cookie` 中。否则配置验证和
-  构造失败；构造后才出现的问题使该角色的探测记为 `ERROR`，不会发送未认证的请求而被误读为拒绝。凭据失效或
-  属于另一个账户无法静态识别，见同节的限制。
+- Operations without `required_role` are not probed with roles. The first role
+  whose `role` equals `required_role` is the privileged baseline; when that
+  baseline is invalid, no other role is probed and the result is
+  `INCONCLUSIVE`. Every other role sends the same request once (the same URL;
+  a POST uses the Owner's body, which a role can override with its own
+  `body`).
+- The decision follows BFLA's evidence standard: a valid privileged baseline,
+  a clean anonymous denial, and a valid response of a lower-privileged role
+  that contains values from the baseline's `private_data_paths` give
+  `CONFIRMED` (shown as `VIOLATION` in the matrix). Data without that evidence
+  is shown as `UNPROVEN` (result `INCONCLUSIVE`); an HTML login page as
+  `UNREADABLE`; a denial such as 401/403 as `DENIED`; 204 as `EMPTY`; a 404
+  counts as a denial only with `not_found_is_denial`.
+- Every probed role has its own `RBAC` record in the results, and conclusive
+  coverage needs a conclusive result for every role. The matrix appears in the
+  HTML report and in the JSON `rbac_matrix`; confirmed violations are exported
+  as SARIF rule `GT-BFLA-001`.
+- Roles cannot be named `owner`, `visitor`, `anonymous` or `roles`; every role
+  header value is redacted.
+- Each role needs its own authentication material, different from every other
+  role, and must send the credentials required by every security requirement
+  of the specification (see [session cookies](#session-cookies) for the
+  rules); a session cookie goes in the role's `parameters` or
+  `headers.Cookie`. Otherwise configuration validation and construction fail;
+  a problem that appears only after construction makes that role's probe
+  `ERROR`, and no unauthenticated request is sent that could be misread as a
+  denial. An expired credential, or one that belongs to another account,
+  cannot be detected statically; see the limits in the same section.

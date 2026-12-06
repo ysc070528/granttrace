@@ -11,8 +11,8 @@ from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
-from api_sentinel import main
-from core.config_validator import ConfigValidator
+from granttrace.cli import main
+from granttrace.config_validator import ConfigValidator
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -298,7 +298,7 @@ class SpecConfigCrossCheckTests(unittest.TestCase):
                     self.assertNotIn(private, issue.format())
 
     def test_official_legacy_example_config_validates_offline_without_mutation_or_requests(self):
-        configuration = ROOT / "config.example.json"
+        configuration = ROOT / "examples" / "mock-server" / "config.json"
         before = configuration.read_bytes()
         identities = json.loads(before)["identities"]
         self.assertEqual("1001", identities["owner"]["parameters"]["user_id"])
@@ -307,7 +307,7 @@ class SpecConfigCrossCheckTests(unittest.TestCase):
         with patch("socket.socket", side_effect=AssertionError("Network socket opened")), \
              patch("urllib.request.urlopen", side_effect=AssertionError("Network request sent")), \
              redirect_stdout(out), redirect_stderr(err):
-            self.assertEqual(0, main(["--validate-config", "--spec", str(ROOT / "openapi.json"),
+            self.assertEqual(0, main(["--validate-config", "--spec", str(ROOT / "examples" / "mock-server" / "openapi.json"),
                                       "--config", str(configuration)]))
         self.assertEqual(before, configuration.read_bytes())
         self.assertIn("valid", out.getvalue().lower())

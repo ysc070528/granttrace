@@ -10,8 +10,8 @@ import unittest
 from pathlib import Path
 from urllib.parse import quote, quote_plus
 
-from core.models import Verdict
-from core.reproduction import CurlTemplate, build_reproduction_templates
+from granttrace.models import Verdict
+from granttrace.reproduction import CurlTemplate, build_reproduction_templates
 
 
 class ReproductionTests(unittest.TestCase):

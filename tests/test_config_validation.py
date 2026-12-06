@@ -11,8 +11,8 @@ from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
-from api_sentinel import main
-from core.config_validator import ConfigValidator
+from granttrace.cli import main
+from granttrace.config_validator import ConfigValidator
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -20,7 +20,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 class ConfigValidatorTests(unittest.TestCase):
     def test_full_production_config_is_valid(self):
-        with (ROOT / "config.example.json").open("r", encoding="utf-8") as handle:
+        with (ROOT / "examples" / "mock-server" / "config.json").open("r", encoding="utf-8") as handle:
             config = json.load(handle)
         result = ConfigValidator.validate(config)
         self.assertTrue(result.is_valid)
@@ -30,7 +30,7 @@ class ConfigValidatorTests(unittest.TestCase):
         self.assertEqual(result.summary.readbacks_count, 2)
 
     def test_example_config_is_valid(self):
-        with (ROOT / "config.example.json").open("r", encoding="utf-8") as handle:
+        with (ROOT / "examples" / "mock-server" / "config.json").open("r", encoding="utf-8") as handle:
             config = json.load(handle)
         result = ConfigValidator.validate(config)
         self.assertTrue(result.is_valid)
@@ -226,7 +226,8 @@ class ValidateConfigCLITests(unittest.TestCase):
         stdout_buf = io.StringIO()
         stderr_buf = io.StringIO()
         with redirect_stdout(stdout_buf), redirect_stderr(stderr_buf):
-            code = main(["--validate-config", "--config", str(ROOT / "config.example.json")])
+            code = main(["--validate-config", "--config", str(ROOT / "examples" / "mock-server" / "config.json"),
+                         "--spec", str(ROOT / "examples" / "mock-server" / "openapi.json")])
         self.assertEqual(code, 0)
         self.assertIn("[OK] Configuration is valid", stdout_buf.getvalue())
         self.assertIn("[SCOPE]", stderr_buf.getvalue())
@@ -278,7 +279,7 @@ class ValidateConfigCLITests(unittest.TestCase):
             stdout_buf = io.StringIO()
             stderr_buf = io.StringIO()
             with redirect_stdout(stdout_buf), redirect_stderr(stderr_buf):
-                code = main(["--validate-config", "--config", str(ROOT / "config.example.json")])
+                code = main(["--validate-config", "--config", str(ROOT / "examples" / "mock-server" / "config.json")])
             self.assertEqual(code, 0)
             self.assertIn("[OK] Configuration is valid", stdout_buf.getvalue())
 

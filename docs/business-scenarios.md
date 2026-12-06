@@ -1,18 +1,33 @@
-# 业务授权场景验收
+# Business authorization scenarios
 
-[返回项目首页](../README.zh-CN.md)
+[中文](business-scenarios.zh-CN.md) · [Back to the README](../README.md)
 
-运行 `python scripts/verify_business_scenarios.py`，会在本机临时 HTTP 服务执行每个场景，并生成 `dist/business-scenarios.json`。真值先于扫描定义；统计只按是否确认漏洞计算误报和漏报，另列不确定结果，避免将“没有发现”当作安全。
+`python scripts/verify_business_scenarios.py` runs each scenario against a
+temporary HTTP server on the local machine and writes
+`dist/business-scenarios.json`. The truth of every scenario is defined before
+the scan. False positives and false negatives are counted only on whether a
+vulnerability is confirmed; uncertain results are listed separately, so that
+"nothing found" is never counted as secure.
 
-| 场景 | Visitor 与 Owner 的业务关系 | 应允许读取 | 应确认漏洞 |
+| Scenario | Relationship between Visitor and Owner | Read should be allowed | Should be confirmed |
 |---|---|---|---|
-| 同团队显式共享 | 资源明确授权给团队成员 | 是 | 否，`AUTHORIZED` |
-| 管理员读取 | 具有该租户管理员权限 | 是 | 否，`AUTHORIZED` |
-| 普通未共享资源 | 不获授权的同租户用户 | 否 | 否，可信拒绝为 `SECURE` |
-| 跨租户隔离 | 无另一租户权限的用户 | 否 | 否，可信拒绝为 `SECURE` |
-| 故意跨租户泄露 | 无权限却收到另一租户数据 | 否 | 是，`CONFIRMED` |
-| 同租户故意泄露 | 无权限却收到 Owner 数据 | 否 | 是，`CONFIRMED` |
+| Explicit team sharing | The resource is explicitly shared with team members | Yes | No, `AUTHORIZED` |
+| Administrator read | The Visitor is an administrator of the tenant | Yes | No, `AUTHORIZED` |
+| Ordinary unshared resource | An unauthorized user in the same tenant | No | No, a trusted denial is `SECURE` |
+| Cross-tenant isolation | A user without rights in the other tenant | No | No, a trusted denial is `SECURE` |
+| Deliberate cross-tenant leak | Receives another tenant's data without rights | No | Yes, `CONFIRMED` |
+| Deliberate same-tenant leak | Receives the Owner's data without rights | No | Yes, `CONFIRMED` |
 
-每个账户都有不同的有效自有资源基线，匿名请求明确拒绝。共享/管理员场景显式使用 `expected_visitor_access: "allow"`；其余使用 `deny`。额外测试检查配置误填、授权预期与响应冲突、匿名泄露及无效 Visitor 基线，不能用 `allow` 掩盖这些证据问题。
+Every account has its own valid own-resource baseline, and anonymous requests
+are explicitly denied. The sharing and administrator scenarios set
+`expected_visitor_access: "allow"`; the others set `deny`. Further tests cover
+misconfiguration, an authorization expectation that conflicts with the
+response, anonymous leaks and an invalid Visitor baseline: `allow` cannot hide
+any of these evidence problems.
 
-这些是具有业务授权真值的本地模型，没有连接生产 API。真实系统需要由业务方核实身份、团队成员、租户归属、分享范围以及字段权限，再提供专用测试资源；本地误报/漏报统计不能外推为生产检出率。
+These are local models with a known business-authorization truth; no
+production API is involved. For a real system, the business owner has to
+confirm identities, team membership, tenant ownership, sharing scope and field
+permissions, and then provide dedicated test resources. The local
+false-positive and false-negative counts do not predict the detection rate on
+a production API.

@@ -15,11 +15,11 @@ from pathlib import Path
 from unittest.mock import patch
 from urllib.parse import urlsplit
 
-from core.auditor import APISentinelAuditor
-from core.bopla import BOPLAEvidence, resource_scope, validate_bopla_policy
-from core.models import HTTPResult, Verdict
-from core.reporter import SecurityReportGenerator
-from core.sarif import SarifReportGenerator
+from granttrace.auditor import APISentinelAuditor
+from granttrace.bopla import BOPLAEvidence, resource_scope, validate_bopla_policy
+from granttrace.models import HTTPResult, Verdict
+from granttrace.reporter import SecurityReportGenerator
+from granttrace.sarif import SarifReportGenerator
 
 
 SECRET_A = "independent-owner-private-note-54bd9"

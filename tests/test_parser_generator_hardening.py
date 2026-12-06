@@ -11,8 +11,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from core.generator import SmartDataGenerator
-from core.parser import OpenAPIParser
+from granttrace.generator import SmartDataGenerator
+from granttrace.parser import OpenAPIParser
 
 
 class ParserHardeningTests(unittest.TestCase):
