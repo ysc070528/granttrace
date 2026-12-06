@@ -9,8 +9,25 @@ tests so results do not leak across runs.
 import copy
 import json
 import re
+import socketserver
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Dict
+
+
+class LoopbackHTTPServer(ThreadingHTTPServer):
+    """A threading HTTP server for a loopback address that never looks up its own host name.
+
+    ``HTTPServer.server_bind`` sets ``server_name`` with ``socket.getfqdn()``, a reverse DNS
+    lookup that can stall for seconds on a host where such lookups are slow. Nothing in
+    GrantTrace reads ``server_name``, and a server on 127.0.0.1 has no name worth resolving,
+    so starting the demo or the mock sends no DNS query.
+    """
+
+    def server_bind(self) -> None:
+        socketserver.TCPServer.server_bind(self)
+        host, port = self.server_address[:2]
+        self.server_name = str(host)
+        self.server_port = port
 
 
 class TargetMockHandler(BaseHTTPRequestHandler):
@@ -176,7 +193,7 @@ class TargetMockHandler(BaseHTTPRequestHandler):
 
 def run_server(port: int = 8080) -> None:
     TargetMockHandler.reset_database()
-    server = ThreadingHTTPServer(("127.0.0.1", port), TargetMockHandler)
+    server = LoopbackHTTPServer(("127.0.0.1", port), TargetMockHandler)
     print(f"[*] GrantTrace test server listening on 127.0.0.1:{port}")
     try:
         server.serve_forever()

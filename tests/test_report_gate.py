@@ -546,7 +546,8 @@ class CommandLineTests(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory(prefix="granttrace-gate-")
         self.addCleanup(temporary.cleanup)
-        self.folder = Path(temporary.name)
+        # The CLI prints resolved paths; the temporary directory can be a link or a short name.
+        self.folder = Path(temporary.name).resolve()
 
     def pair(self, baseline: Dict[str, Any], current: Dict[str, Any]) -> Tuple[Path, Path]:
         return write(self.folder, "baseline.json", baseline), write(self.folder, "current.json", current)

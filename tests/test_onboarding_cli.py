@@ -15,7 +15,13 @@ from granttrace.cli import main
 from granttrace.auditor import APISentinelAuditor
 from granttrace.config_scaffold import DRAFT_KEY, INPUT_PREFIX, build_config_scaffold
 from granttrace.config_validator import ConfigIssue, ConfigValidator
+from granttrace.onboarding import format_cli_command
 from granttrace.parser import OpenAPIParser
+
+
+def shown(*argv: str) -> str:
+    """A command as the guidance displays it on this platform: POSIX shell, or PowerShell 7 on Windows."""
+    return format_cli_command(list(argv))
 
 
 class OnboardingCLITests(unittest.TestCase):
@@ -177,9 +183,9 @@ class OnboardingCLITests(unittest.TestCase):
             ["--spec", str(self.spec), "--init-config", str(destination)], prohibit_auditor=True
         )
         self.assertEqual(code, 0, stderr)
-        self.assertIn("granttrace validate", stderr)
-        self.assertIn("granttrace plan", stderr)
-        self.assertLess(stderr.index("granttrace validate"), stderr.index("granttrace plan"))
+        self.assertIn(shown("granttrace", "validate"), stderr)
+        self.assertIn(shown("granttrace", "plan"), stderr)
+        self.assertLess(stderr.index(shown("granttrace", "validate")), stderr.index(shown("granttrace", "plan")))
         self.assertIn(INPUT_PREFIX, stdout + stderr)
         self.assertIn(DRAFT_KEY, stdout + stderr)
         self.assertIn("write_allowlist is empty", (stdout + stderr))
@@ -287,7 +293,7 @@ class OnboardingCLITests(unittest.TestCase):
     def test_successful_validation_recommends_local_plan_with_actual_selected_paths(self):
         code, _, stderr = self.call_cli(self.selected_args("--validate-config"), prohibit_auditor=True)
         self.assertEqual(code, 0, stderr)
-        commands = [line for line in stderr.splitlines() if "granttrace plan" in line]
+        commands = [line for line in stderr.splitlines() if shown("granttrace", "plan") in line]
         self.assertEqual(len(commands), 1, stderr)
         self.assertIn(str(self.spec), commands[0])
         self.assertIn(str(self.config), commands[0])
@@ -386,11 +392,12 @@ class OnboardingCLITests(unittest.TestCase):
         code, _, stderr = self.call_cli(self.selected_args("--validate-config"), prohibit_auditor=True)
         self.assertEqual(code, 2)
         self.assertIn("missing an independent GET readback", stderr)
-        commands = [line for line in stderr.splitlines() if "granttrace" in line]
+        # The displayed commands; the [NEXT] sentence that names both steps is prose, not a command.
+        commands = [line for line in stderr.splitlines() if "granttrace" in line and "--spec" in line]
         self.assertTrue(commands, stderr)
-        self.assertTrue(all("granttrace validate" in line for line in commands))
+        self.assertTrue(all(shown("granttrace", "validate") in line for line in commands))
         self.assertNotIn("--target", stderr)
-        self.assertNotIn("granttrace plan --spec", "\n".join(commands))
+        self.assertNotIn(shown("granttrace", "plan", "--spec"), "\n".join(commands))
 
     def test_config_only_failure_recommends_explicit_openapi_selection(self):
         self.config_data["read_backs"] = {}
@@ -400,7 +407,7 @@ class OnboardingCLITests(unittest.TestCase):
         )
         self.assertEqual(code, 2)
         self.assertIn("<OPENAPI_FILE>", stderr)
-        self.assertIn("granttrace validate", stderr)
+        self.assertIn(shown("granttrace", "validate"), stderr)
         self.assertNotIn("--target", stderr)
 
     def test_malformed_sensitive_values_never_leak_through_detailed_validation_errors(self):
@@ -627,7 +634,7 @@ class OnboardingCLITests(unittest.TestCase):
         self.assert_read_only_next_scan(stderr)
         self.assertNotIn("Recommended first real scan", stderr)
         lines = stderr.splitlines()
-        init = next(index for index, line in enumerate(lines) if "granttrace init" in line)
+        init = next(index for index, line in enumerate(lines) if shown("granttrace", "init") in line)
         self.assertIn("config.local.json", lines[init])
         scans = [index for index, line in enumerate(lines) if "granttrace" in line and "--target" in line]
         self.assertTrue(scans, stderr)

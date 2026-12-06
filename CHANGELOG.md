@@ -90,6 +90,9 @@ the report formats are unchanged apart from the read classification below.
   first-operation guide still shows an operation to authorize.
 - The Windows portable verification runs the offline plan with
   `granttrace.exe plan`.
+- `granttrace demo` and the mock server no longer look up their own host name
+  when they start: the standard library's HTTP server does a reverse DNS
+  lookup of the bound address, which a loopback server does not need.
 - The README is shorter: the safety section links to the read-only request
   policy for the exact rules.
 

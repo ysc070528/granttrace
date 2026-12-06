@@ -22,7 +22,9 @@ class ParserHardeningTests(unittest.TestCase):
 
     def test_external_refs_recursive_compositions_and_parameter_override(self):
         with tempfile.TemporaryDirectory() as temp_dir:
-            root = Path(temp_dir)
+            # source_files holds resolved paths: the temporary directory can itself be a link
+            # (/var -> /private/var on macOS) or a short name (RUNNER~1 on Windows).
+            root = Path(temp_dir).resolve()
             models = {
                 "Base": {
                     "type": "object",

@@ -12,7 +12,6 @@ import tempfile
 import threading
 import time
 from contextlib import redirect_stdout
-from http.server import ThreadingHTTPServer
 from importlib import resources
 from pathlib import Path
 from typing import Any, Dict, Optional, Sequence, Tuple
@@ -30,7 +29,7 @@ from granttrace.models import HTTPResult, json_values_equal, strict_json_loads
 from granttrace.reporter import SecurityReportGenerator
 from granttrace.reproduction import build_reproduction_templates
 from granttrace.transport import NoRedirectHandler
-from granttrace.mock_server import TargetMockHandler
+from granttrace.mock_server import LoopbackHTTPServer, TargetMockHandler
 
 
 def load_assets() -> Tuple[Dict[str, Any], Dict[str, Any], Dict[str, Any]]:
@@ -71,7 +70,7 @@ class DemoServer:
                 self._write_json(405, {"error": "Demo only supports GET and PATCH"})
 
         self.handler = Handler
-        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.server = LoopbackHTTPServer(("127.0.0.1", 0), Handler)
         self.target = f"http://127.0.0.1:{self.server.server_port}"
         try:
             self.thread = threading.Thread(

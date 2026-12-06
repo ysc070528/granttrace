@@ -24,6 +24,7 @@ from granttrace import cli as api_sentinel
 from granttrace.auditor import APISentinelAuditor
 from granttrace.scan_safety import is_loopback_target
 from granttrace.mock_server import TargetMockHandler
+from granttrace.onboarding import format_cli_command
 
 ROOT = Path(__file__).resolve().parents[1]
 SPEC = ROOT / "examples" / "mock-server" / "openapi.json"
@@ -31,6 +32,11 @@ CONFIGURED = ROOT / "examples" / "mock-server" / "config.json"
 MOCK_PLACEHOLDERS = ("TOKEN_ALICE_OWNER_1001", "TOKEN_BOB_VISITOR_1002")
 REFUSAL = "Refusing to scan a non-loopback target without configured identities"
 WARNING = "built-in MOCK identities"
+
+
+def shown(*argv: str) -> str:
+    """A command as the guidance displays it on this platform: POSIX shell, or PowerShell 7 on Windows."""
+    return format_cli_command(list(argv))
 
 
 class LoopbackTargetTests(unittest.TestCase):
@@ -136,7 +142,7 @@ class CliIdentityGuardTests(unittest.TestCase):
                 auditor.assert_not_called()
                 self.assertIn(REFUSAL, stderr)
                 self.assertIn("No requests were sent", stderr)
-                for step in ("granttrace init", "granttrace validate", "granttrace plan"):
+                for step in (shown("granttrace", "init"), shown("granttrace", "validate"), shown("granttrace", "plan")):
                     self.assertIn(step, stderr)
                 self.assertNotIn(path_marker, stdout + stderr)
                 self.assert_no_mock_placeholders(stdout, stderr)
@@ -170,7 +176,7 @@ class CliIdentityGuardTests(unittest.TestCase):
         self.assertEqual(code, 0, stdout + stderr)
         self.assertIn("[WARNING]", stderr)
         self.assertIn(WARNING, stderr)
-        self.assertIn("granttrace init", stderr)
+        self.assertIn(shown("granttrace", "init"), stderr)
         self.assertNotIn(REFUSAL, stderr)
         self.assert_no_mock_placeholders(stdout, stderr)
         self.assertIn(f"Scan target: http://127.0.0.1:{server.server_port}", stdout)
@@ -225,7 +231,7 @@ class CliIdentityGuardTests(unittest.TestCase):
             self.assertEqual(json.loads(self.exported.read_text(encoding="utf-8"))["requests_sent"], 0)
             self.assertNotIn(REFUSAL, stderr)
             self.assertIn(WARNING, stderr)
-            self.assertIn("granttrace init", stderr)
+            self.assertIn(shown("granttrace", "init"), stderr)
             self.assertNotIn("Recommended first real scan", stderr)
             self.assert_no_mock_placeholders(stdout, stderr)
 

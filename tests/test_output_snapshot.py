@@ -69,7 +69,8 @@ def _scan(*, write_tests: bool, workers: int) -> Dict[str, Any]:
                             f"--- stderr ---\n{stderr.getvalue()}"),
             }
             replacements = [(target, "http://127.0.0.1:<port>")]
-            for path in {os.path.realpath(directory), directory}:
+            # Longest first: on macOS /var/... is a substring of its real path /private/var/...
+            for path in sorted({os.path.realpath(directory), directory}, key=len, reverse=True):
                 replacements.append((path, "<tmp>"))
             return {name: _replace(text, replacements) for name, text in raw.items()}
     finally:

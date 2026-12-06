@@ -18,7 +18,9 @@ class SarifReportTests(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory(prefix="granttrace-sarif-tests-")
         self.addCleanup(temporary.cleanup)
-        self.output = Path(temporary.name) / "report.sarif"
+        # SARIF locations are relative to the resolved working directory; the temporary
+        # directory can be a link (/var -> /private/var on macOS) or a short name on Windows.
+        self.output = Path(temporary.name).resolve() / "report.sarif"
 
     def generate(self, results=(), target="https://api.example.test", secrets=(), spec_path=None):
         SarifReportGenerator.generate(

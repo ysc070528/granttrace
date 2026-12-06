@@ -18,6 +18,11 @@ from granttrace.onboarding import (
 )
 
 
+def shown(*argv: str) -> str:
+    """A command as the guidance displays it on this platform: POSIX shell, or PowerShell 7 on Windows."""
+    return format_cli_command(list(argv))
+
+
 class OnboardingCommandTests(unittest.TestCase):
     def assert_posix_round_trip(self, arguments):
         command = format_cli_command(arguments, platform="posix")
@@ -137,7 +142,7 @@ class OnboardingGuidanceTests(unittest.TestCase):
         self.assertIn("No active PATCH test has been authorized", text)
         self.assertIn("__GRANTTRACE_INPUT__:", text)
         self.assertIn("_granttrace_draft", text)
-        self.assertLess(text.index("granttrace validate"), text.index("granttrace plan"))
+        self.assertLess(text.index(shown("granttrace", "validate")), text.index(shown("granttrace", "plan")))
         self.assertNotIn("--allow-write-tests", text)
 
     def test_config_only_guidance_requests_spec_validation_before_scan_preparation(self):
@@ -148,7 +153,7 @@ class OnboardingGuidanceTests(unittest.TestCase):
         self.assertIn("<OPENAPI_FILE>", text)
         commands = [line for line in lines if "granttrace" in line]
         self.assertEqual(len(commands), 1)
-        self.assertIn("granttrace validate", commands[0])
+        self.assertIn(shown("granttrace", "validate"), commands[0])
         self.assertNotIn("--target", text)
 
     def test_spec_aware_guidance_preserves_summary_and_read_only_next_scan(self):
@@ -163,7 +168,7 @@ class OnboardingGuidanceTests(unittest.TestCase):
         self.assertIn("explicit path/query parameter values against supported schemas", text)
         self.assertIn("GET readbacks absent from the specification produce a warning", text)
         self.assertIn("No PATCH operation is allowlisted", text)
-        self.assertIn("granttrace plan", text)
+        self.assertIn(shown("granttrace", "plan"), text)
         self.first_scan_command(lines)
 
     def test_allowlisted_configuration_is_counted_and_remains_inactive(self):
@@ -189,8 +194,8 @@ class OnboardingGuidanceTests(unittest.TestCase):
                 self.assertNotIn("--target", text)
                 commands = [line for line in lines if "granttrace" in line and "--spec" in line]
                 self.assertEqual(len(commands), 1)
-                self.assertIn("granttrace validate", commands[0])
-                self.assertNotIn("granttrace plan", commands[0])
+                self.assertIn(shown("granttrace", "validate"), commands[0])
+                self.assertNotIn(shown("granttrace", "plan"), commands[0])
                 if spec is None:
                     self.assertIn("<OPENAPI_FILE>", commands[0])
 
