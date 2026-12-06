@@ -10,6 +10,7 @@ import json
 import os
 from pathlib import Path, PurePosixPath
 import platform
+import re
 import secrets
 import shutil
 import socket
@@ -27,6 +28,10 @@ ROOT = Path(__file__).resolve().parents[1]
 # The ZIP must match the checked-out source version, never a copied literal.
 VERSION = source_version(ROOT)
 PACKAGE = windows_package_name(VERSION)
+# What the 3.0 top-level --help must show: the command list, the first-audit steps and the 2.x flag form.
+HELP_COMMANDS = ("demo", "init", "validate", "plan", "scan", "diff")
+HELP_TEXT = ("usage: granttrace <command> [options]", "--version", "--spec",
+             "granttrace init --spec", "granttrace plan --spec", "granttrace scan --spec")
 
 
 def require(condition, message):
@@ -398,7 +403,9 @@ def main():
             version = run([executable, "--version"], working, environment).strip()
             require(version == f"GrantTrace {VERSION}", "Packaged CLI changed the existing --version output")
             help_output = run([executable, "--help"], working, environment)
-            require(all(value in help_output for value in ("--spec", "--version", "granttrace demo")), "CLI help is wrong")
+            require(all(value in help_output for value in HELP_TEXT)
+                    and all(re.search(rf"^  {name}  ", help_output, re.MULTILINE) for name in HELP_COMMANDS),
+                    "CLI help is wrong")
             active = run([executable, "demo"], working, environment)
             active_result = verify_report(working / "granttrace-demo", False, active)
             readonly = run([executable, "demo", "--read-only", "--output-dir", "readonly"], working, environment)
