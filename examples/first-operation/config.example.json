@@ -1,0 +1,49 @@
+{
+  "description": "Fictional single-operation sample config for docs/first-operation.md — replace identities, tokens, and resource IDs before scanning your own API.",
+  "identities": {
+    "owner": {
+      "id": "demo-owner",
+      "token": "Bearer demo-owner-token-replace-me",
+      "headers": {},
+      "parameters": {}
+    },
+    "visitor": {
+      "id": "demo-visitor",
+      "token": "Bearer demo-visitor-token-replace-me",
+      "headers": {},
+      "parameters": {}
+    },
+    "anonymous": {
+      "id": null,
+      "token": null,
+      "headers": {},
+      "parameters": {}
+    }
+  },
+  "parameter_values": {
+    "GET /orders/{order_id}": {
+      "owner": {
+        "order_id": "ord-owner-1001"
+      },
+      "visitor": {
+        "order_id": "ord-visitor-2002"
+      }
+    }
+  },
+  "write_allowlist": [],
+  "read_authorizations": [
+    "GET /orders/{order_id}"
+  ],
+  "readbacks": {},
+  "bola": {
+    "GET /orders/{order_id}": {
+      "expected_visitor_access": "deny",
+      "resource_id_paths": [
+        "id"
+      ],
+      "private_data_paths": [
+        "customer_email"
+      ]
+    }
+  }
+}
