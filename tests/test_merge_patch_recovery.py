@@ -9,8 +9,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from unittest.mock import patch
 
-from core.auditor import APISentinelAuditor
-from core.config_validator import ConfigValidator
+from granttrace.auditor import APISentinelAuditor
+from granttrace.config_validator import ConfigValidator
 
 
 class MergePatchRecoveryTests(unittest.TestCase):

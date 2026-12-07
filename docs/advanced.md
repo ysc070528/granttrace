@@ -1,69 +1,137 @@
-# 命令行、结果与迁移
+# Command line, results and migration
 
-[返回项目首页](../README.zh-CN.md)
+[中文](advanced.zh-CN.md) · [Back to the README](../README.md)
 
-## 常用参数
+## Commands
 
-| 参数 | 含义 |
+| Command | What it does | Sends requests |
+|---|---|---|
+| `granttrace demo` | Runs the built-in demo against a disposable local API; needs no specification, configuration or credentials | Only to its own loopback server |
+| `granttrace init --spec SPEC CONFIG.json` | Drafts a configuration and a review checklist from the specification | No |
+| `granttrace validate --spec SPEC --config CONFIG` | Checks the configuration against the specification | No |
+| `granttrace plan --spec SPEC --config CONFIG` | Shows the request plan (JSON on stdout or `--export-json`) | No |
+| `granttrace scan --spec SPEC --config CONFIG --target URL` | Runs the read-only scan; `--target` is required | Yes, read requests to the target |
+| `granttrace diff BASELINE.json CURRENT.json` | Compares two JSON reports, with an optional CI gate | No |
+
+`granttrace <command> --help` lists the options of one command. Each command
+accepts only the options that apply to it, so a typo or an option meant for
+another command is a usage error (exit code 2) instead of being ignored.
+
+The 2.x flag form still works and behaves as before, apart from the required
+target: `granttrace --spec SPEC --init-config FILE` is `init`,
+`--validate-config` is `validate`, `--dry-run` is `plan`, and the form without
+any of them is `scan`. New scripts should use the commands.
+
+## Common options
+
+| Option | Meaning |
 |---|---|
-| `--target URL` | 目标 API 基础地址，默认 `http://127.0.0.1:8080`（仓库自带的 mock）。真实扫描回环地址（`localhost`、`127.0.0.0/8`、`::1`）以外的目标时，必须由 `--config` 提供 identities；否则拒绝运行、返回 2，且不发送任何请求，而不是改用只适用于自带 mock 的内置 Mock 身份。`--init-config`、`--validate-config`、`--dry-run` 不受影响 |
-| `--init-config FILE` | 离线生成待填写配置和相邻 checklist；未完成草稿不能扫描 |
-| `--validate-config` | 离线检查配置并退出（检查通过含 warning 返回 0，错误返回 2），不发送网络请求 |
-| `--allow-write-tests` | 允许执行允许清单内的 PATCH 写入、读回和回滚检查。对命令行指定的外部目标，工具无法核验权威资源状态，这些检查在任何写入前停止并记为 `INCONCLUSIVE`（`unverified_state_authority`）；完整写入流程只在内置 demo 中运行 |
-| `--write-endpoint "PATCH /path"` | 将主动检查限制到指定 PATCH 端点，可重复使用；外部目标同样受上述权威状态门限制 |
-| `--insecure` | 关闭 TLS 证书校验，仅用于隔离测试环境 |
-| `--allow-http` | 允许访问非本机的明文 HTTP 目标 |
-| `--trust-env-proxy` | 显式信任环境变量中的 `HTTP(S)_PROXY`；默认关闭，防止测试凭据意外经由本机代理转发 |
-| `--allow-action-target-path [TARGET_PATH]` | 授权路径中某一段表明动作的 `--target`（如 `/x/delete-all/api/v1`）；默认拒绝该目标。建议给出确切的目标路径，路径不一致仍拒绝；不带值时授权所配置目标的路径。只覆盖目标基础路径，其下每个请求仍逐一检查，计划与报告记录在 `target_path_authorization` |
-| `--authorize-unverified-reads` | 显式授权所有缺少一致读取证据（UNKNOWN）的 GET/HEAD 操作；每个操作在计划、报告和终端中以 `operator_blanket` 逐项列出。不授权 POST，也不放行任何写入信号；按操作授权请用配置中的 `read_authorizations`，见 [只读授权](configuration.md#只读授权read_authorizations) |
-| `--workers`, `-w` | 并发执行只读检查的线程数，默认 4 |
-| `--timeout` | 单个请求的超时秒数（含响应流读取总时限），默认 6 |
-| `--delay` | 所有线程共享的最小请求间隔（秒，默认 0.05）。目标返回 HTTP 429（或带 `Retry-After` 的 503）时，GET 读取按 `Retry-After`（无该头时依次等待 1、2 秒）最多重试 2 次，期间所有线程一起暂停；要求等待超过 30 秒时不重试，结果保持不确定。PATCH / PUT 从不重试 |
-| `--max-response-bytes` | 单个响应允许读取的最大字节数 |
-| `--allow-remote-refs` | 允许经 HTTPS 抓取规范中的远程 `$ref`；默认关闭，须与 `--remote-ref-host` 同时使用。`--dry-run` / `--validate-config` 即使传入也不联网，见 [远程引用说明](remote-references.zh-CN.md) |
-| `--remote-ref-host HOST` | 授权一个可抓取远程 `$ref` 的主机，精确匹配，只写主机名；带 `https://`、端口、路径、凭据或通配符的值会报错（退出码 2），非 ASCII 域名须写成 IDNA 形式（`xn--...`），可重复使用 |
-| `--report-lang {en,zh-CN}` | HTML 报告界面与修复指引语言；默认 `en`（英文），传 `zh-CN` 输出简体中文（`granttrace demo` 同样支持） |
-| `--quiet`, `-q` | 抑制终端 ASCII 横幅输出 |
-| `--fail-on-vuln` | 确认漏洞时返回退出码 1（若同时触发 `--fail-on-error` 等退出码 2 条件，退出码 2 优先） |
-| `--fail-on-error` | 存在错误、不确定结果或零确定性检查时返回退出码 2（优先于退出码 1） |
-| `--fail-on-suspicious` | 存在可疑结果时返回退出码 2 |
-| `--min-coverage 80` | 确定性端点覆盖率低于指定百分比时返回退出码 2 |
-| `--dry-run` | 只展示本地计划，不向目标发送请求；可用 `--export-json` 导出 |
-| `--export-sarif PATH` | 导出 SARIF 2.1.0，仅包含 CONFIRMED 漏洞；不能与 dry-run 同用 |
-| `--include-sensitive-evidence` | 在报告中保留敏感字段；默认关闭 |
+| `--target URL` | Base URL of the authorized test API. Required by `scan`; there is no default. Scanning a target other than loopback (`localhost`, `127.0.0.0/8`, `::1`) also needs identities from `--config`; otherwise the run stops with exit code 2 and sends nothing, instead of using the mock's built-in identities. `plan` accepts it to check the target path; without it, the plan uses a loopback placeholder |
+| `--config FILE` | Identity, parameter and policy configuration; see the [configuration guide](configuration.md). Strings under `identities` can read environment variables as `${NAME}` |
+| `--insecure` | Disables TLS certificate verification, for isolated test environments only |
+| `--allow-http` | Allows clear-text HTTP to a target that is not loopback |
+| `--trust-env-proxy` | Lets requests use `HTTP(S)_PROXY` from the environment; off by default so test credentials are not forwarded through a local proxy by accident |
+| `--allow-action-target-path [TARGET_PATH]` | Authorizes a `--target` with a path segment that names an action (such as `/x/delete-all/api/v1`), which is refused by default. Give the exact target path (recommended); a different path is still refused. Without a value, the configured target's path is authorized. It covers only the target base path; every request below it is still checked, and the plan and report record it in `target_path_authorization` |
+| `--authorize-unverified-reads` | Explicitly authorizes every GET/HEAD operation without consistent read evidence (UNKNOWN); each is listed as `operator_blanket` in the plan, the report and the console. It does not authorize POST and never releases a write signal; to authorize single operations use `read_authorizations` in the configuration (see [read authorizations](configuration.md#read-authorizations-read_authorizations)) |
+| `--workers`, `-w` | Number of concurrent read-only checks; default 4 |
+| `--timeout` | Per-request timeout in seconds, including the total time to read the response stream; default 6 |
+| `--delay` | Minimum interval between requests, shared by all workers (seconds, default 0.05). When the target answers HTTP 429 (or 503 with `Retry-After`), a GET read is retried at most twice after `Retry-After` (1 and 2 seconds without the header) while every worker pauses; a requested wait longer than 30 seconds is not retried and the result stays inconclusive. PATCH / PUT are never retried |
+| `--max-response-bytes` | Maximum bytes read from one response |
+| `--allow-remote-refs` | Allows fetching remote `$ref` documents in the specification over HTTPS; off by default and only together with `--remote-ref-host`. `plan` and `validate` never go online even with it; see [remote references](remote-references.md) |
+| `--remote-ref-host HOST` | Authorizes one host for remote `$ref` fetching, matched exactly, host name only. A value with `https://`, a port, a path, credentials or a wildcard is an error (exit code 2); non-ASCII domains must be written in IDNA form (`xn--...`). Repeatable |
+| `--output`, `-o` | HTML report path; default `granttrace_report.html` |
+| `--report-lang {en,zh-CN}` | Language of the HTML report and its remediation guidance; `en` by default, `zh-CN` for Simplified Chinese (`granttrace demo` too) |
+| `--export-json PATH` | Machine-readable JSON report (for `plan`, the plan JSON) |
+| `--export-sarif PATH` | SARIF 2.1.0 with CONFIRMED findings only; `scan` only |
+| `--quiet`, `-q` | Suppresses the ASCII banner |
+| `--fail-on-vuln` | Exit code 1 when a vulnerability is confirmed (exit code 2 conditions such as `--fail-on-error` take precedence) |
+| `--fail-on-error` | Exit code 2 on errors, inconclusive results or no conclusive check (takes precedence over exit code 1) |
+| `--fail-on-suspicious` | Exit code 2 when a result is suspicious |
+| `--min-coverage 80` | Exit code 2 when conclusive endpoint coverage is below the percentage |
+| `--include-sensitive-evidence` | Keeps sensitive fields in reports; off by default |
 
-## 首次接入与终端引导
+Write-test options (`--allow-write-tests`, `--write-endpoint "PATCH /path"`)
+are still accepted by `plan` and `scan` but are no longer listed in `--help`.
+Against a target named on the command line, GrantTrace cannot check the
+authoritative resource state, so active PATCH / PUT checks stop before any
+write and are recorded as `INCONCLUSIVE` (`unverified_state_authority`); the
+complete write flow runs only in the built-in demo. `--write-endpoint` limits
+active checks to the given PATCH operations and can be repeated.
 
-沿用现有 `--init-config`、`--validate-config`、`--dry-run`，完整填写流程见 [配置指南](configuration.md#推荐首次接入流程)。生成草稿后，终端保留配置与 checklist 成功路径，并补充人工核对、默认空允许清单和离线下一步提示。草稿仍有 `_granttrace_draft` 或 `__GRANTTRACE_INPUT__:` 时不能用于验证、计划或扫描。以下节选展示 POSIX 平台的引导输出；路径随实际输入变化：
+At the end of a scan, the console lists the confirmed findings, the results
+that need review (with a short reason code) and the number of operations not
+tested, by reason. It shows operation keys and fixed codes only; the evidence
+is in the reports.
+
+## First-time setup and console guidance
+
+The full setup is in the [configuration guide](configuration.md#first-time-setup).
+After `granttrace init`, the console shows the configuration and checklist
+paths, what to review, the empty default allowlist and the next offline steps.
+A draft that still contains `_granttrace_draft` or `__GRANTTRACE_INPUT__:`
+cannot be validated, planned or scanned. An excerpt of the guidance on a POSIX
+platform (paths follow your input):
 
 ```text
 [SAFE DEFAULT] write_allowlist is empty. No active PATCH test has been authorized.
 [NOTE] Local-only preparation: no requests were sent.
 [NEXT] Validate offline:
-       granttrace --spec your-openapi.yaml --config config.local.json --validate-config # POSIX shell
+       granttrace validate --spec your-openapi.yaml --config config.local.json # POSIX shell
 [NEXT] After validation, inspect the local plan:
-       granttrace --spec your-openapi.yaml --config config.local.json --dry-run --export-json plan.local.json # POSIX shell
+       granttrace plan --spec your-openapi.yaml --config config.local.json --export-json plan.local.json # POSIX shell
 ```
 
-OpenAPI 中的候选 PATCH 字段与 GET 路径只是合同提示。工具不推断身份、资源归属、允许访问策略、readback 一致性或写入权限；验证成功也不能证明这些业务事实或目标上的恢复能力。
+Candidate PATCH fields and GET paths in the OpenAPI document are contract
+hints. GrantTrace does not infer identities, resource ownership, access policy,
+readback consistency or write permission; a passing validation shows none of
+these business facts, nor that the target can be restored.
 
-### 离线验证的两种范围
+### Two validation scopes
 
-显式指定 `--spec` 时，检查配置与选定 OpenAPI 规范；指定文件无法加载则失败。未指定 `--spec` 而当前目录有默认 `openapi.json` 时，仍使用该默认规范。只有未选择规范且不存在默认文件时，才保留 config-only validation：
+With `--spec`, `validate` checks the configuration together with the selected
+OpenAPI specification, and fails when the file cannot be loaded. Without
+`--spec`, an `openapi.json` in the current directory is used as before. Only
+when no specification is selected and no default file exists does it run a
+config-only validation:
 
 ```bash
-# Spec-aware：同时检查配置与规范
-granttrace --spec your-openapi.yaml --config config.local.json --validate-config
+# Spec-aware: the configuration and the specification together
+granttrace validate --spec your-openapi.yaml --config config.local.json
 
-# Config-only：在没有默认 openapi.json 的目录中运行
-granttrace --config config.local.json --validate-config
+# Config-only: in a directory without a default openapi.json
+granttrace validate --config config.local.json
 ```
 
-spec-aware 成功提示说明配置和选定规范共同参与检查；config-only 成功提示明确没有执行 operation/spec 交叉检查，下一步只要求显式提供 `--spec` 重新验证，不直接推荐扫描。两者都不发送请求。成功输出仍保留 Identities、Write allowlist、Readbacks、Parameter values、BOLA policies 的原有数量；新增 scope 和模式说明只描述当前检查范围与配置状态。
+A spec-aware success says that the configuration and the selected
+specification were checked together. A config-only success says that no
+operation/specification cross-check was performed, and its next step is only
+to validate again with `--spec`, not to scan. Neither sends a request. The
+success output keeps the counts of identities, write allowlist, readbacks,
+parameter values and BOLA policies; the scope and mode lines only describe
+what was checked and the state of the configuration.
 
-spec-aware 检查允许清单、BOLA、operation-level 参数值和 readback 关联的 PATCH 操作是否存在于选定规范；拼错或不存在的操作返回错误。它使用规范中的认证头声明，并按已有 schema 校验子集检查实际生效的显式 path / query 参数值，包括原生 JSON 类型、enum、范围及结构约束。v2.5.0 的历史标量字符串保留兼容：整数须为规范 ASCII 十进制文本，number 须为有限的 JSON 数字且规范化前后请求文本相同，布尔值只接受精确的 `"true"` / `"false"`；不解析容器字符串，规范化后仍检查 enum 和范围，完整规则见 [参数配置](configuration.md#参数值与编码)。身份参数与 operation-level 参数沿用实际覆盖顺序；生成值及运行时读回参数仍须通过请求前检查。这不是完整的 OpenAPI / JSON Schema 验证器。
+The spec-aware check verifies that the allowlist, BOLA, operation-level
+parameter values and readback-linked PATCH operations exist in the selected
+specification; a misspelled or missing operation is an error. It uses the
+authentication header declarations of the specification and checks the
+explicit path and query parameter values that take effect against the
+supported schema subset: native JSON types, enum, ranges and structural
+constraints. Older scalar strings from v2.5.0 remain accepted: integers must
+be canonical ASCII decimal text, numbers finite JSON numbers whose request
+text does not change when normalized, booleans only the exact `"true"` /
+`"false"`; container strings are not parsed, and enum and ranges are checked
+after normalization (see [parameter values](configuration.md#parameter-values-and-encoding)).
+Identity and operation-level parameters keep their real override order;
+generated values and runtime readback parameters must still pass the
+pre-request checks. This is not a complete OpenAPI / JSON Schema validator.
 
-独立 GET readback 可来自规范外的专用接口，未在选定规范声明时给出 warning，要求人工确认路径与参数，不因未声明而禁止使用。已声明的读回参数及显式配置的读回参数元数据参与支持的 schema 检查；离线检查仍无法证明该接口存在、读回独立性、实际一致性或恢复能力。
+An independent GET readback can come from a dedicated endpoint outside the
+specification. When the selected specification does not declare it, a
+warning asks you to confirm the path and parameters by hand; it is not refused
+for being undeclared. Declared readback parameters and explicitly configured
+readback parameter metadata take part in the supported schema checks; an
+offline check still cannot show that the endpoint exists, is independent, is
+consistent or can restore state.
 
 ```text
 [OK] Offline configuration validation passed.
@@ -73,17 +141,28 @@ spec-aware 检查允许清单、BOLA、operation-level 参数值和 readback 关
 [NOTE] No OpenAPI specification was selected; operation/spec cross-checking was not performed.
 ```
 
-`write_allowlist` 为空时，模式提示推荐只读首次接入；非空时显示允许清单和读回数量，明确主动 PATCH 配置仍不生效，直到真实扫描单独提供 `--allow-write-tests`。离线检查不证明资源归属、预期授权策略、合法测试权限、生产 readback 一致性或真实回滚安全。
+With an empty `write_allowlist`, the mode line recommends a read-only first
+setup. With entries, it shows the allowlist and readback counts and says that
+active PATCH configuration stays inactive until a real scan adds
+`--allow-write-tests` separately. An offline check does not show resource
+ownership, the intended authorization policy, legitimate test permission,
+production readback consistency or a safe real rollback.
 
-warning 仍逐项显示；没有 error 时，即使有 warning 也返回 0，并提示 warning 数量。失败时继续显示具体 `Path`、`Reason`、`Expected`、`Actual`、`Tip`，随后汇总 error / warning 数量，下一步只建议修复并重新验证，不推荐直接扫描。
+Warnings are listed one by one; without errors the exit code is 0 even with
+warnings, and the number of warnings is shown. A failure shows the `Path`,
+`Reason`, `Expected`, `Actual` and `Tip` of each problem, then the error and
+warning counts; the next step only suggests fixing and validating again, not
+scanning.
 
-### 本地计划与首次真实扫描
+### Local plan and first real scan
 
 ```bash
-granttrace --spec your-openapi.yaml --config config.local.json --dry-run --export-json plan.local.json
+granttrace plan --spec your-openapi.yaml --config config.local.json --export-json plan.local.json
 ```
 
-dry-run 根据本地规范和配置生成现有计划 JSON，发送 **0 请求**；不会进行 DNS/连接探测、登录、凭据刷新、GET 或 PATCH。新增 stderr 摘要由 `operations` 统计，示意如下：
+`plan` builds the plan JSON from the local specification and configuration
+and sends **0 requests**: no DNS or connection probe, login, credential
+refresh, GET or PATCH. Its stderr summary is computed from `operations`:
 
 ```text
 [PLAN] Local-only dry run complete.
@@ -95,209 +174,526 @@ dry-run 根据本地规范和配置生成现有计划 JSON，发送 **0 请求**
 [MODE] Read-only plan: no active PATCH testing is enabled.
 ```
 
-同时存在允许清单与 `--allow-write-tests`，且计划条目的 `writes_enabled` 为 true 时，stderr 显示 `[CAUTION]`：dry-run 本身仍发送 0 请求，但对应 PATCH 在真实扫描中会获得主动测试资格。必须继续人工核对专用可丢弃资源、独立 GET readback、`field_map`、一致性和恢复预期；计划不证明运行时条件满足。
+When an allowlist and `--allow-write-tests` are both present and a plan entry
+has `writes_enabled: true`, stderr shows `[CAUTION]`: the plan itself still
+sends 0 requests, but that PATCH would be eligible for active testing in a
+real scan. Keep reviewing the dedicated disposable resource, the independent
+GET readback, `field_map`, consistency and restore expectations; the plan does
+not show that the runtime conditions are met.
 
-无论允许清单是否为空、当前 dry-run 是否带写开关，下一步始终推荐不带 `--allow-write-tests` 的首次只读真实扫描：
+Whatever the allowlist and write options, the next step recommended is a
+read-only first real scan:
 
 ```bash
-granttrace --spec your-openapi.yaml --target https://authorized-test.example \
+granttrace scan --spec your-openapi.yaml --target https://authorized-test.example \
   --config config.local.json --export-json result.local.json
 ```
 
-终端使用 `<AUTHORIZED_TARGET_URL>` 提醒人工填入已授权目标，不从配置猜测地址。真实扫描会发送读取请求；写模式仍是之后需要显式选择的独立决定。
+The console shows `<AUTHORIZED_TARGET_URL>` so that you fill in the
+authorized target yourself; it never guesses an address from the
+configuration. A real scan sends read requests; the write mode remains a
+separate, later decision.
 
-### 输出与自动化兼容性
+### Output and automation compatibility
 
-原有 flag 和退出码保持不变，不新增 onboarding 子命令。NEXT / NOTE / SAFETY / CAUTION / PLAN 引导、`--validate-config` 警告以及 `--dry-run` 模式下的横幅均写入 **stderr**，因此 `granttrace --dry-run` 的 **stdout** 为纯 JSON（也可加 `--quiet` 彻底隐藏横幅，或使用 `--export-json` 直接写入文件）。计划 JSON 含顶层 `read_authorization`（以及授权目标路径时的 `target_path_authorization`），每个操作含 `risk_class` 和 `authorization_source`，原有字段不变。
+NEXT / NOTE / SAFETY / CAUTION / PLAN guidance, `validate` warnings and the
+banner of `plan` go to **stderr**, so the **stdout** of `granttrace plan` is
+pure JSON (add `--quiet` to hide the banner, or `--export-json` to write a
+file). The plan JSON has a top-level `read_authorization` (and
+`target_path_authorization` when a target path is authorized); every operation
+has `risk_class` and `authorization_source`.
 
-| 结果 | 退出码 |
+| Result | Exit code |
 |---|---|
-| 配置检查通过，含只有 warning 的情况 | `0` |
-| 配置检查失败 | `2` |
-| dry-run 计划生成成功 | `0` |
-| CLI 参数使用无效 | `2` |
+| Configuration checks passed, including with warnings only | `0` |
+| Configuration checks failed | `2` |
+| Plan generated | `0` |
+| Invalid command line usage, or a missing required option | `2` |
+| `scan` without `--target` | `2` |
 
-成功退出码只说明当前离线检查或计划生成完成。现有扫描自动化仍可组合 `--fail-on-error`、`--fail-on-vuln`、`--fail-on-suspicious`、`--min-coverage`，其含义不变。
+A success exit code only means that the offline check or plan generation
+finished. Scan automation can combine `--fail-on-error`, `--fail-on-vuln`,
+`--fail-on-suspicious` and `--min-coverage`, with unchanged meanings.
 
-引导只展示数量、状态、固定提示和文件路径，不展示 token、Cookie、API key、自定义认证值、资源 ID、payload 或原始 readback 对象。NEXT 命令用于显示，POSIX 使用 `shlex.join`；Windows 使用 **PowerShell 7** 的 `&` 调用运算符和单引号字面量，重复转义 ASCII 单引号及智能单引号，不使用 cmd.exe 格式。每条可复制命令末尾的 `# POSIX shell` / `# PowerShell 7` 是 shell 注释，标明对应终端。例如 Windows 输出：
+Guidance shows only counts, states, fixed messages and file paths, never
+tokens, cookies, API keys, custom authentication values, resource IDs,
+payloads or raw readback objects. NEXT commands are for display: POSIX output
+uses `shlex.join`; Windows output uses the **PowerShell 7** `&` call operator
+with single-quoted literals, doubling ASCII single quotes and smart single
+quotes, never cmd.exe syntax. The `# POSIX shell` / `# PowerShell 7` at the end
+of each command is a shell comment naming the terminal it is for. Windows
+output, for example:
 
 ```powershell
-& 'granttrace' '--spec' 'API specs/中文.yaml' '--config' 'config.local.json' '--validate-config' # PowerShell 7
+& 'granttrace' 'validate' '--spec' 'API specs/中文.yaml' '--config' 'config.local.json' # PowerShell 7
 ```
 
-路径显示继续脱敏并转义控制字符，避免文件名伪造日志行。NEXT 命令遇到控制字符时用 `<PATH_WITH_CONTROL_CHARACTERS>` 替代该参数；路径包含被识别为凭据、需要脱敏的片段时，用 `<PATH_REQUIRING_MANUAL_INPUT>` 替代。占位路径和 `<AUTHORIZED_TARGET_URL>` 都需先按实际位置与授权范围手工补全；不能直接当作真实路径或目标执行。
+Paths are still redacted and control characters escaped, so a file name
+cannot forge log lines. A NEXT command replaces an argument with control
+characters by `<PATH_WITH_CONTROL_CHARACTERS>`, and a path containing a
+fragment recognized as a credential by `<PATH_REQUIRING_MANUAL_INPUT>`. Fill in
+these placeholders and `<AUTHORIZED_TARGET_URL>` by hand, according to the real
+location and the authorized scope; they are not real paths or targets.
 
-## 对比两次扫描（granttrace diff）
+## Comparing two scans (granttrace diff)
 
 ```bash
 granttrace diff baseline.json current.json --export-json comparison.json
 ```
 
-离线读取两份由 `--export-json` 或 `granttrace demo` 生成的扫描报告（`report_schema_version` 2），不发送任何网络请求。确认漏洞按稳定的 Finding ID 对应，分为四类：
+`diff` reads two scan reports produced by `--export-json` or `granttrace demo`
+(`report_schema_version` 2) offline and sends no network request. Confirmed
+findings are matched by a stable finding ID and fall into four states:
 
-| 状态 | 含义 |
+| State | Meaning |
 |---|---|
-| `new` | 当前为 CONFIRMED；基线中同一检查、同一主体为 SECURE / PUBLIC / AUTHORIZED（基线确认无漏洞，当前确认有漏洞） |
-| `persisting` | 两份报告都为 CONFIRMED |
-| `resolved` | 基线为 CONFIRMED；当前同一检查、同一主体为 SECURE / PUBLIC / AUTHORIZED |
-| `not_comparable` | 无法得出以上结论，附原因代码 |
+| `new` | CONFIRMED now; the same check and subject were SECURE / PUBLIC / AUTHORIZED in the baseline (the baseline showed no vulnerability, the current scan confirms one) |
+| `persisting` | CONFIRMED in both reports |
+| `resolved` | CONFIRMED in the baseline; the same check and subject are now SECURE / PUBLIC / AUTHORIZED |
+| `not_comparable` | None of the above can be concluded; a reason code says why |
 
-**核心规则：** 只有在两份报告被证明针对同一目标、同一组测试身份，并且该操作的规范定义、策略和资源都没有变化时，才给出 `new`、`persisting` 或 `resolved`。证明不了的部分，要么由你用命令行参数逐项明确声明为假设，要么结论就是 `not_comparable`；每个假设只覆盖它所说的那一项。`resolved` 的含义是「在相同配置下不再复现」，不是「已证明修复」。
+**The core rule:** `new`, `persisting` or `resolved` is given only when the
+two reports are shown to target the same deployment with the same test
+identities, and the operation's specification, policy and resources did not
+change. Whatever cannot be shown must either be declared explicitly as an
+assumption with a command-line option, item by item, or the result is
+`not_comparable`; each assumption covers only what it names. `resolved` means
+"no longer reproduced with the same configuration", not "shown to be fixed".
 
-SKIPPED、INCONCLUSIVE、ERROR、SUSPICIOUS 或缺失的结果**永远不算已修复**。同一漏洞有多条记录时，只要有一条 CONFIRMED 就按 CONFIRMED 处理，只要有一条不是确定结论就不算已修复。判定还必须有实际发出的请求作支撑：记录中的 `requests_attempted` 至少为 1，这与扫描器自己计算确定覆盖率的规则相同。请求次数为 0、不是整数，或在 2.5.3 及以后版本的报告中缺失时，这条判定不能支持任何结论（原因代码 `baseline_unverified` / `current_unverified`），但 CONFIRMED 仍会列出。2.5.2 及更早的版本不记录请求次数，它们的报告中缺失该字段不受影响。请求 URL 等细节则可以缺失，例如字段策略（BOPLA）会把整份报告所有记录的 URL 都去掉。基线没有检查过的操作或检查上出现的确认漏洞是**首次发现**，不是已证明的回归，不计入 `new`；JSON 的 `summary.current_confirmed_not_comparable` 统计当前已确认、但没有可比基线证据的漏洞，以免它们被忽略。
+SKIPPED, INCONCLUSIVE, ERROR, SUSPICIOUS or missing results **never count as
+resolved**. When one finding has several records, one CONFIRMED record makes
+it CONFIRMED, and one record that is not conclusive keeps it from counting as
+resolved. A conclusion also needs requests that were actually sent: the
+record's `requests_attempted` must be at least 1, the same rule the scanner
+uses for conclusive coverage. When the count is 0, not an integer, or missing
+in a report from 2.5.3 or later, the record supports no conclusion (reason
+code `baseline_unverified` / `current_unverified`), but a CONFIRMED record is
+still listed. Versions 2.5.2 and earlier did not record request counts, so a
+missing count in their reports is not held against them. Details such as the
+request URL may be missing; field policies (BOPLA), for example, remove the
+URLs of every record in the report. A confirmed finding on an operation or
+check that the baseline never ran is a **first observation**, not a proven
+regression, and is not counted as `new`; the JSON's
+`summary.current_confirmed_not_comparable` counts confirmed findings without
+comparable baseline evidence, so they are not overlooked.
 
-Finding ID 形如 `gtf_` 加 16 位十六进制，由检查类型、操作模板（如 `GET /api/users/{id}`）和主体（BOPLA 的字段规则与身份、RBAC 的角色、Mass Assignment 的字段）计算，与目标地址、端口、时间、具体资源值和请求标识无关。ID 只用于对应，是否可比较另行判断。
+A finding ID is `gtf_` followed by 16 hexadecimal digits, computed from the
+check type, the operation template (such as `GET /api/users/{id}`) and the
+subject (a BOPLA field rule and identity, an RBAC role, a mass-assignment
+field). It does not depend on the target address, port, time, concrete
+resource values or request identifiers. The ID only matches findings; whether
+they are comparable is decided separately.
 
-### 让两次扫描可以被验证
+### Making two scans verifiable
 
-在两次扫描中设置同一个比较密钥，并给 `identities` 里的 owner、visitor 和每个角色填写账号 `id`：
+Set the same comparison key for both scans, and give the owner, the visitor
+and every role in `identities` an account `id`:
 
 ```bash
 export GRANTTRACE_COMPARISON_KEY="$(python -c 'import secrets; print(secrets.token_hex(32))')"
 ```
 
-密钥至少 32 个字符，不能是重复的简单模式，像密码一样保管，不要写进配置文件或报告。不合格的密钥会让扫描在发送任何请求前以退出码 `2` 结束，错误信息不回显密钥。
+The key needs at least 32 characters and cannot be a simple repeated pattern.
+Keep it like a password, and never put it in a configuration file or a
+report. An unacceptable key stops the scan with exit code `2` before any
+request, and the error does not echo the key.
 
-设置后，JSON 报告增加 `comparison_context`，里面只有带密钥的指纹（PBKDF2 派生密钥后的 HMAC-SHA256，截断为 16 位十六进制）和一个用来识别是否同一密钥的 `key_id`：
+With a key, the JSON report gains `comparison_context`, which holds only keyed
+fingerprints (HMAC-SHA256 with a PBKDF2-derived key, truncated to 16
+hexadecimal digits) and a `key_id` that shows whether two reports used the same
+key:
 
-| 指纹 | 覆盖内容 |
+| Fingerprint | Covers |
 |---|---|
-| `target` | 协议、主机、端口、基础路径 |
-| `identities` | 每个身份（含 anonymous 和角色）的 `id`、`role`、`parameters`、header 名称及非凭据的值、`auth_header_names`、角色的请求体 |
-| `credentials` | 所有凭据合并计算的一个指纹（token、身份 header 的值、配置中含已知凭据的值） |
-| `operations` | 每个操作在 OpenAPI 规范中的定义（参数、安全要求、请求体、安全方案）、`bola` / `bopla` / `readbacks` 策略与写允许清单、`parameter_values` |
+| `target` | Scheme, host, port, base path |
+| `identities` | Each identity's (anonymous and roles included) `id`, `role`, `parameters`, header names and non-credential values, `auth_header_names`, role bodies |
+| `credentials` | One fingerprint over every credential (tokens, identity header values, configured values containing known credentials) |
+| `operations` | Each operation's definition in the OpenAPI specification (parameters, security requirements, request body, security schemes), its `bola` / `bopla` / `readbacks` policies and write allowlist, and `parameter_values` |
 
-`diff` 只比较指纹，不需要密钥。没有密钥的人无法用枚举短 ID、资源值或目标地址的方式反推它们；BOPLA 报告也不会因此写入目标地址。`key_id` 不泄露密钥，但能让人看出两份报告使用了同一个密钥。密钥强度由你保证：派生会让每次猜测的代价提高约 20 万倍，但仍然挡不住对弱口令的离线字典攻击，所以请使用随机生成的密钥。token、cookie 和 header 的值本身从不写入：身份指纹在计算前先遮盖凭据，所以轮换凭据不会被当成「换了身份」；凭据只进入合并的 `credentials` 指纹，它是所有凭据的单一摘要，不能用来单独验证对某一个凭据的猜测——除非猜测者同时持有比较密钥并知道其余所有凭据，所以比较密钥要和凭据一样保管。没有被识别为凭据的值（例如放在名称不像凭据的参数里）不会被遮盖，会和它所在的配置项一起计算指纹。
+`diff` compares fingerprints only and needs no key. Without the key, nobody can
+recover short IDs, resource values or target addresses by enumeration, and a
+BOPLA report does not write the target address because of it. `key_id` does not
+reveal the key, but shows that two reports used the same key. The key's
+strength is up to you: the derivation makes each guess about 200,000 times more
+expensive, which still does not stop an offline dictionary attack on a weak
+password, so use a randomly generated key. Token, cookie and header values are
+never written: the identity fingerprint masks credentials before hashing, so a
+rotated credential does not count as "another identity". Credentials go only
+into the combined `credentials` fingerprint, a single digest of all of them,
+which cannot be used to check a guess about one credential unless the guesser
+also holds the comparison key and knows every other credential; keep the
+comparison key as carefully as the credentials. A value not recognized as a
+credential (for example in a parameter whose name does not look like one) is
+not masked and is fingerprinted with its configuration entry.
 
-### 默认不可比较的情况与显式假设
+### Not comparable by default, and explicit assumptions
 
-| 情况 | 原因代码 | 处理 |
+| Situation | Reason code | What to do |
 |---|---|---|
-| 目标的协议、主机、**端口**或基础路径不同 | `target_changed` | 确认是同一套部署时加 `--assume-same-target` |
-| 目标无法识别（例如 BOPLA 报告隐藏了目标且没有密钥） | `target_unknown` | 设置密钥，或加 `--assume-same-target` |
-| 没有密钥、两次密钥不同、身份没有填 `id`，或凭据发生了变化 | `identities_unverified` | 设置密钥并填写 `id`；确认是同一批账号时加 `--assume-same-identities` |
-| 没有密钥或两次密钥不同，规范、策略和资源参数无法核对 | `configuration_unverified` | 设置密钥；确认两次扫描使用同一份 OpenAPI 规范和相同的配置（`bola` / `bopla` / `readbacks`、写允许清单、`parameter_values`）时加 `--assume-same-configuration` |
-| 身份的声明内容变化（`id`、`role`、参数、非凭据 header、角色增减） | `identities_changed` | 不可覆盖 |
-| 可能是确认漏洞的结果记录无法解析 | `unreadable_results` | 不可覆盖 |
+| The target's scheme, host, **port** or base path differs | `target_changed` | Add `--assume-same-target` once you have confirmed it is the same deployment |
+| The target cannot be identified (for example a BOPLA report hid it and there is no key) | `target_unknown` | Set a key, or add `--assume-same-target` |
+| No key, different keys, identities without `id`, or changed credentials | `identities_unverified` | Set a key and fill in `id`; add `--assume-same-identities` once you have confirmed the accounts are the same |
+| No key or different keys, so specification, policy and resource parameters cannot be checked | `configuration_unverified` | Set a key; add `--assume-same-configuration` once you have confirmed that both scans used the same OpenAPI specification and the same configuration (`bola` / `bopla` / `readbacks`, write allowlist, `parameter_values`) |
+| Declared identity content changed (`id`, `role`, parameters, non-credential headers, roles added or removed) | `identities_changed` | Cannot be overridden |
+| A result record that may be a confirmed finding cannot be read | `unreadable_results` | Cannot be overridden |
 
-端口默认属于目标：同一主机的不同端口可能是不同的服务，只有省略的默认端口与显式写出的相同（`http://host` 等于 `http://host:80`）。本地服务每次重启使用新端口（例如 `granttrace demo`）时，需要 `--assume-same-target`。
+The port is part of the target by default: different ports of one host can be
+different services. Only an omitted default port equals the explicit one
+(`http://host` is `http://host:80`). A local service that uses a new port each
+time it starts (such as `granttrace demo`) needs `--assume-same-target`.
 
-凭据变化时，「轮换了同一账号的凭据」和「换成了另一个账号的凭据」从外部无法区分，所以默认不可比较；如果你只是轮换了凭据，用 `--assume-same-identities` 声明。
+When credentials change, "rotated credentials of the same account" and
+"credentials of another account" cannot be told apart from outside, so the
+reports are not comparable by default; if you only rotated credentials,
+declare it with `--assume-same-identities`.
 
-账号一致不代表配置一致：没有可核对的上下文时，`--assume-same-identities` 只说明账号相同，不说明 OpenAPI 规范和配置相同；规范里多一个带默认值的 header，或者 `parameter_values` 多设置一个 header，都可能让同一个漏洞在第二次扫描中表现为 SECURE，而证据中的请求路径完全一样。所以这种情况还需要单独的 `--assume-same-configuration`。2.7.1 及更早的报告没有 `comparison_context`，同样需要这两项声明（端口变化时再加 `--assume-same-target`）。
+The same accounts do not mean the same configuration. Without a context that
+can be checked, `--assume-same-identities` only says that the accounts are the
+same, not that the OpenAPI specification and the configuration are: one more
+header with a default value in the specification, or one more header in
+`parameter_values`, can make the same vulnerability look SECURE in the second
+scan while the request path in the evidence is identical. That case therefore
+needs `--assume-same-configuration` as well. Reports from 2.7.1 and earlier
+have no `comparison_context` and need both declarations too (plus
+`--assume-same-target` when the port changed).
 
-三个假设参数必须完整拼写，只解除各自对应的条件，不会覆盖任何已检测到的变化（包括证据中能看到的请求路径和判定依据的变化）。使用后会以 `same_target`、`same_identities`、`same_configuration` 记录在 `comparability.assumptions`，每一条依赖它的结论也带有 `assumptions` 字段，终端输出标注 `[assumed: ...]`，并且整次比较不会被标为完全可比。只在你确实知道时使用。
+The three assumption options must be spelled out in full. Each lifts only its
+own condition and never overrides a detected change (including changes of the
+request path and decision basis visible in the evidence). Used assumptions are
+recorded as `same_target`, `same_identities` and `same_configuration` in
+`comparability.assumptions`; every conclusion that depends on one carries an
+`assumptions` field, the console marks it `[assumed: ...]`, and the comparison
+as a whole is never marked fully comparable. Use them only when you really
+know.
 
-`comparability.notes` 还可能给出说明：`comparison_keys_differ`（两份报告的密钥不同，指纹未被采用）、`comparison_context_invalid`（上下文格式不合法、被截断或版本不受支持，未被采用）、`unreadable_results_ignored`（有无法解析、但不可能是确认漏洞的记录被忽略）、`read_authorization_missing`（旧报告或输入报告缺少 `read_authorization` 记录，无法从报告证据核对逐操作有效读授权）以及 `read_authorization_invalid`（`read_authorization` 结构不合法而未被采用）。
+`comparability.notes` may also contain: `comparison_keys_differ` (the reports
+used different keys, so fingerprints were not used), `comparison_context_invalid`
+(the context is malformed, truncated or of an unsupported version, and was not
+used), `unreadable_results_ignored` (records that could not be read, but cannot
+be confirmed findings, were ignored), `read_authorization_missing` (an older or
+input report has no `read_authorization` record, so the effective read
+authorization of each operation cannot be checked from report evidence) and
+`read_authorization_invalid` (`read_authorization` is malformed and was not
+used).
 
-### 只影响单个操作的变化
+### Changes that affect one operation
 
-| 原因代码 | 含义 |
+| Reason code | Meaning |
 |---|---|
-| `spec_changed` | 该操作在 OpenAPI 规范中的定义或安全方案变化 |
-| `policy_changed` | 该操作的 `bola`、`bopla`、`readbacks` 配置、写允许清单或有效读授权状态（`read_authorizations` / `--authorize-unverified-reads` 导致的放行或授权来源变化）变化，或证据显示判定依据（是否要求认证、是否公开、预期访问）不同 |
-| `resources_changed` | 该操作的 `parameter_values` 变化，或证据中的请求路径、查询参数不同 |
-| `scope_unknown` | 没有密钥时，报告缺少可用来确认范围的请求路径；或者脱敏后的请求路径（两侧都有脱敏标记、标记之间的文字不同）、超过证据上限被截断的查询参数无法说明是否为同一资源，此时有密钥也同样不可比较 |
-| `context_incomplete` | `comparison_context` 缺少该操作的指纹；或者扫描给没有配置值的参数生成了每次扫描都不同的值（随机 UUID、当前日期或时间），两次请求无法证明相同。需要比较时，在 `parameter_values` 中固定这些参数的值 |
+| `spec_changed` | The operation's definition or security schemes in the OpenAPI specification changed |
+| `policy_changed` | The operation's `bola`, `bopla` or `readbacks` configuration, write allowlist or effective read authorization (a release or authorization source changed by `read_authorizations` / `--authorize-unverified-reads`) changed, or the evidence shows a different decision basis (authentication required, public, expected access) |
+| `resources_changed` | The operation's `parameter_values` changed, or the request path or query parameters in the evidence differ |
+| `scope_unknown` | Without a key, the report has no request path that could confirm the scope; or a redacted request path (redaction markers on both sides with different text between them) or query parameters truncated at the evidence limit cannot show that the resource is the same, in which case it is not comparable even with a key |
+| `context_incomplete` | `comparison_context` has no fingerprint for the operation; or the scan generated values that change with every run (random UUIDs, the current date or time) for parameters without configured values, so the two requests cannot be shown to be the same. To compare, fix those values in `parameter_values` |
 
-即使指纹一致，证据中的请求路径和判定依据仍会被比较。这些变化记录在 `comparability.operation_changes`，只影响该操作的结论。
+Even with equal fingerprints, the request paths and decision basis in the
+evidence are still compared. Such changes are recorded in
+`comparability.operation_changes` and affect only that operation's
+conclusions.
 
-### 针对单条结论的原因代码
+### Reason codes for single results
 
-| 原因代码 | 含义 |
+| Reason code | Meaning |
 |---|---|
-| `baseline_unverified` / `current_unverified` | 一方的结果是 SKIPPED、INCONCLUSIVE、ERROR、SUSPICIOUS 或未知判定，或者确定判定没有实际发出的请求支撑 |
-| `not_checked_in_baseline` | 该操作在基线中存在，但这项检查或这个主体当时没有结果 |
-| `operation_not_in_baseline` | 该操作在基线中不存在，当前为首次发现 |
-| `missing_in_current` / `operation_not_in_current` | 当前报告没有这项检查、这个主体或这个操作 |
-| `subject_unknown` | 一条 CONFIRMED 记录读不出主体（字段、规则、身份或角色），无法与任何记录对应 |
+| `baseline_unverified` / `current_unverified` | One side's result is SKIPPED, INCONCLUSIVE, ERROR, SUSPICIOUS or an unknown verdict, or a conclusive verdict is not backed by a request actually sent |
+| `not_checked_in_baseline` | The operation exists in the baseline, but this check or subject had no result then |
+| `operation_not_in_baseline` | The operation does not exist in the baseline; this is a first observation |
+| `missing_in_current` / `operation_not_in_current` | The current report has no such check, subject or operation |
+| `subject_unknown` | A CONFIRMED record has no readable subject (field, rule, identity or role) and cannot be matched with any record |
 
-### fully_comparable 的含义和不能证明的事
+### What fully_comparable means and what it cannot show
 
-`comparability.fully_comparable` 只在以下条件全部成立时为 `true`：两份报告都有同一密钥的上下文；目标、身份声明和凭据指纹都未变化，且每个身份都有账号 `id`；没有任何操作的规范、策略或资源变化；两份报告由同一工具版本生成；所有结果记录都能解析；没有使用任何假设。
+`comparability.fully_comparable` is `true` only when all of the following
+hold: both reports have a context with the same key; the target, the declared
+identities and the credential fingerprint did not change, and every identity
+has an account `id`; no operation's specification, policy or resources
+changed; the same tool version produced both reports; every result record can
+be read; and no assumption was used.
 
-指纹相等说明**声明的配置没有变化**，不等于报告可信，也不等于漏洞已经消失。每次比较的 `comparability.not_verified` 都会列出工具无法验证的两点：
+Equal fingerprints mean that **the declared configuration did not change**,
+not that the reports are trustworthy or that a vulnerability is gone. Every
+comparison lists, in `comparability.not_verified`, the two things the tool
+cannot verify:
 
-- `report_integrity`：报告没有签名。能修改报告文件的人可以改判定，也可以复制另一份报告的 `comparison_context`。`diff` 只保证格式不合法或被截断的上下文不会被采用。
-- `server_side_test_data`：两次扫描之间，测试账号在服务端的数据和权限可能已经变化（例如 visitor 被移出了某个组织）。这种情况下不再复现不代表其他账号也不受影响。
+- `report_integrity`: reports are not signed. Anyone who can modify a report
+  file can change verdicts or copy another report's `comparison_context`.
+  `diff` only ensures that a malformed or truncated context is not used.
+- `server_side_test_data`: the test accounts' server-side data and permissions
+  may have changed between the scans (for example, the visitor was removed
+  from an organization). Then "no longer reproduced" does not mean other
+  accounts are unaffected.
 
-覆盖率单独呈现，不改变漏洞状态：JSON 的 `coverage` 给出两份报告的覆盖率统计、`conclusive_lost`（基线有确定结论、当前没有的检查）和 `conclusive_gained`，覆盖率下降另行标记。
+Coverage is reported separately and does not change finding states: the JSON
+`coverage` gives both reports' coverage statistics, `conclusive_lost` (checks
+conclusive in the baseline but not now) and `conclusive_gained`, and a coverage
+decrease is flagged separately.
 
-### 输入和输出
+### Input and output
 
-终端摘要，以及可选的 JSON（`comparison_schema_version` 1）。只包含 Finding ID、检查、操作模板、主体、判定和原因代码，不复制证据、响应、URL、凭据或报告中的说明文字；工具版本和生成时间只在格式合法时输出。JSON 文件只含 ASCII 字符，终端中来自报告的文字只输出可打印的 ASCII，其余转义，报告内容无法伪造终端输出。CI runner 会把日志中的工作流命令标记当作指令执行，因此终端输出中的 `##[` 写作 `##\u005b`，行首 `::` 的第一个冒号写作 `\u003a`；这是唯一的兼容性例外，只影响含有这些标记的文字，JSON 保持原值（见 [CI 安全回归门禁](ci-gate.zh-CN.md#github-actions)）。
+`diff` prints a console summary and, optionally, JSON
+(`comparison_schema_version` 1). They contain only finding IDs, checks,
+operation templates, subjects, verdicts and reason codes; evidence, responses,
+URLs, credentials and explanatory text from the reports are not copied, and
+the tool version and generation time are printed only when well formed. The
+JSON file is ASCII only; text from the reports is printed to the console as
+printable ASCII, everything else escaped, so report content cannot forge
+console output. CI runners execute workflow command markers in logs, so in the
+console output `##[` is written as `##[` and the first colon of a leading
+`::` as `:`; this is the only compatibility exception, it affects only
+text containing those markers, and the JSON keeps the original value (see
+[the CI security gate](ci-gate.md#github-actions)).
 
-不加门禁参数时，比较完成即返回退出码 `0`，与是否有新增或不可比较的漏洞无关。要让 CI 在新增漏洞、覆盖率下降或无法比较时阻断，使用 `--fail-on-new`、`--fail-on-coverage-decrease`、`--fail-on-not-comparable`（退出码 `1` 表示发现回归，`3` 表示无法核实），见 [CI 安全回归门禁](ci-gate.zh-CN.md)。以下情况为 `2`：输入不是合法 JSON、含重复的对象键、是 dry-run 计划或 SARIF、schema 不是 2、超过 64 MiB，或 `--export-json` 指向输入文件（包括符号链接和硬链接）。两份接近 64 MiB 的报告大约需要 1 GB 内存。
+Without gate options, a finished comparison exits with code `0`, whether or
+not there are new or non-comparable findings. To make CI fail on new findings,
+a coverage decrease or a comparison that cannot be verified, use
+`--fail-on-new`, `--fail-on-coverage-decrease` and `--fail-on-not-comparable`
+(exit code `1` for a regression, `3` when the comparison cannot be verified);
+see [the CI security gate](ci-gate.md). The exit code is `2` when an input is
+not valid JSON, has duplicate object keys, is a plan or SARIF, has a schema
+other than 2 or exceeds 64 MiB, or when `--export-json` points to an input file
+(symbolic and hard links included). Two reports close to 64 MiB need about
+1 GB of memory.
 
-## SARIF 导出
+## SARIF 2.1.0
 
-完成审计后可同时输出 HTML、JSON 与 SARIF：
+After a scan you can write HTML, JSON and SARIF together:
 
 ```bash
-granttrace --spec openapi.json --config config.local.json \
+granttrace scan --spec openapi.json --config config.local.json --target https://authorized-test.example \
   --export-json result.local.json --export-sarif granttrace.sarif -o report.html
 ```
 
-- 仅精确为 `CONFIRMED` 的检查结果进入 SARIF；SECURE、PUBLIC、AUTHORIZED、SKIPPED、SUSPICIOUS、INCONCLUSIVE、ERROR 不生成漏洞 result，也不改变原判定。
-- 支持全部 5 条规则（覆盖 7 类检查）：`BOLA` 映射为 `GT-BOLA-001` / `CWE-639`，`MASS_ASSIGNMENT` 映射为 `GT-MASS-001` / `CWE-915`，`BROKEN_AUTH` 映射为 `GT-AUTH-001` / `CWE-306`，`BFLA` 与 `RBAC` 映射为 `GT-BFLA-001` / `CWE-285`，`BOPLA` 与 `BOPLA_EXPOSURE` 映射为 `GT-BOPLA-001` / `CWE-200`。所有确认漏洞的 SARIF level 均为 `error`，规则带 `helpUri`、`defaultConfiguration` 与 `properties["security-severity"]`，每条结果带不含敏感信息的稳定 `partialFingerprints["granttraceFindingKey/v1"]`。没有确认漏洞时仍生成合法的 `results=[]`。
-- 始终使用现有脱敏能力清理已知凭据，与 `--include-sensitive-evidence` 无关。只保留固定规则信息、可安全表达的 API endpoint 和 HTTP(S) target origin；不复制原始响应、headers、请求 payload 或任意 evidence。无法证明安全的动态字段直接省略。
-- 使用 `core.models.parse_operation_key` 验证 canonical OpenAPI operation key，再用现有脱敏函数处理已知凭据。`GET /users/{id}`、`GET /sessions/{id}`、`POST /api/token/introspect`、`GET /api/credentials/{id}` 等合法路由均保留，不按路由名称猜测本机路径或凭据；query / fragment 等非法 operation key 不导出。
-- 当前工作目录作为 artifact workspace。真实 OpenAPI spec 经路径解析后仍位于 workspace 内时，CONFIRMED result 增加 `locations[].physicalLocation.artifactLocation.uri`，例如 `openapi.yaml` 或 `specs/api.yaml`；URI 使用相对路径和必要的百分号编码，不添加虚假的 `startLine` / `startColumn`，也不把 API endpoint 当成源码文件。指向 workspace 外的符号链接同样不导出 location。
-- 在 GitHub Actions 中从 checkout 的仓库根目录运行 GrantTrace，再用 `github/codeql-action/upload-sarif` 上传结果，spec 应是已提交到仓库的文件。[GitHub Code Scanning](https://docs.github.com/en/code-security/reference/code-scanning/sarif-files/sarif-support) 可使用该 artifact location 关联真实 spec。workspace 外部、缺失或无法安全表示的 spec 省略 location，不泄漏绝对本机路径；该类结果仍保留在 SARIF 中，但无法展示为 GitHub Code Scanning alert。
-- `--dry-run --export-sarif` 返回退出码 2，不生成 SARIF，也不发送请求。配置草稿生成与离线配置校验同样不能导出 SARIF。
-- SARIF 输出路径不得为空、纯空白或包含 NUL 等控制字符，以上情况在创建 auditor 或发送请求前返回退出码 2。路径也不得与 HTML / JSON 输出或 spec / config 输入重合。缺失的输出父目录沿用现有逻辑创建；写入失败返回退出码 2、不打印 traceback 或成功提示，已完成的 HTML / JSON 输出保留。
+- Only results that are exactly `CONFIRMED` go into SARIF; SECURE, PUBLIC,
+  AUTHORIZED, SKIPPED, SUSPICIOUS, INCONCLUSIVE and ERROR produce no
+  vulnerability result and their verdicts are unchanged.
+- Five rules cover seven check types: `BOLA` maps to `GT-BOLA-001` /
+  `CWE-639`, `MASS_ASSIGNMENT` to `GT-MASS-001` / `CWE-915`, `BROKEN_AUTH` to
+  `GT-AUTH-001` / `CWE-306`, `BFLA` and `RBAC` to `GT-BFLA-001` / `CWE-285`,
+  and `BOPLA` and `BOPLA_EXPOSURE` to `GT-BOPLA-001` / `CWE-200`. Every
+  confirmed finding has SARIF level `error`; rules carry `helpUri`,
+  `defaultConfiguration` and `properties["security-severity"]`, and every
+  result a stable, secret-free `partialFingerprints["granttraceFindingKey/v1"]`.
+  Without confirmed findings, a valid `results=[]` is still written.
+- Known credentials are always cleaned with the existing redaction, whatever
+  `--include-sensitive-evidence` says. Only fixed rule information, API
+  endpoints that can be expressed safely and the HTTP(S) target origin are
+  kept; raw responses, headers, request payloads and arbitrary evidence are
+  not copied. Dynamic fields that cannot be shown to be safe are left out.
+- Canonical OpenAPI operation keys are checked with
+  `granttrace.models.parse_operation_key`, then known credentials are redacted.
+  Legitimate routes such as `GET /users/{id}`, `GET /sessions/{id}`,
+  `POST /api/token/introspect` and `GET /api/credentials/{id}` are kept; local
+  paths or credentials are never guessed from route names, and invalid
+  operation keys (with a query or fragment) are not exported.
+- The current working directory is the artifact workspace. When the real
+  OpenAPI specification resolves to a path inside the workspace, a CONFIRMED
+  result gains `locations[].physicalLocation.artifactLocation.uri`, such as
+  `openapi.yaml` or `specs/api.yaml`. The URI is relative and percent-encoded
+  where needed; no fake `startLine` / `startColumn` is added, and an API
+  endpoint is never treated as a source file. A symbolic link that points
+  outside the workspace exports no location either.
+- In GitHub Actions, run GrantTrace from the root of the checked-out
+  repository and upload the result with `github/codeql-action/upload-sarif`;
+  the specification should be a file committed to the repository.
+  [GitHub code scanning](https://docs.github.com/en/code-security/reference/code-scanning/sarif-files/sarif-support)
+  can use the artifact location to link the real specification. A
+  specification outside the workspace, missing or not safely expressible gets
+  no location, so no absolute local path leaks; such a result stays in the
+  SARIF file but cannot be shown as a code scanning alert.
+- `plan`, `init` and `validate` cannot export SARIF; the legacy
+  `--dry-run --export-sarif` exits with code 2, writes no SARIF and sends
+  nothing.
+- The SARIF output path cannot be empty, blank or contain control characters
+  such as NUL; these exit with code 2 before the auditor is created or any
+  request is sent. It also cannot coincide with the HTML or JSON output or the
+  specification or configuration input. Missing parent directories are
+  created; a write failure exits with code 2 without a traceback or success
+  message, and finished HTML / JSON output is kept.
 
-## cURL 复现模板
+## cURL reproduction template
 
-HTML 的确认漏洞卡片提供 **cURL 复现模板**（默认英文界面显示 **cURL Reproduction Template**，`--report-lang zh-CN` 显示中文），只用于明确授权的测试环境：
+Confirmed finding cards in the HTML report offer a **cURL Reproduction
+Template** (in Chinese with `--report-lang zh-CN`), for explicitly authorized
+test environments only:
 
-- 为能够安全表达的 `CONFIRMED` 漏洞生成，覆盖 `BOLA`（含只读查询 POST）、`BROKEN_AUTH`（无认证头匿名请求）、`BFLA`、`RBAC`、`BOPLA` / `BOPLA_EXPOSURE` 以及 `MASS_ASSIGNMENT`（`PATCH`）；普通端点结果行及其他 verdict 不添加按钮。模板使用实际测试 URL 和 canonical operation，不猜测资源 ID 或请求参数。
-- 认证头来自对应低权限主体的有效 header 形状，全部转换为占位符：Visitor 类检查使用 `<VISITOR_TOKEN>`、`<VISITOR_X_API_KEY>`、`<VISITOR_COOKIE>` 等；`RBAC` 角色矩阵按实际角色名生成 `<ROLE_<NAME>_TOKEN>` 等占位符（缺少角色请求头元数据时直接省略模板，不误填 Visitor）；`BROKEN_AUTH` 不附带认证头。原凭据值不会传给报告层，`--include-sensitive-evidence` 也不能解除这个边界。
-- PATCH 只使用重新脱敏的已确认注入字段和实际请求 Content-Type，保留 `application/merge-patch+json`。模板不复制 snapshot、rollback payload、恢复数据或响应；无法可靠表达的嵌套/数组字段、缺失或不安全元数据会省略模板。
-- URL 凭据、query 值、fragment 和已知 secrets 按现有规则处理；部分值脱敏时会提示人工补全测试值。模板针对 POSIX shell，对参数使用 shell quoting，并关闭 cURL URL glob；不适合作为 PowerShell 命令直接粘贴。
-- 命令以 escaped HTML 文本保存在 `<pre>`，按钮通过 `textContent` 读取。优先用浏览器 Clipboard API；在 `file://` 等不可用或失败场景尝试临时 textarea 复制。失败时显示“复制失败，请手动选择”，搜索/筛选继续工作；无 JavaScript 时仍可手动选择模板。
-- 主动 PATCH 复现前应自行保存原状态并准备独立 readback、恢复与恢复验证；单条 cURL 模板不会自动执行 GrantTrace 的完整恢复流程。
+- It is generated for `CONFIRMED` findings that can be expressed safely:
+  `BOLA` (including read-only query POST), `BROKEN_AUTH` (anonymous request
+  without authentication headers), `BFLA`, `RBAC`, `BOPLA` / `BOPLA_EXPOSURE`
+  and `MASS_ASSIGNMENT` (`PATCH`). Ordinary endpoint rows and other verdicts
+  get no button. The template uses the real test URL and the canonical
+  operation, and never guesses resource IDs or request parameters.
+- Authentication headers keep the shape of the lower-privileged subject's
+  valid headers and are all replaced by placeholders: Visitor checks use
+  `<VISITOR_TOKEN>`, `<VISITOR_X_API_KEY>`, `<VISITOR_COOKIE>` and so on; the
+  `RBAC` role matrix uses placeholders such as `<ROLE_<NAME>_TOKEN>` named
+  after the real role (without the role's header metadata the template is
+  left out rather than filled with the Visitor's); `BROKEN_AUTH` carries no
+  authentication header. Credential values never reach the report layer, and
+  `--include-sensitive-evidence` cannot lift that boundary.
+- PATCH uses only the re-redacted confirmed injected fields and the real
+  request Content-Type, keeping `application/merge-patch+json`. The template
+  never copies snapshots, rollback payloads, restore data or responses; nested
+  or array fields that cannot be expressed reliably, and missing or unsafe
+  metadata, leave the template out.
+- URL credentials, query values, fragments and known secrets are handled by
+  the existing rules; when a value is partly redacted, a note asks you to fill
+  in the test value. Templates target a POSIX shell, quote arguments for the
+  shell and turn off cURL URL globbing; they are not meant to be pasted into
+  PowerShell.
+- The command is stored as escaped HTML text in a `<pre>` and the button reads
+  it through `textContent`. The browser Clipboard API is used first; where it
+  is unavailable or fails (such as `file://`), a temporary textarea is tried.
+  On failure the report says that copying failed and asks you to select the
+  text; search and filters keep working, and without JavaScript the template
+  can still be selected by hand.
+- Before reproducing an active PATCH, save the original state yourself and
+  prepare an independent readback, restore and restore check; a single cURL
+  template does not run GrantTrace's complete restore flow.
 
-## 结果解释
+## Reading the results
 
-本次 JSON 报告 `report_schema_version` 为 2，新增 `AUTHORIZED` 状态及业务授权预期证据。处理状态枚举的外部程序需同时支持该值。
+The JSON report has `report_schema_version` 2, with the `AUTHORIZED` state and
+the evidence of business authorization expectations. Programs that process the
+state enumeration must accept that value.
 
-扫描的 JSON 报告（`--export-json`）与内置 `granttrace demo` 均包含顶层 `read_authorization`：列出每个读取操作的 `risk_class`（WRITE、READ、UNKNOWN）与 `authorization_source`，并在 `unverified_authorized` 中逐项列出未凭策略自身读取证据放行的操作（操作者授权、全局授权或规范元数据解除）及实际尝试的请求数；授权目标路径时另有 `target_path_authorization`。这些字段均为向后兼容的新增字段，`report_schema_version` 保持为 2；`granttrace diff` 会核对两份报告中的 `read_authorization`（缺失或无效时记入 `comparability.notes` 的 `read_authorization_missing` / `read_authorization_invalid`，操作级有效读授权变化时记为 `policy_changed`）。HTML 报告仅在存在此类操作时显示对应列表。
+The JSON report of a scan (`--export-json`) and of `granttrace demo` contain a
+top-level `read_authorization`. It lists every read operation's `risk_class`
+(WRITE, READ, UNKNOWN) and `authorization_source`, and in
+`unverified_authorized` every operation released without the policy's own
+read evidence (operator authorization, blanket authorization or clearance by
+specification metadata), with the number of requests actually attempted;
+`target_path_authorization` is added when a target path is authorized. These
+are backward-compatible additions and `report_schema_version` stays 2.
+`granttrace diff` checks `read_authorization` in both reports (missing or
+invalid records are noted in `comparability.notes` as
+`read_authorization_missing` / `read_authorization_invalid`, and a change of
+an operation's effective read authorization is `policy_changed`). The HTML
+report lists such operations only when there are any.
 
-- `CONFIRMED`：证据满足确认条件。
-- `SECURE`：本次读取检查得到可信拒绝，或全部配置写字段在强一致读回中均未持久化；不是整个系统安全的保证。
-- `PUBLIC`：明确声明公开、不要求鉴权，且三种身份的完整 JSON 数据一致。
-- `AUTHORIZED`：当前身份与所选资源按显式业务授权预期获得访问；结论只适用于本次配置组合。
-- `SUSPICIOUS`：观察到异常，但不足以确认漏洞。
-- `INCONCLUSIVE`：缺少有效资源、读回、凭证或其他必要证据。
-- `SKIPPED`：当前模式未执行该检查。
-- `ERROR`：网络、服务端、配置、回滚或程序错误。
+- `CONFIRMED`: the evidence meets the confirmation conditions.
+- `SECURE`: this read check received a trusted denial, or no configured write
+  field persisted according to a strongly consistent readback; this is no
+  guarantee that the whole system is secure.
+- `PUBLIC`: explicitly declared public, no authentication required, and the
+  complete JSON data is the same for all three identities.
+- `AUTHORIZED`: the identity was granted access to the selected resource as
+  the explicit business authorization expectation says; the result applies
+  only to this configuration.
+- `SUSPICIOUS`: something unusual was observed, but not enough to confirm a
+  vulnerability.
+- `INCONCLUSIVE`: a valid resource, readback, credential or other necessary
+  evidence is missing.
+- `SKIPPED`: the check did not run in this mode.
+- `ERROR`: a network, server, configuration, rollback or program error.
 
-“没有确认漏洞”不等于目标系统安全。报告中的尝试覆盖率、确定性覆盖率、错误和不确定项必须一起查看。
+"No confirmed vulnerability" does not mean that the target is secure. Read the
+attempted coverage, conclusive coverage, errors and inconclusive results
+together.
 
-尝试覆盖率按至少尝试一次 HTTP 请求的不同 method/path 端点计数；请求前拦截与配置失败不计入，网络失败计入。确定性覆盖率仅计已尝试且得到 CONFIRMED、SECURE、PUBLIC 或 AUTHORIZED 的不同端点；两者均以全部规范端点为分母，恢复结果不扩大覆盖率。报告保留原有字段，并增加执行分类、请求尝试数和端点计数；[加固说明](authorization-audit-hardening.md) 记录兼容性与安全边界。
+Attempted coverage counts distinct method/path endpoints with at least one
+HTTP request attempted; checks stopped before a request and configuration
+failures are not counted, network failures are. Conclusive coverage counts
+only distinct endpoints that were attempted and received CONFIRMED, SECURE,
+PUBLIC or AUTHORIZED. Both use every endpoint of the specification as the
+denominator, and restore results do not increase coverage. The
+[hardening notes](authorization-audit-hardening.md) record the compatibility
+and safety boundaries.
 
-## 配置与迁移要点
+## Configuration and migration notes
 
-以下要点自 v2.2 起陆续加入，适用于当前版本。
+These notes were added from 2.2 on and apply to the current version.
 
-先用只读模式或本地计划核对范围：
+Check the scope with a read-only run or a local plan first:
 
 ```bash
-granttrace --spec openapi.json --config config.json --dry-run --export-json plan.json
+granttrace plan --spec openapi.json --config config.json --export-json plan.json
 ```
 
-- 显式 CLI `--write-endpoint` **替换**配置允许清单，可选择原清单之外的操作；配置清单不是 CLI 选择的上限，也不会与 CLI 选择合并。每个选定 PATCH 仍须有独立读回映射，并经人工核对和 dry-run 审阅；操作路径区分大小写。干跑退出码 0 只代表本地计划生成成功，不是扫描通过。
-- CI 可同时使用 `--fail-on-error --fail-on-vuln --fail-on-suspicious --min-coverage 80`；阈值按期望检查范围设置。错误门槛优先返回 2，漏洞门槛返回 1。空规范、全部不支持的检查不能通过错误门槛。
-- 身份比较基于最终发送的认证头，头名称忽略大小写；token 覆盖 Authorization。trace 头不算认证。自定义认证头需用 `auth_header_names: ["X-Session"]`，或在规范 header API Key 安全方案中声明。
-- `consistency: "strong"` 是操作者对读回接口的约定，不是工具自动证明的属性；确认读回绕过缓存并反映已提交状态后才能设置。未设置时，未观察到修改归为 INCONCLUSIVE，不能为了通过 CI 随意声明。
-- baseline_payload 只选择额外字段，其业务值取自写前读快照，不再发送生成器的示例值。无法快照的字段不会写入。
-- 嵌套字段支持 `members[0].role`。工具发送和恢复完整的 members 容器；读回包装不一致时，可配置 `snapshot_path: "data"` 或 `snapshot_field_map: {"members": "data.team"}` 映射请求根字段。
-- 恢复核验默认比较**完整读回文档**，会发现请求字段以外的派生权限变化。对已知无安全影响的时间戳可配置 `ignore_readback_paths: ["updatedAt"]`；禁止忽略任何实际写入字段/容器。不要忽略权限、派生权限或业务状态；无法恢复的变动会停写并要求人工处置。
-- 公开接口需显式 `security: []`，或在 bola 策略中设置 expected_public: true；这不能覆盖规范已声明的鉴权要求。403 正文含业务数据、历史日志中的拒绝词、匿名公开投影之外的私有增量，均不被误当作安全。
-- RFC 9457（RFC 7807）Problem Details 形式的 401/403（`application/problem+json`，connexion 默认如此，ASP.NET Core、Spring 可配置为如此）视为干净拒绝的条件：只含 `type`、`title`、`status`、`detail` 和追踪 ID；`status` 为 401 或 403；`type` 为 `about:blank` 或 HTTP RFC 状态码链接；`title`、`detail` 为拒绝语句。出现其他扩展成员、自定义 type URI 或说明性文字时仍按可疑处理；带 `instance` 的拒绝（如 Spring 默认附带请求路径）也按可疑处理，因为检查不知道请求路径，无法区分它指向本次请求的资源还是其他用户的资源。
-- 默认不把任意 *_id 视为资源归属证据。仅在确认业务含义后配置 `{"bola": {"GET /records/{id}": {"resource_id_paths": ["data.id"]}}}`；支持 items[].id，已知请求回显/metadata/trace 路径始终排除。
-- OpenAPI 3.1 schema $ref siblings 分别按来源解析、按约束交集处理；3.0/Swagger 结构性 siblings 明确拒绝，请改写为 allOf。缺失引用不再静默转成空 schema。
-- readOnly 特权字段仍属于攻击候选，但普通基线不包含 readOnly。生成器递归验证样本，无法合成的复杂 schema 显式失败，不以非法样本证明安全。
-- 默认省略非 JSON、损坏/截断的正文，仅保留摘要；URL 查询值、错误文本、camelCase 密钥、已知凭据也会清理。任意业务自由文本无法保证完全脱敏，报告仍是敏感资料。
-- 本工具不是数据库事务：强制终止进程、并发业务修改、迟到异步任务、通知/邮件/审计日志，以及读回未暴露的状态无法通用撤销。必须使用专用、可丢弃且隔离的测试资源。
+- An explicit `--write-endpoint` on the command line **replaces** the
+  configured allowlist and can select operations outside it; the configured
+  list is neither an upper bound for the command line nor merged with it.
+  Every selected PATCH still needs an independent readback mapping, manual
+  review and a plan review; operation paths are case sensitive. Exit code 0
+  from a plan only means that the local plan was generated, not that a scan
+  passed.
+- CI can combine `--fail-on-error --fail-on-vuln --fail-on-suspicious
+  --min-coverage 80`; set the threshold for the scope you expect. The error
+  gate returns 2 and wins over the vulnerability gate's 1. An empty
+  specification or one whose checks are all unsupported cannot pass the error
+  gate.
+- Identities are compared by the authentication headers actually sent, with
+  header names compared case-insensitively; a token overrides Authorization.
+  Trace headers are not authentication. Declare custom authentication headers
+  with `auth_header_names: ["X-Session"]` or a header API key security scheme
+  in the specification.
+- `consistency: "strong"` is the operator's agreement about the readback
+  endpoint, not a property the tool proves; set it only after confirming that
+  the readback bypasses caches and reflects committed state. Without it, an
+  unobserved change is INCONCLUSIVE; do not declare it just to pass CI.
+- `baseline_payload` only selects extra fields; their business values come
+  from the snapshot read before the write, and the generator's example values
+  are no longer sent. A field that cannot be snapshotted is not written.
+- Nested fields such as `members[0].role` are supported. The complete
+  `members` container is sent and restored; when the readback wrapper differs,
+  map the request root field with `snapshot_path: "data"` or
+  `snapshot_field_map: {"members": "data.team"}`.
+- Restore verification compares the **complete readback document** by
+  default, so derived permission changes outside the request fields are
+  noticed. Timestamps known to have no security impact can be ignored with
+  `ignore_readback_paths: ["updatedAt"]`; ignoring any field or container
+  that is actually written is refused. Do not ignore permissions, derived
+  permissions or business state; a change that cannot be restored stops all
+  writes and asks for manual handling.
+- A public operation needs an explicit `security: []`, or
+  `expected_public: true` in the bola policy; neither overrides an
+  authentication requirement declared in the specification. A 403 body with
+  business data, denial words in an older log, and private additions beyond
+  an anonymous public projection are never taken as secure.
+- RFC 9457 (RFC 7807) Problem Details 401/403 responses
+  (`application/problem+json`, the connexion default and an option in ASP.NET
+  Core and Spring) count as a clean denial when they contain only `type`,
+  `title`, `status`, `detail` and a trace ID; `status` is 401 or 403; `type` is
+  `about:blank` or an HTTP RFC status link; and `title` and `detail` are
+  denial statements. Other extension members, a custom type URI or explanatory
+  text keep the result suspicious. A denial with `instance` (Spring adds the
+  request path by default) is suspicious too, because the check does not know
+  the request path and cannot tell whether it points to this request's
+  resource or another user's.
+- An arbitrary `*_id` is not taken as evidence of resource ownership by
+  default. Configure
+  `{"bola": {"GET /records/{id}": {"resource_id_paths": ["data.id"]}}}` only
+  after confirming the business meaning; `items[].id` is supported, and known
+  request echo, metadata and trace paths are always excluded.
+- OpenAPI 3.1 schema `$ref` siblings are resolved by source and combined as
+  an intersection of constraints; structural siblings in 3.0 / Swagger are
+  refused, so rewrite them as `allOf`. A missing reference is no longer
+  silently turned into an empty schema.
+- Privileged `readOnly` fields are still attack candidates, but ordinary
+  baselines do not contain `readOnly` fields. The generator validates samples
+  recursively; a complex schema that cannot be synthesized fails explicitly
+  instead of "proving" security with an invalid sample.
+- Non-JSON, damaged or truncated bodies are left out by default and only a
+  summary is kept; URL query values, error text, camelCase secrets and known
+  credentials are cleaned as well. Arbitrary business free text cannot be
+  guaranteed to be fully redacted, so reports remain sensitive material.
+- GrantTrace is not a database transaction: a killed process, concurrent
+  business changes, late asynchronous jobs, notifications, emails, audit logs
+  and state the readback does not expose cannot be undone in general. Use
+  dedicated, disposable and isolated test resources.
+
+## Upgrading from 2.x to 3.0
+
+| 2.x | 3.0 |
+|---|---|
+| `granttrace --spec S --init-config C` | `granttrace init --spec S C` |
+| `granttrace --spec S --config C --validate-config` | `granttrace validate --spec S --config C` |
+| `granttrace --spec S --config C --dry-run` | `granttrace plan --spec S --config C` |
+| `granttrace --spec S --config C --target URL` | `granttrace scan --spec S --config C --target URL` |
+| A scan without `--target` used `http://127.0.0.1:8080` | `--target` is required; without it the run stops with exit code 2 |
+| `import core.auditor`, `import api_sentinel` | `import granttrace` (`granttrace.GrantTraceAuditor`, `granttrace.ConfigValidator`, `granttrace.main`); modules live under `granttrace.*` |
+| `python mock_server/server.py` | `python -m granttrace.mock_server`, with `examples/mock-server/openapi.json` and `config.json` |
+| Credentials written in the configuration | Still supported; `${NAME}` references under `identities` read them from the environment |
+| Python 3.9 | Python 3.10 or newer |
+
+The 2.x flags keep working, except that a scan now needs `--target`. See the
+[changelog](../CHANGELOG.md) for the complete list.

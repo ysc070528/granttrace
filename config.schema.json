@@ -1,8 +1,8 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "$id": "urn:granttrace:schema:config:2.8.1",
+  "$id": "urn:granttrace:schema:config:3.0.0",
   "title": "GrantTrace Configuration Schema",
-  "description": "JSON Schema specification for GrantTrace 2.8.1 read-only authorization, identity isolation, BOPLA and mass-assignment auditing configuration.",
+  "description": "JSON Schema specification for GrantTrace 3.0.0 read-only authorization, identity isolation, BOPLA and mass-assignment auditing configuration.",
   "type": "object",
   "additionalProperties": false,
   "properties": {
@@ -15,7 +15,7 @@
       "description": "Optional human-readable description of this configuration environment"
     },
     "identities": {
-      "description": "Test identity credentials and roles (Owner, Visitor, and Anonymous)",
+      "description": "Test identity credentials and roles (Owner, Visitor, and Anonymous). Any string value here may reference an environment variable as ${NAME}; it is resolved when the configuration is loaded",
       "type": "object",
       "additionalProperties": false,
       "required": ["owner", "visitor", "anonymous"],
@@ -163,11 +163,11 @@
         },
         "token": {
           "type": ["string", "null"],
-          "description": "Bearer token or Authorization header value"
+          "description": "Bearer token or Authorization header value. May reference environment variables as ${NAME}, for example \"Bearer ${OWNER_TOKEN}\"; write $${ for a literal ${"
         },
         "headers": {
           "type": "object",
-          "description": "Arbitrary authentication or session headers",
+          "description": "Arbitrary authentication or session headers. Values may reference environment variables as ${NAME}",
           "additionalProperties": {
             "type": "string"
           }

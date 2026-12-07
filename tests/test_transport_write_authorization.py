@@ -39,10 +39,10 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-from core.auditor import APISentinelAuditor
-from core.models import HTTPResult
-from core.scan_safety import InvalidHttpMethod
-from core.transport import HttpTransport, WriteAuthorization
+from granttrace.auditor import APISentinelAuditor
+from granttrace.models import HTTPResult
+from granttrace.scan_safety import InvalidHttpMethod
+from granttrace.transport import HttpTransport, WriteAuthorization
 
 CONCLUSIVE_NEGATIVE = {"SECURE", "PUBLIC", "AUTHORIZED"}
 NON_READ_METHODS = ("PATCH", "PUT", "DELETE", "OPTIONS", "TRACE", "PROPFIND", "MKCOL", "PURGE", "LOCK", "X-CUSTOM")
@@ -572,7 +572,7 @@ class FailClosedBranchTests(_LoopbackCase):
         self.assert_refused(result, attempts, "write_authorization", "transport_base")
 
     def test_the_write_decision_refuses_an_invalid_method(self) -> None:
-        from core.transport import write_authorization_risk
+        from granttrace.transport import write_authorization_risk
 
         for method in ("GET ", "", "PA TCH"):
             with self.subTest(method=method):
@@ -614,9 +614,9 @@ class FailClosedBranchTests(_LoopbackCase):
         auditor = _auditor(self.recorder.origin, _StateAuthorityAuditor, allow_write_tests=True,
                            write_allowlist=["PATCH /users/{id}"])
         url = self.recorder.origin + "/users/1002"
-        with unittest.mock.patch("core.auditor.read_path_risk", side_effect=ValueError("cannot parse")):
+        with unittest.mock.patch("granttrace.auditor.read_path_risk", side_effect=ValueError("cannot parse")):
             self.assertIsNotNone(auditor._write_request_risk("PATCH", url))
-        with unittest.mock.patch("core.auditor.WriteAuthorization", side_effect=ValueError("cannot build")):
+        with unittest.mock.patch("granttrace.auditor.WriteAuthorization", side_effect=ValueError("cannot build")):
             result = auditor._http_request("PATCH", url, data={"role": "user"}, identity_name="visitor")
         self.assert_refused(result, [], "write_authorization", "auditor")
         self.assertEqual(auditor.stats["transport_attempts"], 0)

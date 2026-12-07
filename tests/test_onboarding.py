@@ -7,8 +7,8 @@ import shlex
 import unittest
 from unittest.mock import patch
 
-from core.config_validator import ValidationSummary
-from core.onboarding import (
+from granttrace.config_validator import ValidationSummary
+from granttrace.onboarding import (
     display_path,
     format_cli_command,
     init_guidance,
@@ -16,6 +16,11 @@ from core.onboarding import (
     validation_failure_guidance,
     validation_guidance,
 )
+
+
+def shown(*argv: str) -> str:
+    """A command as the guidance displays it on this platform: POSIX shell, or PowerShell 7 on Windows."""
+    return format_cli_command(list(argv))
 
 
 class OnboardingCommandTests(unittest.TestCase):
@@ -137,7 +142,7 @@ class OnboardingGuidanceTests(unittest.TestCase):
         self.assertIn("No active PATCH test has been authorized", text)
         self.assertIn("__GRANTTRACE_INPUT__:", text)
         self.assertIn("_granttrace_draft", text)
-        self.assertLess(text.index("--validate-config"), text.index("--dry-run"))
+        self.assertLess(text.index(shown("granttrace", "validate")), text.index(shown("granttrace", "plan")))
         self.assertNotIn("--allow-write-tests", text)
 
     def test_config_only_guidance_requests_spec_validation_before_scan_preparation(self):
@@ -148,7 +153,7 @@ class OnboardingGuidanceTests(unittest.TestCase):
         self.assertIn("<OPENAPI_FILE>", text)
         commands = [line for line in lines if "granttrace" in line]
         self.assertEqual(len(commands), 1)
-        self.assertIn("--validate-config", commands[0])
+        self.assertIn(shown("granttrace", "validate"), commands[0])
         self.assertNotIn("--target", text)
 
     def test_spec_aware_guidance_preserves_summary_and_read_only_next_scan(self):
@@ -163,7 +168,7 @@ class OnboardingGuidanceTests(unittest.TestCase):
         self.assertIn("explicit path/query parameter values against supported schemas", text)
         self.assertIn("GET readbacks absent from the specification produce a warning", text)
         self.assertIn("No PATCH operation is allowlisted", text)
-        self.assertIn("--dry-run", text)
+        self.assertIn(shown("granttrace", "plan"), text)
         self.first_scan_command(lines)
 
     def test_allowlisted_configuration_is_counted_and_remains_inactive(self):
@@ -172,7 +177,7 @@ class OnboardingGuidanceTests(unittest.TestCase):
         text = "\n".join(lines)
         self.assertIn("Allowlisted PATCH operations: 2", text)
         self.assertIn("readback mappings: 3", text)
-        self.assertIn("remain inactive unless --allow-write-tests", text)
+        self.assertIn("These entries are inactive", text)
         self.first_scan_command(lines)
 
     def test_successful_warning_count_is_visible(self):
@@ -189,8 +194,8 @@ class OnboardingGuidanceTests(unittest.TestCase):
                 self.assertNotIn("--target", text)
                 commands = [line for line in lines if "granttrace" in line and "--spec" in line]
                 self.assertEqual(len(commands), 1)
-                self.assertIn("--validate-config", commands[0])
-                self.assertNotIn("--dry-run", commands[0])
+                self.assertIn(shown("granttrace", "validate"), commands[0])
+                self.assertNotIn(shown("granttrace", "plan"), commands[0])
                 if spec is None:
                     self.assertIn("<OPENAPI_FILE>", commands[0])
 
@@ -229,7 +234,7 @@ class OnboardingGuidanceTests(unittest.TestCase):
 
     def test_all_guidance_commands_label_their_supported_shell(self):
         for platform, label in (("nt", "PowerShell 7"), ("posix", "POSIX shell")):
-            with self.subTest(platform=platform), patch("core.onboarding.os.name", platform):
+            with self.subTest(platform=platform), patch("granttrace.onboarding.os.name", platform):
                 lines = init_guidance("API.yaml", "config.json", "config.checklist.json")
                 lines += validation_guidance("API.yaml", "config.json", ValidationSummary())
                 lines += plan_guidance("API.yaml", "config.json", {"operations": []})

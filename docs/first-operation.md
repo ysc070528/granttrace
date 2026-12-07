@@ -4,24 +4,26 @@
 
 After running `granttrace demo`, the first milestone on your own API is **not**
 scanning every endpoint at once — it is producing an **explainable offline
-`--dry-run` plan for one endpoint you maintain**, with 0 requests sent.
+plan (`granttrace plan`) for one endpoint you maintain**, with 0 requests sent.
 
 ---
 
 ## Answer on screen 1: Why did GrantTrace plan `0` GETs?
 
-Many OpenAPI generators (for example `drf-spectacular` in Django REST Framework)
-produce `operationId` values with the verb at the end (`orders_retrieve`,
-`items_list`) or omit `operationId` altogether. In the NetBox 4.7.6 snapshot,
-for instance:
+A GET or HEAD is sent only when its `operationId` provides read evidence:
+a leading read verb (`getOrder`, `list_items`), or, since 3.0, the
+drf-spectacular form `<path words>_list` / `<path words>_retrieve` whose words
+all come from the operation's own path (`orders_retrieve` on
+`/orders/{order_id}`). Many specifications name reads some other way
+(`order_details`, `ordersIndex`) or omit `operationId` altogether; those
+operations are `UNKNOWN` and are not sent.
 
-> **The spec contains 307 GET operations, and `0` are classified as `READ` by default.**
-> `*_retrieve` tells you how the generator named the route — it does not prove
-> what the server handler does.
+> An operationId tells you how someone named the route — it does not prove what
+> the server handler does.
 >
 > **What to do:** pick **one** query operation you maintain, verify in code that
 > its handler is genuinely read-only, add that exact operation key to
-> `read_authorizations`, and inspect its `authorization_source` in `--dry-run`.
+> `read_authorizations`, and inspect its `authorization_source` in the plan.
 > Hard-blocked `WRITE` operations appear separately under `not_releasable` and
 > cannot be released by any authorization.
 
@@ -37,11 +39,11 @@ for instance:
 
 ## Step 1 — Draft from a single-operation OpenAPI spec (0 requests)
 
-Start in an empty working directory using GrantTrace `v2.8.1` and the bundled
+Start in an empty working directory using GrantTrace `v3.0.0` and the bundled
 single-operation sample (or your own 1-operation spec excerpt):
 
 ```bash
-granttrace --spec examples/first-operation/openapi.yaml --init-config config.local.json
+granttrace init --spec examples/first-operation/openapi.yaml config.local.json
 ```
 
 This creates two local files and sends **0 requests**:
@@ -49,11 +51,12 @@ This creates two local files and sends **0 requests**:
 - `config.local.json` — incomplete draft containing `__GRANTTRACE_INPUT__:` placeholders
 - `config.local.checklist.json` — review checklist
 
-> **Reading the v2.8.1 terminal message:** `--init-config` prints generic next
+> **Reading the terminal message:** `granttrace init` says how many GET/HEAD
+> operations have no read evidence (`1` here), and also prints generic next
 > steps that mention reviewing PATCH/PUT readback mappings even on a GET-only
 > spec. For read-only onboarding, keep `"write_allowlist": []` and
 > `"readbacks": {}`, and look straight at **`read_authorization_review`** near
-> the bottom of `config.local.checklist.json`:
+> the bottom of `config.local.checklist.json` (abridged):
 
 ```json
 "read_authorization_review": {
@@ -69,7 +72,7 @@ This creates two local files and sends **0 requests**:
 }
 ```
 
-Here you see **why** `GET /orders/{order_id}` (`operationId: orders_retrieve`)
+Here you see **why** `GET /orders/{order_id}` (`operationId: order_details`)
 is paused (`UNKNOWN` / `operation_id_not_read`) and confirm `not_releasable` is
 empty (no hard path/query/body write signal).
 
@@ -77,7 +80,7 @@ empty (no hard path/query/body write signal).
 
 ## Step 2 — Supply the 3 business facts OpenAPI cannot infer
 
-Before running `--dry-run`, replace the placeholders in `config.local.json` and
+Before running `granttrace plan`, replace the placeholders in `config.local.json` and
 remove `_granttrace_draft`. When adapting to your own API, **you** must supply
 these three facts:
 
@@ -90,18 +93,18 @@ A complete fictional example lives at
 
 ---
 
-## Step 3 — Compare `--dry-run` before and after `read_authorizations`
+## Step 3 — Compare the plan before and after `read_authorizations`
 
 ### Before authorizing (`"read_authorizations": []`)
 
 ```bash
-granttrace --quiet --spec examples/first-operation/openapi.yaml \
-  --config config-before.json --validate-config
-granttrace --quiet --spec examples/first-operation/openapi.yaml \
-  --config config-before.json --dry-run --export-json plan-before.json
+granttrace validate --quiet --spec examples/first-operation/openapi.yaml \
+  --config config-before.json
+granttrace plan --quiet --spec examples/first-operation/openapi.yaml \
+  --config config-before.json --export-json plan-before.json
 ```
 
-`--validate-config` exits `0` with 1 warning (`risk_class=UNKNOWN evidence=operation_id_not_read`), and `plan-before.json` blocks the operation offline:
+`granttrace validate` exits `0` with 1 warning (`risk_class=UNKNOWN evidence=operation_id_not_read`), and `plan-before.json` blocks the operation offline (abridged):
 
 ```json
 {
@@ -145,16 +148,16 @@ mutation, then add its exact operation key to `read_authorizations`:
 ]
 ```
 
-Re-run offline validation and dry-run:
+Re-run offline validation and the plan:
 
 ```bash
-granttrace --quiet --spec examples/first-operation/openapi.yaml \
-  --config examples/first-operation/config.example.json --validate-config
-granttrace --quiet --spec examples/first-operation/openapi.yaml \
-  --config examples/first-operation/config.example.json --dry-run --export-json plan-after.json
+granttrace validate --quiet --spec examples/first-operation/openapi.yaml \
+  --config examples/first-operation/config.example.json
+granttrace plan --quiet --spec examples/first-operation/openapi.yaml \
+  --config examples/first-operation/config.example.json --export-json plan-after.json
 ```
 
-Now inspect `plan-after.json` (still **0 requests sent**):
+Now inspect `plan-after.json` (still **0 requests sent**; abridged):
 
 ```json
 {
@@ -204,10 +207,13 @@ Look at the three fields that prove your plan is ready and auditable:
 ## Step 4 — Run your first real read-only scan (authorized test target only)
 
 Once you replace the fictional values with real disposable test accounts and
-resources on an **authorized test environment**, run:
+resources on an **authorized test environment** (credentials can stay out of the
+file as `${OWNER_TOKEN}` references; see
+[credentials from environment variables](configuration.md#credentials-from-environment-variables)),
+run:
 
 ```bash
-granttrace --spec your-single-op.yaml --config config.local.json \
+granttrace scan --spec your-single-op.yaml --config config.local.json \
   --target https://authorized-test.example \
   -o report.local.html --export-json result.local.json
 ```

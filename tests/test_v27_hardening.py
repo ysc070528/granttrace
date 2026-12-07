@@ -26,13 +26,13 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
-import api_sentinel
-from core.auditor import APISentinelAuditor
-from core.config_validator import ConfigValidator
-from core.models import HTTPResult, Verdict
-from core.reporter import SecurityReportGenerator
-from core.sarif import SarifReportGenerator
-from core.scan_safety import post_path_risk, read_only_risk
+from granttrace import cli as api_sentinel
+from granttrace.auditor import APISentinelAuditor
+from granttrace.config_validator import ConfigValidator
+from granttrace.models import HTTPResult, Verdict
+from granttrace.reporter import SecurityReportGenerator
+from granttrace.sarif import SarifReportGenerator
+from granttrace.scan_safety import post_path_risk, read_only_risk
 
 
 TARGET = "http://127.0.0.1:8080"

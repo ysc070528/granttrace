@@ -48,7 +48,7 @@ sent.
 
 | Layer (`policy_layer`) | Where | Decides on |
 | --- | --- | --- |
-| configuration validation | `core.config_validator` | identities, method-override headers, read-only POST bodies, before any request |
+| configuration validation | `granttrace.config_validator` | identities, method-override headers, read-only POST bodies, before any request |
 | `auditor` | `APISentinelAuditor._http_request` → `_request_risk`, then the read policy gate | method token; GET/HEAD body; ambiguity; documented template metadata; concrete path; POST `read_only` declaration; write gates; for GET and HEAD, route ownership and the operation's read decision (a gate a subclass cannot override) |
 | `transport_request` | `HttpTransport.request_decision` → `request_refusal_risk` | method-override headers, GET/HEAD bodies and body framing headers, write query strings, write POST bodies |
 | `transport_base` | `HttpTransport.request_decision` → `write_authorization_risk`, then `read_policy_decision` → `concrete_request_risk` | method token; write authorization; ambiguity; concrete path below the fixed `base_url` |
@@ -64,7 +64,7 @@ object.
 
 Each documented GET and HEAD operation, and each POST declared
 `read_only: true`, gets one of three classes when the auditor is built
-(`core.scan_safety.classify_read_operation`):
+(`granttrace.scan_safety.classify_read_operation`):
 
 * **WRITE**: a write signal. The path rules and vocabulary below, a query or
   body write switch, a method override, or write wording in the operationId,
@@ -94,7 +94,10 @@ Each documented GET and HEAD operation, and each POST declared
   "look up", `browse`, `check`, `count`, `inspect`); no word was added for this
   rule. A summary alone is never read evidence, nor is a trailing HTTP method
   suffix (`nudge_user_users__user_id__get`) or a synthesized operationId
-  (`get_/x`).
+  (`get_/x`). The one exception for a trailing word is drf-spectacular's
+  `<path words>_list` / `<path words>_retrieve` on a GET or HEAD (3.0, evidence
+  `operation_id_framework_read_action`; see
+  [below](#operationids-generated-from-the-http-method)).
 * **UNKNOWN**: neither. No operationId, or an operationId whose method part does
   not lead with a read verb (`completeCart`, `payrent`, `cartHead`, `ping`,
   `me`, `healthCheck`, `nudge_user_users__user_id__get`).
@@ -141,7 +144,7 @@ POST is still sent only when `bola` declares it `read_only: true` with a body.
 ### OperationIds generated from the HTTP method
 
 Some generators build every operationId from the path and the HTTP method
-alone, so it says nothing about what the operation does:
+alone:
 
 * drf-spectacular (Django REST framework) names a GET `<path tokens>_list` or
   `<path tokens>_retrieve` (`dcim_devices_list`, `dcim_devices_retrieve`).
@@ -151,12 +154,31 @@ alone, so it says nothing about what the operation does:
   for example, describes its reads as "Get a list of … objects." and
   "Get a … object."
 
-Such metadata is not read evidence, so these operations are UNKNOWN. In NetBox
-4.7.6, none of the 307 GET operations is READ by default. The console says so
-when no documented GET or HEAD operation is allowed, and the `--init-config`
-checklist adds `read_authorization_review.no_read_evidence`.
+Since 3.0, such an operationId is read evidence
+(`operation_id_framework_read_action`) when all of the following hold:
 
-To scan such an API:
+* the method is GET or HEAD;
+* the operationId is lowercase snake_case and ends in exactly `_list` or
+  `_retrieve`;
+* every word before the suffix is a word of the operation's own path, taken
+  from its literal segments (path parameters such as `{id}` do not count), so
+  the name repeats the route and says nothing the route does not;
+* and no write signal applies: the path, the summary, the description and every
+  other rule keep their veto (`GET /api/orders/{id}/cancel/` named
+  `orders_cancel_retrieve` is still WRITE).
+
+The suffix only says that the generator saw a GET; the rule accepts it because
+the words before it are the path's own and every write signal still vetoes.
+Other suffixes (`_create`, `_update`, `_partial_update`, `_destroy`), mixed
+case (`OrdersList`), extra words not in the path (`orders_items_list` on
+`/api/orders/`) and POST are not affected. In NetBox 4.7.6, 304 of the 307 GET
+operations are READ by default under this rule; the other 3 stay UNKNOWN
+(`tests/data/real_specs/README.md` lists them). A generator whose names carry
+no read verb at all still leaves its reads UNKNOWN. The console says so when no
+documented GET or HEAD operation is allowed, and the checklist written by
+`granttrace init` adds `read_authorization_review.no_read_evidence`.
+
+To scan an API whose reads are UNKNOWN:
 
 * Review the operations and list the ones that only read in
   `read_authorizations`.
@@ -170,12 +192,12 @@ drf-spectacular) gives the operations read evidence of their own.
 
 ### Authorization source
 
-The dry-run plan gives every read operation its `risk_class` and, when the
+The plan (`granttrace plan`) gives every read operation its `risk_class` and, when the
 policy allows it, its `authorization_source`:
 
 | `authorization_source` | Meaning |
 | --- | --- |
-| `policy:read_evidence` | positive read evidence in the operationId (with no write veto in the summary) |
+| `policy:read_evidence` | positive read evidence in the operationId (with no write veto in the summary), including `operation_id_framework_read_action` |
 | `specification_metadata_clearance` | specification metadata cleared an action homograph; untrusted semantic evidence, not a verified proof that the operation has no side effects |
 | `operator_authorization` | a `read_authorizations` entry |
 | `operator_blanket` | `--authorize-unverified-reads` |
@@ -189,7 +211,7 @@ the number of requests the transport attempted for it (a HEAD request sent
 through a GET-only route is counted against that GET operation). The console prints
 one line per such operation (`Read authorized without read evidence: ...`)
 and the HTML report lists them when there are any, so no unverified read is
-sent silently. `--init-config` lists the operations that need a decision in
+sent silently. `granttrace init` lists the operations that need a decision in
 the checklist's `read_authorization_review` (`pending`, with the reason code)
 and those that no authorization releases (`not_releasable`).
 
@@ -256,7 +278,7 @@ POST may only be stricter.
   `join`, `release`, `lock`, `claim`, `settle`, `replay`, `reindex`,
   `regenerate`, `evict`, `erase`, `expire`, `freeze`, `migrate`, `escalate`,
   `drain`, `exec`, `broadcast`, `upvote`, `copy`, `fork`, `mark-as-read` and
-  others; the full list is `core.scan_safety._SIDE_EFFECT_ACTIONS` and
+  others; the full list is `granttrace.scan_safety._SIDE_EFFECT_ACTIONS` and
   `_SIDE_EFFECT_PHRASES`) counts in its base form in a path piece, a filled
   value or an operationId: `/payments/{id}/refund`, `/cache/purge`,
   `purgeCache`, `/docs/{id}/archive`. For GET and HEAD its plurals and -ing
@@ -319,7 +341,7 @@ POST may only be stricter.
   `reverse`, `end`, `leave`, `test`, `fire`, `scale`, `star` and `post` are not
   vocabulary words, as they are also common read nouns; each lists the objects
   it acts on and the objects it reads
-  (`core.scan_safety._HOMOGRAPH_ACTION_OBJECTS`, `_HOMOGRAPH_READ_OBJECTS`).
+  (`granttrace.scan_safety._HOMOGRAPH_ACTION_OBJECTS`, `_HOMOGRAPH_READ_OBJECTS`).
   With an object it acts on, such a word is an action anywhere in a path piece
   or an identifier (`close-ticket`, `chat.postMessage`, `closeTicket`,
   `closeaccount`, `Tickets_Close`) and in prose as an imperative or third-person
@@ -359,7 +381,7 @@ POST may only be stricter.
   read-only POST.
 * A concrete path keeps such a cleared literal only when it routes to the
   documented template whose metadata cleared it, with the same literal in the
-  same segment: `core.scan_safety.read_clearance()` names those templates and
+  same segment: `granttrace.scan_safety.read_clearance()` names those templates and
   `concrete_path_risk()`, `concrete_request_risk()` and `HttpTransport` take
   them as `read_clearances`. A template's metadata never clears a value
   filled into it (`/gists/close/star` is refused). A concrete path is decided
@@ -451,8 +473,8 @@ operator_authorization`, `scope: exact_path` or `configured_target`, the
 positions of the action segments, never their text), and the console says that
 the target was authorized. A segment that is a bare action homograph (an API
 Gateway stage named `test`) is not refused; it is reported as a warning
-(`core.scan_safety.target_path_warnings()`, the plan's `target_warnings`,
-`--validate-config --target` and the console) with its position, a fixed text
+(`granttrace.scan_safety.target_path_warnings()`, the plan's `target_warnings`,
+`granttrace validate --target` and the console) with its position, a fixed text
 and the signal `target_path_homograph`.
 
 ## Query strings and bodies
@@ -520,7 +542,7 @@ A refusal is reported, never sent:
   with an object outside its list and no determiner, a homograph in an earlier
   path segment (`/close/{id}/confirmation`), or a write described in the
   passive voice or with an adverb outside the listed manner adverbs is not
-  recognised. Review the `--dry-run` plan before scanning a shared or
+  recognised. Review the plan (`granttrace plan`) before scanning a shared or
   production target.
 * A side-effect word counts in a GET/HEAD identifier only in its base form:
   an identifier that starts with its inflected form (`refundsPayment`,
@@ -566,8 +588,9 @@ A refusal is reported, never sent:
   start of the operationId counts as read evidence. Examples: drf-spectacular
   with `OPERATION_ID_METHOD_POSITION = "PRE"` writes `list_<path tokens>` and
   `retrieve_<path tokens>`. FastAPI's lowercase method suffix (`..._get`) is
-  stripped, and the default drf-spectacular suffix (`..._retrieve`) does not
-  lead the operationId, so neither counts. With the prefix form, a GET whose
+  stripped and does not count; the default drf-spectacular suffix
+  (`..._retrieve`, `..._list`) counts only under the path-words rule above.
+  With the prefix form, a GET whose
   path names an action outside the vocabulary (`retrieve_users_nudge` for
   `GET /users/{id}/nudge/`) is READ.
 * Values in data positions are data, as query values are; a handler that
@@ -582,7 +605,7 @@ A refusal is reported, never sent:
   running in the same Python process, which can replace these classes.
 * After NFKC normalization, look-alike letters are folded only for the
   Cyrillic, Greek and Armenian letters listed in
-  `core.scan_safety._CONFUSABLES`; other confusables are read as written.
+  `granttrace.scan_safety._CONFUSABLES`; other confusables are read as written.
 * Code that calls `HttpTransport` directly, without the auditor, gets the
   base policy only: it has no specification, so there is no route ownership and
   no READ/UNKNOWN decision unless a `read_guard` is supplied, and a path

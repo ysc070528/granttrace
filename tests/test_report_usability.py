@@ -8,8 +8,8 @@ import unittest
 from html.parser import HTMLParser
 from pathlib import Path
 
-from core.evidence import sanitize_evidence
-from core.reporter import SecurityReportGenerator
+from granttrace.evidence import sanitize_evidence
+from granttrace.reporter import SecurityReportGenerator
 
 
 class ReportParser(HTMLParser):

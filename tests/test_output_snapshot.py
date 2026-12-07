@@ -27,9 +27,9 @@ from http.server import ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Dict, List
 
-from api_sentinel import main
-from core import __version__
-from mock_server.server import TargetMockHandler
+from granttrace.cli import main
+from granttrace import __version__
+from granttrace.mock_server import TargetMockHandler
 
 ROOT = Path(__file__).resolve().parents[1]
 SNAPSHOTS = Path(__file__).resolve().parent / "snapshots"
@@ -49,9 +49,9 @@ def _scan(*, write_tests: bool, workers: int) -> Dict[str, Any]:
             html_path = Path(directory) / "report.html"
             target = f"http://127.0.0.1:{server.server_port}"
             argv = [
-                "--spec", str(ROOT / "openapi.json"),
+                "--spec", str(ROOT / "examples" / "mock-server" / "openapi.json"),
                 "--target", target,
-                "--config", str(ROOT / "config.example.json"),
+                "--config", str(ROOT / "examples" / "mock-server" / "config.json"),
                 "--delay", "0",
                 "--workers", str(workers),
                 "--export-json", str(json_path),
@@ -69,7 +69,8 @@ def _scan(*, write_tests: bool, workers: int) -> Dict[str, Any]:
                             f"--- stderr ---\n{stderr.getvalue()}"),
             }
             replacements = [(target, "http://127.0.0.1:<port>")]
-            for path in {os.path.realpath(directory), directory}:
+            # Longest first: on macOS /var/... is a substring of its real path /private/var/...
+            for path in sorted({os.path.realpath(directory), directory}, key=len, reverse=True):
                 replacements.append((path, "<tmp>"))
             return {name: _replace(text, replacements) for name, text in raw.items()}
     finally:

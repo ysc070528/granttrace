@@ -13,8 +13,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from api_sentinel import main
-from core.remote_refs import (
+from granttrace.cli import main
+from granttrace.remote_refs import (
     InvalidRemoteRefHostError,
     RemoteRefConfig,
     RemoteRefError,
@@ -23,7 +23,7 @@ from core.remote_refs import (
     normalize_remote_ref_host,
 )
 
-SPEC = str(Path(__file__).resolve().parents[1] / "openapi.json")
+SPEC = str(Path(__file__).resolve().parents[1] / "examples" / "mock-server" / "openapi.json")
 
 
 class TestNormalizeRemoteRefHost(unittest.TestCase):
@@ -149,7 +149,7 @@ class TestCliRemoteRefHost(unittest.TestCase):
     def _run(self, *argv: str) -> tuple[int, str, str]:
         out, err = io.StringIO(), io.StringIO()
         with patch("sys.stdout", out), patch("sys.stderr", err), \
-                patch("core.remote_refs.socket.getaddrinfo",
+                patch("granttrace.remote_refs.socket.getaddrinfo",
                       side_effect=AssertionError("no DNS lookup expected")):
             ret = main(list(argv))
         return ret, out.getvalue(), err.getvalue()

@@ -64,7 +64,7 @@ SCENARIOS = (
 
 
 def run_scenarios():
-    from core.auditor import APISentinelAuditor
+    from granttrace.auditor import APISentinelAuditor
 
     outcomes = []
     for scenario in SCENARIOS:

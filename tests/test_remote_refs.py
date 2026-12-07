@@ -7,7 +7,7 @@ import socket
 import unittest
 from unittest.mock import MagicMock, patch
 
-from core.remote_refs import (
+from granttrace.remote_refs import (
     PinnedIPHTTPSConnection,
     RemoteRefConfig,
     RemoteRefDisabledError,

@@ -6,7 +6,7 @@ header such as X-HTTP-Method-Override: DELETE rode on every GET, and a role
 body holding a GraphQL mutation was sent on the read-only POST role probe.
 
 Two layers now apply the same rules as configuration validation
-(core.scan_safety.method_override_risk and read_only_body_risk):
+(granttrace.scan_safety.method_override_risk and read_only_body_risk):
 
 * the auditor refuses such identities when it is built (ValueError), and
 * the transport refuses such a request before any connection is made, so a
@@ -28,8 +28,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from core.auditor import APISentinelAuditor
-from core.transport import HttpTransport, WriteAuthorization
+from granttrace.auditor import APISentinelAuditor
+from granttrace.transport import HttpTransport, WriteAuthorization
 
 OVERRIDE = "X-HTTP-Method-Override"
 OVERRIDE_HEADERS = ("x-http-method-override", "x-http-method", "x-method-override")

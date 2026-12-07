@@ -1,6 +1,6 @@
 """The release version has one source, and nothing derived from it drifts.
 
-``pyproject.toml`` and ``core/__init__.py`` are the two declarations the
+``pyproject.toml`` and ``granttrace/_version.py`` are the two declarations the
 release workflow checks against the tag. The Windows portable build, its
 verifier, its workflow and the packaged README/launcher derive the version
 from them. A hard-coded copy once broke the Windows build after a version bump.
@@ -16,8 +16,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-import core
-
+import granttrace
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS = ROOT / "scripts"
@@ -41,19 +40,19 @@ LITERAL_PRODUCT_VERSION = re.compile(r"GrantTrace[ -]v?\d+\.\d+\.\d+")
 
 
 def _source_tree(root: Path, project: str, runtime: str) -> Path:
-    (root / "core").mkdir()
+    (root / "granttrace").mkdir()
     (root / "pyproject.toml").write_text(
         f'[build-system]\nrequires = ["setuptools"]\n\n[project]\nname = "granttrace"\nversion = "{project}"\n'
         '\n[tool.other]\nversion = "9.9.9"\n', encoding="utf-8")
-    (root / "core" / "__init__.py").write_text(f'"""Core."""\n\n__version__ = "{runtime}"\n', encoding="utf-8")
+    (root / "granttrace" / "_version.py").write_text(f'"""Version."""\n\n__version__ = "{runtime}"\n', encoding="utf-8")
     return root
 
 
 class SourceVersionTests(unittest.TestCase):
     def test_project_metadata_and_runtime_declare_the_same_version(self):
-        self.assertEqual(source_version.project_version(ROOT), core.__version__)
-        self.assertEqual(source_version.runtime_version(ROOT), core.__version__)
-        self.assertEqual(source_version.source_version(ROOT), core.__version__)
+        self.assertEqual(source_version.project_version(ROOT), granttrace.__version__)
+        self.assertEqual(source_version.runtime_version(ROOT), granttrace.__version__)
+        self.assertEqual(source_version.source_version(ROOT), granttrace.__version__)
 
     def test_drift_between_declarations_is_refused(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -71,11 +70,11 @@ class SourceVersionTests(unittest.TestCase):
     def test_runtime_version_must_be_one_literal(self):
         with tempfile.TemporaryDirectory() as folder:
             root = _source_tree(Path(folder), "2.7.0", "2.7.0")
-            (root / "core" / "__init__.py").write_text('__version__ = "2.7.0"\n__version__ = "2.8.0"\n',
+            (root / "granttrace" / "_version.py").write_text('__version__ = "2.7.0"\n__version__ = "2.8.0"\n',
                                                         encoding="utf-8")
             with self.assertRaisesRegex(RuntimeError, "exactly once"):
                 source_version.runtime_version(root)
-            (root / "core" / "__init__.py").write_text("__version__ = VERSION\n", encoding="utf-8")
+            (root / "granttrace" / "_version.py").write_text("__version__ = VERSION\n", encoding="utf-8")
             with self.assertRaisesRegex(RuntimeError, "exactly once"):
                 source_version.runtime_version(root)
 
@@ -106,8 +105,8 @@ class WindowsPortableVersionTests(unittest.TestCase):
                 text = (ROOT / "packaging" / "windows" / name).read_text(encoding="utf-8")
                 self.assertIn(f"GrantTrace v{source_version.VERSION_PLACEHOLDER}", text)
                 self.assertIsNone(LITERAL_PRODUCT_VERSION.search(text))
-                rendered = source_version.render_versioned_text(text, core.__version__, name)
-                self.assertIn(f"GrantTrace v{core.__version__}", rendered)
+                rendered = source_version.render_versioned_text(text, granttrace.__version__, name)
+                self.assertIn(f"GrantTrace v{granttrace.__version__}", rendered)
 
     def test_build_and_verify_scripts_derive_the_version(self):
         for name in ("build_windows_portable.py", "verify_windows_portable.py"):
@@ -116,12 +115,12 @@ class WindowsPortableVersionTests(unittest.TestCase):
                 self.assertIn("VERSION = source_version(ROOT)", text)
                 self.assertIsNone(re.search(r"""VERSION\s*=\s*["']""", text))
                 self.assertIsNone(LITERAL_PRODUCT_VERSION.search(text))
-                self.assertNotIn(f'"{core.__version__}"', text)
+                self.assertNotIn(f'"{granttrace.__version__}"', text)
 
     def test_build_script_names_the_package_after_the_source_version(self):
         build = _load_script("build_windows_portable")
-        self.assertEqual(build.VERSION, core.__version__)
-        self.assertEqual(build.PACKAGE_NAME, f"GrantTrace-v{core.__version__}-Windows-x64")
+        self.assertEqual(build.VERSION, granttrace.__version__)
+        self.assertEqual(build.PACKAGE_NAME, f"GrantTrace-v{granttrace.__version__}-Windows-x64")
 
     @unittest.skipUnless((ROOT / ".github" / "workflows").is_dir(), "repository checkout only")
     def test_workflow_uses_the_resolved_version_everywhere(self):

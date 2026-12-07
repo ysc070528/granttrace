@@ -3,7 +3,7 @@
 [中文](ci-gate.zh-CN.md) · [Back to the README](../README.md)
 
 `granttrace diff` compares two JSON scan reports offline (see
-[comparing scans](advanced.md#对比两次扫描granttrace-diff) (Chinese)). With one or more
+[comparing scans](advanced.md#comparing-two-scans-granttrace-diff)). With one or more
 `--fail-on-*` options it also decides whether a pipeline may continue: it fails
 on new confirmed findings, on a decrease in conclusive coverage, or on findings
 that cannot be compared, as you choose.
@@ -191,6 +191,21 @@ The baseline must come from a source the pull request cannot influence. A
 forged baseline that lists a vulnerability as already confirmed makes it
 persisting, and `--fail-on-new` lets persisting findings through.
 
+The repository is also a GitHub Action. A step can run any GrantTrace command
+with it, the gate included:
+
+```yaml
+- uses: ysc070528/granttrace@v3.0.0  # pin the release you reviewed, better by commit
+  with:
+    args: diff baseline.json current.json --fail-on-new --fail-on-not-comparable --github-actions
+```
+
+`args` is split like a POSIX command line without variable or command
+expansion; pass secrets through `env`, never in `args`. The action's
+`exit-code` output carries the GrantTrace exit code.
+[`granttrace-scan.yml`](../examples/github-actions/granttrace-scan.yml) shows a
+single read-only scan with it.
+
 ## Output
 
 The terminal output of the comparison is followed by the gate: the result and
@@ -223,5 +238,5 @@ free text from the reports.
   `comparability.not_verified`.
 - That test data on the server is unchanged between the scans.
 
-Compatibility: no new dependencies; Python 3.9 and later; the Windows portable
+Compatibility: no new dependencies; Python 3.10 and later; the Windows portable
 build includes the gate.

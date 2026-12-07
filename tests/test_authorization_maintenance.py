@@ -8,12 +8,12 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from core.auditor import APISentinelAuditor
-from core.diff import ResponseDiffEngine as Diff
-from core.generator import SmartDataGenerator as Generator
-from core.models import HTTPResult
-from core.parser import OpenAPIParser
-from core.sarif import SarifReportGenerator
+from granttrace.auditor import APISentinelAuditor
+from granttrace.diff import ResponseDiffEngine as Diff
+from granttrace.generator import SmartDataGenerator as Generator
+from granttrace.models import HTTPResult
+from granttrace.parser import OpenAPIParser
+from granttrace.sarif import SarifReportGenerator
 from scripts.verify_authorization_coverage import SCENARIOS, run_scenario
 
 

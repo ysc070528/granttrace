@@ -22,10 +22,10 @@ from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock, patch
 
-from api_sentinel import main
-from core.auditor import APISentinelAuditor
-from core.models import Verdict
-from core.remote_refs import (
+from granttrace.cli import main
+from granttrace.auditor import APISentinelAuditor
+from granttrace.models import Verdict
+from granttrace.remote_refs import (
     PinnedIPHTTPSConnection,
     RemoteRefConfig,
     RemoteRefFetcher,
@@ -135,7 +135,7 @@ class TestDNSAndNetworkTimeouts(unittest.TestCase):
 
         mock_resp.read.side_effect = slow_chunks
 
-        with patch("core.remote_refs.resolve_safe_ips", return_value=["93.184.216.34"]):
+        with patch("granttrace.remote_refs.resolve_safe_ips", return_value=["93.184.216.34"]):
             with patch.object(PinnedIPHTTPSConnection, "connect"):
                 with patch.object(PinnedIPHTTPSConnection, "request"):
                     with patch.object(PinnedIPHTTPSConnection, "getresponse", return_value=mock_resp):

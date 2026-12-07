@@ -16,8 +16,8 @@ from pathlib import Path
 from urllib.parse import urlsplit
 from unittest.mock import patch
 
-from core.auditor import APISentinelAuditor
-from core.transactions import get_path, prepare_patch
+from granttrace.auditor import APISentinelAuditor
+from granttrace.transactions import get_path, prepare_patch
 
 
 class ReplacementServer:
@@ -290,7 +290,7 @@ class PutStateSafetyTests(unittest.TestCase):
                 auditor._authoritative_patch_state = lambda *unused: None
                 return snapshot
 
-            with patch("core.auditor.prepare_patch", side_effect=prepare_then_lose_authority):
+            with patch("granttrace.auditor.prepare_patch", side_effect=prepare_then_lose_authority):
                 api.scan(auditor)
             self.assertEqual([], api.writes)
             self.assertEqual("INCONCLUSIVE", auditor.results[0]["verdict"])

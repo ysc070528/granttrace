@@ -6,10 +6,10 @@ import unittest
 from pathlib import Path
 from urllib.parse import quote, quote_plus
 
-from core.auditor import APISentinelAuditor
-from core.evidence import REDACTED, sanitize_body, sanitize_evidence
-from core.models import HTTPResult, Verdict
-from core.reporter import SecurityReportGenerator
+from granttrace.auditor import APISentinelAuditor
+from granttrace.evidence import REDACTED, sanitize_body, sanitize_evidence
+from granttrace.models import HTTPResult, Verdict
+from granttrace.reporter import SecurityReportGenerator
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -18,7 +18,7 @@ ROOT = Path(__file__).resolve().parents[1]
 class ReleaseEvidenceTests(unittest.TestCase):
     def make_auditor(self, include_sensitive=False, owner_cookie=None):
         return APISentinelAuditor(
-            spec_path=str(ROOT / "openapi.json"),
+            spec_path=str(ROOT / "examples" / "mock-server" / "openapi.json"),
             target_base_url="http://127.0.0.1:8080",
             request_delay=0,
             include_sensitive_evidence=include_sensitive,

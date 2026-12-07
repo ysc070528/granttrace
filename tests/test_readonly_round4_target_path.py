@@ -15,9 +15,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
-import core.scan_safety as scan_safety
-from core.auditor import APISentinelAuditor
-from core.transport import HttpTransport
+import granttrace.scan_safety as scan_safety
+from granttrace.auditor import APISentinelAuditor
+from granttrace.transport import HttpTransport
 from tests import readonly_round4_support as support
 
 READ_OPS = [("GET", "/items/{itemId}", "getItem", "Get one item"),

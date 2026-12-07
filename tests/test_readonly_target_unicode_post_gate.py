@@ -31,11 +31,11 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Dict, List
 
-import api_sentinel
-import core.scan_safety as scan_safety
-from core.auditor import APISentinelAuditor
-from core.scan_safety import concrete_path_risk, read_path_risk
-from core.transport import HttpTransport
+from granttrace import cli as api_sentinel
+import granttrace.scan_safety as scan_safety
+from granttrace.auditor import APISentinelAuditor
+from granttrace.scan_safety import concrete_path_risk, read_path_risk
+from granttrace.transport import HttpTransport
 
 OK = {"200": {"description": "ok"}}
 IDENTITIES = {"owner": {"id": "1001", "token": "Bearer OWNER_TOK", "parameters": {"id": "1001"}},

@@ -11,7 +11,7 @@ from __future__ import annotations
 import dataclasses
 import unittest
 
-from core import auditor
+from granttrace import auditor
 
 
 class DataclassDefaultTests(unittest.TestCase):

@@ -10,9 +10,9 @@ from pathlib import Path
 from unittest.mock import patch
 from urllib.parse import quote
 
-import api_sentinel
-from core.evidence import sanitize_url
-from core.reporter import SecurityReportGenerator
+from granttrace import cli as api_sentinel
+from granttrace.evidence import sanitize_url
+from granttrace.reporter import SecurityReportGenerator
 
 
 class ReportBoundaryTests(unittest.TestCase):
@@ -36,7 +36,7 @@ class ReportBoundaryTests(unittest.TestCase):
         }}), encoding="utf-8")
 
     def arguments(self):
-        return ["--spec", str(self.spec), "--config", str(self.config),
+        return ["--spec", str(self.spec), "--config", str(self.config), "--target", "http://127.0.0.1:8080",
                 "--output", str(self.folder / "report.html")]
 
     def call_cli(self, arguments):
@@ -51,8 +51,8 @@ class ReportBoundaryTests(unittest.TestCase):
             for source in (self.spec, self.config):
                 for dry_run in ((False, True) if output == "--export-json" else (False,)):
                     with self.subTest(output=output, source=source.name, dry_run=dry_run), \
-                         patch("api_sentinel._load_config", side_effect=AssertionError("Loaded input")), \
-                         patch("api_sentinel.APISentinelAuditor", side_effect=AssertionError("Auditor created")), \
+                         patch("granttrace.cli._load_config", side_effect=AssertionError("Loaded input")), \
+                         patch("granttrace.cli.APISentinelAuditor", side_effect=AssertionError("Auditor created")), \
                          patch("socket.socket", side_effect=AssertionError("Network opened")):
                         args = self.arguments() + [output, str(source)]
                         if dry_run:
@@ -65,7 +65,7 @@ class ReportBoundaryTests(unittest.TestCase):
     def test_html_json_collision_is_rejected_without_sarif(self):
         output = self.folder / "shared.json"
         output.write_text("preserve output", encoding="utf-8")
-        with patch("api_sentinel.APISentinelAuditor", side_effect=AssertionError("Auditor created")):
+        with patch("granttrace.cli.APISentinelAuditor", side_effect=AssertionError("Auditor created")):
             code, stdout, stderr = self.call_cli(self.arguments() + [
                 "--output", str(output), "--export-json", str(output),
             ])
@@ -87,7 +87,7 @@ class ReportBoundaryTests(unittest.TestCase):
         for output in (dependency, hardlink):
             for option, dry_run in (("--output", False), ("--export-json", False), ("--export-json", True)):
                 with self.subTest(output=output.name, option=option, dry_run=dry_run), \
-                     patch("core.auditor.APISentinelAuditor.run", side_effect=AssertionError("Audit started")), \
+                     patch("granttrace.auditor.APISentinelAuditor.run", side_effect=AssertionError("Audit started")), \
                      patch("socket.socket", side_effect=AssertionError("Network opened")):
                     args = self.arguments() + [option, str(output)]
                     if dry_run:
@@ -104,7 +104,7 @@ class ReportBoundaryTests(unittest.TestCase):
         os.link(self.config, hardlink)
         for output in (hardlink, self.folder / "subfolder" / ".." / "config.json"):
             with self.subTest(output=str(output)), \
-                 patch("api_sentinel.APISentinelAuditor", side_effect=AssertionError("Auditor created")):
+                 patch("granttrace.cli.APISentinelAuditor", side_effect=AssertionError("Auditor created")):
                 code, stdout, stderr = self.call_cli(self.arguments() + [
                     "--dry-run", "--export-json", str(output),
                 ])
@@ -116,7 +116,7 @@ class ReportBoundaryTests(unittest.TestCase):
         for option in ("--output", "--export-json"):
             for output in ("", "   ", "invalid\0file", "invalid\nfile"):
                 with self.subTest(option=option, output=repr(output)), \
-                     patch("api_sentinel.APISentinelAuditor", side_effect=AssertionError("Auditor created")):
+                     patch("granttrace.cli.APISentinelAuditor", side_effect=AssertionError("Auditor created")):
                     code, stdout, stderr = self.call_cli(self.arguments() + [option, output])
                     self.assertEqual(code, 2, stdout + stderr)
                     self.assertNotIn("Traceback", stderr)

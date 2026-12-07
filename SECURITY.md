@@ -95,7 +95,7 @@ verification describes observed state, not a guarantee about all future state.
 Only object application/json and application/merge-patch+json are implemented.
 JSON Patch arrays, arbitrary vendor JSON and non-restorable Merge Patch null
 object members are not sent. Explicit CLI write selections replace the config
-allowlist; paths are case sensitive. Use --dry-run to inspect local scope without
+allowlist; paths are case sensitive. Use granttrace plan to inspect local scope without
 target requests. In CI, use --fail-on-error and an appropriate --min-coverage;
 --fail-on-suspicious also gates unresolved findings. Zero-check scans are not
 security passes.

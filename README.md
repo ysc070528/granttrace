@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/ysc070528/granttrace/actions/workflows/test.yml/badge.svg)](https://github.com/ysc070528/granttrace/actions/workflows/test.yml)
 [![PyPI](https://img.shields.io/pypi/v/granttrace.svg)](https://pypi.org/project/granttrace/)
-[![Python](https://img.shields.io/badge/python-3.9%2B-blue)](https://pypi.org/project/granttrace/)
+[![Python](https://img.shields.io/badge/python-3.10%2B-blue)](https://pypi.org/project/granttrace/)
 [![License](https://img.shields.io/badge/license-Apache--2.0-green)](https://github.com/ysc070528/granttrace/blob/main/LICENSE)
 
 **English** | [简体中文](https://github.com/ysc070528/granttrace/blob/main/README.zh-CN.md)
@@ -25,7 +25,7 @@ sends PATCH, PUT or DELETE, and refuses writes to external targets.
   (disposable loopback API on `127.0.0.1`, no credentials or config).
 - **Your own API — get an explainable offline plan first:** follow the
   [**First Single-Operation Guide**](https://github.com/ysc070528/granttrace/blob/main/docs/first-operation.md)
-  to go from `UNKNOWN` to an audited `--dry-run` plan with 0 requests sent.
+  to go from `UNKNOWN` to an audited plan with 0 requests sent.
 
 <img src="https://raw.githubusercontent.com/ysc070528/granttrace/main/docs/assets/report-finding.png" alt="A confirmed BOLA finding from the built-in fictional demo: Owner, Visitor and Anonymous evidence, remediation, retest steps and redacted cURL template" width="760">
 
@@ -52,15 +52,18 @@ results from a real API.
 - **Safe by default, external writes refused.** Scans are read-only against
   external targets (`PATCH`, `PUT` and `DELETE` are never sent). Operations
   lacking read evidence (`UNKNOWN`) or naming a side effect (`WRITE`) are
-  skipped before any request; see [Safety](#safety) for the exact policy rules.
-- **Plan offline before sending anything.** `--init-config` drafts a
-  configuration and checklist, `--validate-config` checks it offline against
-  your OpenAPI document, and `--dry-run` shows the exact request plan and
-  authorization source while sending 0 requests.
+  skipped before any request; see [Safety](#safety).
+- **Plan offline before sending anything.** `granttrace init` drafts a
+  configuration and checklist, `granttrace validate` checks it against your
+  OpenAPI document, and `granttrace plan` shows the exact request plan and
+  authorization source, all without sending a request.
+- **Credentials stay out of files.** Write `"token": "Bearer ${OWNER_TOKEN}"`
+  and GrantTrace reads the value from the environment, so the configuration can
+  be committed and CI supplies the secrets.
 - **Fail-closed CI regression gate.** `granttrace diff` compares two JSON
   reports offline and distinguishes confirmed regressions (exit `1`) from
   unverifiable or dropped checks (exit `3`), so a skipped check never silently
-  turns CI green.
+  turns CI green. The repository is also a GitHub Action.
 - **Actionable reports & honest coverage.** HTML (English default,
   `--report-lang zh-CN` for Simplified Chinese), JSON and SARIF 2.1.0 outputs
   include redacted evidence, cURL templates and separate attempted vs.
@@ -98,61 +101,88 @@ and status codes remain). Run BOPLA as a separate scan when you want full
 diagnostic bodies on standard checks.
 
 **Not supported yet:** GraphQL and gRPC; OAuth, OIDC or mTLS login flows
-(configure tokens or headers yourself); API keys in the query string; POST
-other than declared read-only queries; DELETE tests; writes against external APIs.
+(fetch tokens before the run and pass them as environment variables); API keys
+in the query string; POST other than declared read-only queries; DELETE tests;
+writes against external APIs.
 
 ## Install
 
-- **Isolated CLI install (recommended on Python 3.9+):** `pipx install granttrace` or `uv tool install granttrace`
+- **Isolated CLI install (recommended, Python 3.10+):** `pipx install granttrace` or `uv tool install granttrace`
 - **Virtual environment (`pip`):** `python -m pip install granttrace`
+- **GitHub Actions:** `uses: ysc070528/granttrace@v3.0.0` (see [Use in CI](#use-in-ci))
 - **Windows without Python:** download `GrantTrace-v<version>-Windows-x64.zip`
   from the [latest release](https://github.com/ysc070528/granttrace/releases/latest),
   unzip the whole archive and double-click `Start-Demo.bat`. The binary is not
   code-signed yet, so SmartScreen may warn about it; verify the archive against
-  the release's `SHA256SUMS.txt`. See [Windows portable](https://github.com/ysc070528/granttrace/blob/main/docs/windows-portable.md) (Chinese).
+  the release's `SHA256SUMS.txt`. See [Windows portable](https://github.com/ysc070528/granttrace/blob/main/docs/windows-portable.md).
 
 This README describes the `main` branch; the
 [changelog](https://github.com/ysc070528/granttrace/blob/main/CHANGELOG.md) lists
-what each release contains.
+what each release contains. Upgrading from 2.x? See
+[Upgrading from 2.x to 3.0](https://github.com/ysc070528/granttrace/blob/main/docs/advanced.md#upgrading-from-2x-to-30).
 
 ## Audit your own API
 
-New to configuring GrantTrace against your own OpenAPI spec (especially if your
-framework generates `operationId` values like `orders_retrieve` or `items_list`
-that default to `UNKNOWN`)? Start with the
+New to configuring GrantTrace against your own OpenAPI spec? Start with the
 [**First Single-Operation Guide**](https://github.com/ysc070528/granttrace/blob/main/docs/first-operation.md)
 ([中文版](https://github.com/ysc070528/granttrace/blob/main/docs/first-operation.zh-CN.md))
-to walk one endpoint from draft to an explainable offline `--dry-run` plan.
+to walk one endpoint from draft to an explainable offline plan.
 
 Use an authorized test environment, two distinct test accounts, and disposable
-resources each owns. Steps 1–4 only touch local files. Step 5 requires
-configured identities: without them GrantTrace refuses any target other than a
-loopback address (`localhost`, `127.0.0.1`, `::1`) and sends nothing.
+resources each owns. Steps 1–4 only touch local files.
 
 ```bash
 # 1. Draft a configuration and review checklist from the specification
-granttrace --spec openapi.yaml --init-config config.local.json
+granttrace init --spec openapi.yaml config.local.json
 
 # 2. Edit config.local.json: test accounts, their resources, expected access, and
 #    any reviewed read_authorizations; replace __GRANTTRACE_INPUT__: placeholders,
-#    then remove _granttrace_draft
+#    then remove _granttrace_draft. Credentials can be ${NAME} references:
+#    "token": "Bearer ${OWNER_TOKEN}"
 
 # 3. Validate offline
-granttrace --spec openapi.yaml --config config.local.json --validate-config
+granttrace validate --spec openapi.yaml --config config.local.json
 
 # 4. Review the offline plan (0 requests sent)
-granttrace --spec openapi.yaml --config config.local.json --dry-run --export-json plan.local.json
+granttrace plan --spec openapi.yaml --config config.local.json --export-json plan.local.json
 
 # 5. Run a read-only scan against an authorized test target
-granttrace --spec openapi.yaml --config config.local.json \
+export OWNER_TOKEN=... VISITOR_TOKEN=...
+granttrace scan --spec openapi.yaml --config config.local.json \
   --target https://authorized-test.example --export-json result.local.json
 ```
+
+`scan` requires `--target`. A target other than a loopback address
+(`localhost`, `127.0.0.1`, `::1`) also needs configured identities; without
+them GrantTrace sends nothing. At the end, the console lists confirmed findings,
+results that need review and operations it did not test, with the reason.
 
 A specification cannot state who owns a resource or who may read it: that comes
 from you. Shared resources and administrator access can be legitimate; declare
 them in configuration rather than treating them as findings. See the
-[First Single-Operation Guide](https://github.com/ysc070528/granttrace/blob/main/docs/first-operation.md)
-and the full [configuration guide](https://github.com/ysc070528/granttrace/blob/main/docs/configuration.md) (Chinese).
+[configuration guide](https://github.com/ysc070528/granttrace/blob/main/docs/configuration.md)
+and the [command-line reference](https://github.com/ysc070528/granttrace/blob/main/docs/advanced.md).
+
+## Use in CI
+
+```yaml
+- uses: ysc070528/granttrace@v3.0.0   # pin the release you reviewed, better by commit
+  env:
+    OWNER_TOKEN: ${{ secrets.GRANTTRACE_OWNER_TOKEN }}
+    VISITOR_TOKEN: ${{ secrets.GRANTTRACE_VISITOR_TOKEN }}
+  with:
+    args: >-
+      scan --spec openapi.yaml --config granttrace.config.json
+      --target http://127.0.0.1:8080 --fail-on-vuln --fail-on-error
+      --export-json granttrace-report.json --export-sarif granttrace.sarif
+```
+
+`args` takes any GrantTrace command, `diff` included. Complete workflows:
+[a single scan](https://github.com/ysc070528/granttrace/blob/main/examples/github-actions/granttrace-scan.yml)
+and [a pull request security gate](https://github.com/ysc070528/granttrace/blob/main/examples/github-actions/granttrace-security-gate.yml)
+that compares the base branch with the pull request; read the
+[CI security gate](https://github.com/ysc070528/granttrace/blob/main/docs/ci-gate.md)
+guide before adapting them.
 
 ## Outputs
 
@@ -161,14 +191,12 @@ and the full [configuration guide](https://github.com/ysc070528/granttrace/blob/
   English (`--report-lang zh-CN` renders Simplified Chinese).
 - **JSON** (`--export-json`): every result with its minimized evidence, for automation.
 - **SARIF 2.1.0** (`--export-sarif`): confirmed findings only, for GitHub code
-  scanning. See [SARIF export](https://github.com/ysc070528/granttrace/blob/main/docs/advanced.md#sarif-导出) (Chinese).
+  scanning. See [SARIF 2.1.0](https://github.com/ysc070528/granttrace/blob/main/docs/advanced.md#sarif-210).
 - **Offline diff & CI security gate** (`granttrace diff BASELINE.json CURRENT.json --fail-on-new --fail-on-coverage-decrease`):
   compares two JSON reports offline when both scans share `GRANTTRACE_COMPARISON_KEY`
   (or explicit assumptions). A skipped or inconclusive result never counts as
   fixed: exit `1` means a confirmed regression, exit `3` means the gate could
-  not verify (assumptions require `--gate-allow-assumptions`, which marks the
-  decision unverified). `--github-actions` adds annotations and a step summary.
-  See the [CI security gate](https://github.com/ysc070528/granttrace/blob/main/docs/ci-gate.md).
+  not verify. `--github-actions` adds annotations and a step summary.
 
 <img src="https://raw.githubusercontent.com/ysc070528/granttrace/main/docs/assets/report-preview.png" alt="GrantTrace HTML report summary: coverage, verdict breakdown and per-endpoint table from the built-in fictional demo" width="880">
 
@@ -177,50 +205,45 @@ and the full [configuration guide](https://github.com/ysc070528/granttrace/blob/
 Only test systems you are explicitly authorized to test. GrantTrace sends no
 PATCH, PUT or DELETE to your API and refuses writes to external targets.
 
-- **Read classification (`READ` / `UNKNOWN` / `WRITE`):** a GET or HEAD is sent
-  by default only when its `operationId` carries read evidence (leading with a
-  read verb, or pairing an action homograph with an object it reads); a summary
-  never turns an UNKNOWN operation into a read — it vetoes when it names a
-  write, and when the `operationId` leads with a read verb it can disambiguate
-  a clearable path homograph (`specification_metadata_clearance`). Operations
-  naming a side effect (`WRITE`) or lacking read evidence (`UNKNOWN`) are
-  skipped until explicitly authorized (`read_authorizations`, or
-  `--authorize-unverified-reads` for GET and HEAD); no authorization releases a
-  path, query, body or method-override write signal.
-- **Declared read-only POST:** a query-style POST (`search`, `lookup`, `query`,
-  …) is compared across identities only after you set `read_only: true` and
-  provide the request body. Its `operationId` must lead with a read action (or
-  be listed in `read_authorizations`), its path, `operationId` and summary must
-  not name a mutation (including compounds like `getOrCreate` or
-  `findOrInsert`), and the body must not request a write; otherwise nothing is sent.
-- **Limits and host guards:** static rules reduce risk but cannot prove that a
-  GET, HEAD or declared read-only POST has no server-side side effects; the
-  specification's wording is untrusted and you own the authorization decision.
-  Review the `--dry-run` plan (`read_authorization`) before scanning. A target
-  URL whose path names an action (`https://host/admin/reset/api`) is refused
-  unless you authorize that exact path with `--allow-action-target-path <path>`.
-  Ambient `HTTP(S)_PROXY` environment variables are ignored unless
-  `--trust-env-proxy` is passed. Report vulnerabilities in GrantTrace itself
-  privately via [SECURITY.md](https://github.com/ysc070528/granttrace/blob/main/SECURITY.md).
+- **Reads need evidence.** A GET or HEAD is sent only when its `operationId`
+  shows a read: a leading read verb (`getOrder`), or a drf-spectacular
+  `<path words>_list` / `_retrieve` name. A summary never turns an UNKNOWN
+  operation into a read; it can only veto, or clear a path homograph when the
+  `operationId` already reads (`specification_metadata_clearance`). Operations
+  without read evidence (`UNKNOWN`) or naming a side effect (`WRITE`) are
+  skipped until you authorize reviewed ones in `read_authorizations`, and no
+  authorization releases a write signal in the path, query, body or method.
+- **POST only when declared.** A query-style POST is sent only with
+  `read_only: true`, a body, and an `operationId` that reads (or an entry in
+  `read_authorizations`); mutations such as `getOrCreate` are refused.
+- **You own the decision.** Static rules cannot prove that a request has no
+  side effects; review the plan before scanning. A target whose path names an
+  action is refused unless you authorize it with `--allow-action-target-path`,
+  and proxy environment variables are ignored unless you pass
+  `--trust-env-proxy`.
+
+The [read-only request policy](https://github.com/ysc070528/granttrace/blob/main/docs/read-only-request-policy.md)
+has the exact rules. Report vulnerabilities in GrantTrace itself privately via
+[SECURITY.md](https://github.com/ysc070528/granttrace/blob/main/SECURITY.md).
 
 ## Documentation
 
-- [First single-operation guide](https://github.com/ysc070528/granttrace/blob/main/docs/first-operation.md) ([中文](https://github.com/ysc070528/granttrace/blob/main/docs/first-operation.zh-CN.md)): from `UNKNOWN` to an explainable `--dry-run` plan
-- [Live static demo report preview](https://ysc070528.github.io/granttrace/#finding-bola): inspect a built-in fictional BOLA finding in 30 seconds
+- [First single-operation guide](https://github.com/ysc070528/granttrace/blob/main/docs/first-operation.md): from `UNKNOWN` to an explainable plan
+- [Configuration guide](https://github.com/ysc070528/granttrace/blob/main/docs/configuration.md): identities, environment variables, policies, read authorizations
+- [Command line, outputs and SARIF](https://github.com/ysc070528/granttrace/blob/main/docs/advanced.md), including upgrading from 2.x
+- [Security regression gate in CI](https://github.com/ysc070528/granttrace/blob/main/docs/ci-gate.md)
+- [Read-only request policy](https://github.com/ysc070528/granttrace/blob/main/docs/read-only-request-policy.md)
+- [Property-level checks (BOPLA)](https://github.com/ysc070528/granttrace/blob/main/docs/bopla-readonly.md)
+- [Parameter serialization](https://github.com/ysc070528/granttrace/blob/main/docs/parameter-serialization.md)
+- [Remote `$ref` resolution](https://github.com/ysc070528/granttrace/blob/main/docs/remote-references.md)
+- [Business scenario acceptance](https://github.com/ysc070528/granttrace/blob/main/docs/business-scenarios.md)
 - [Case study: OWASP crAPI](https://github.com/ysc070528/granttrace/blob/main/docs/case-studies/crapi.md): 3 distinct flaws in the standard scan + 1 BOPLA leak group (2 fields), and why Challenge 1 stayed `SUSPICIOUS`
 - [Case study: VAmPI](https://github.com/ysc070528/granttrace/blob/main/docs/case-studies/vampi.md): 1 BOLA in vulnerable mode, 0 `CONFIRMED` in secure-mode standard scan, plus `_debug` BOPLA exposure
 - [How GrantTrace compares](https://github.com/ysc070528/granttrace/blob/main/docs/comparison.md) with Autorize, AuthMatrix, ZAP and Akto
-- [Security regression gate in CI](https://github.com/ysc070528/granttrace/blob/main/docs/ci-gate.md)
-- [Read-only request policy](https://github.com/ysc070528/granttrace/blob/main/docs/read-only-request-policy.md)
-- [Remote `$ref` resolution](https://github.com/ysc070528/granttrace/blob/main/docs/remote-references.md)
-- [Configuration guide](https://github.com/ysc070528/granttrace/blob/main/docs/configuration.md) (Chinese)
-- [Command line, outputs and SARIF](https://github.com/ysc070528/granttrace/blob/main/docs/advanced.md) (Chinese)
-- [Parameter serialization](https://github.com/ysc070528/granttrace/blob/main/docs/parameter-serialization.md) (Chinese)
-- [Property-level checks (BOPLA)](https://github.com/ysc070528/granttrace/blob/main/docs/bopla-readonly.md) (Chinese)
-- [Business scenario acceptance](https://github.com/ysc070528/granttrace/blob/main/docs/business-scenarios.md) (Chinese)
+- [Live static demo report preview](https://ysc070528.github.io/granttrace/#finding-bola)
+- [Example reports and helpers](https://github.com/ysc070528/granttrace/blob/main/examples/README.md)
+- [Windows portable](https://github.com/ysc070528/granttrace/blob/main/docs/windows-portable.md)
 - [Authorization evidence hardening](https://github.com/ysc070528/granttrace/blob/main/docs/authorization-audit-hardening.md) (v2.5.2 audit record)
-- [Example reports and benchmark helpers](https://github.com/ysc070528/granttrace/blob/main/examples/README.md)
-- [Windows portable](https://github.com/ysc070528/granttrace/blob/main/docs/windows-portable.md) (Chinese)
 - [Verification records](https://github.com/ysc070528/granttrace/blob/main/VERIFICATION.md)
 
 ## Development
@@ -232,10 +255,11 @@ python -m pip install -e ".[dev]" "setuptools>=77" wheel
 python -m pytest
 ```
 
-To scan the bundled mock target, run `python mock_server/server.py` and, in a
-second terminal, `granttrace --spec openapi.json --config config.example.json
---target http://127.0.0.1:8080`. [CONTRIBUTING.md](https://github.com/ysc070528/granttrace/blob/main/CONTRIBUTING.md)
-lists the checks CI runs. Contributors follow the
+To scan the bundled mock target, run `python -m granttrace.mock_server` and, in
+a second terminal, `granttrace scan --spec examples/mock-server/openapi.json
+--config examples/mock-server/config.json --target http://127.0.0.1:8080`.
+[CONTRIBUTING.md](https://github.com/ysc070528/granttrace/blob/main/CONTRIBUTING.md)
+lists the checks CI runs and the versioning policy. Contributors follow the
 [Code of Conduct](https://github.com/ysc070528/granttrace/blob/main/CODE_OF_CONDUCT.md).
 
 ## Maintainer & License

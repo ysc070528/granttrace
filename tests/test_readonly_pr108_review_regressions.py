@@ -28,11 +28,11 @@ from pathlib import Path
 from typing import Any, List, Tuple
 from unittest.mock import patch
 
-import core.scan_safety as scan_safety
-from core.auditor import APISentinelAuditor
-from core.config_scaffold import build_config_scaffold
-from core.config_validator import ConfigValidator
-from core.report_diff import compare_reports
+import granttrace.scan_safety as scan_safety
+from granttrace.auditor import APISentinelAuditor
+from granttrace.config_scaffold import build_config_scaffold
+from granttrace.config_validator import ConfigValidator
+from granttrace.report_diff import compare_reports
 from tests import readonly_round4_support as support
 
 

@@ -4,7 +4,7 @@ Usage:
     python prepare_config.py http://127.0.0.1:5002 draft.json vampi.local.json
     python prepare_config.py --debug-field-rule http://127.0.0.1:5002 draft.json debug.local.json
 
-The draft comes from `granttrace --spec openapi3.yml --init-config draft.json`.
+The draft comes from `granttrace init --spec openapi3.yml draft.json`.
 The script registers an Owner and a Visitor, logs both in, adds one book for
 each, and writes a configuration that keeps the scan read-only. Run it only
 against a VAmPI instance you started yourself; it needs no third-party packages.

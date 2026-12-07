@@ -15,9 +15,9 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 from unittest.mock import patch
 
-import core.scan_safety as scan_safety
-from core.config_scaffold import build_config_scaffold
-from core.config_validator import ConfigValidator
+import granttrace.scan_safety as scan_safety
+from granttrace.config_scaffold import build_config_scaffold
+from granttrace.config_validator import ConfigValidator
 from tests import readonly_round4_support as support
 
 CaseTuple = Tuple[str, str, Optional[str], Optional[str]]
@@ -158,8 +158,18 @@ def _build_db1561e_reference_decision() -> Tuple[Callable[..., Dict[str, Any]], 
             raw = endpoint.get("operation_id")
             synthesized = isinstance(raw, str) and bool(scan_safety._SYNTHESIZED_OPERATION_ID.match(raw))
             return False, "synthesized_operation_id" if synthesized else "no_operation_id"
+        reason = "operation_id_read"
         if not scan_safety._LEADING_CONSISTENT_READ.search(scan_safety._words(method_part)):
-            return False, "operation_id_not_read"
+            # drf-spectacular: <words of the path>_list / _retrieve on a GET or HEAD.
+            raw = endpoint.get("operation_id")
+            words, _, action = raw.rpartition("_") if isinstance(raw, str) else ("", "", "")
+            path_words = set(re.split(r"[^a-z0-9]+", re.sub(r"\{[^{}/]+\}", "/", endpoint.get("path", "").lower())))
+            path_words.discard("")
+            if not (endpoint.get("method") in ("GET", "HEAD") and action in ("list", "retrieve")
+                    and re.fullmatch(r"[a-z0-9]+(?:_[a-z0-9]+)*", words or "-")
+                    and path_words and set(words.split("_")) <= path_words):
+                return False, "operation_id_not_read"
+            reason = "operation_id_framework_read_action"
         summary = endpoint.get("summary")
         if isinstance(summary, str) and summary.strip():
             visible = scan_safety._visible(summary).strip()
@@ -168,7 +178,7 @@ def _build_db1561e_reference_decision() -> Tuple[Callable[..., Dict[str, Any]], 
                     return False, "summary_not_read"
                 return True, "operation_id_and_summary_read"
             return True, "summary_not_assessed"
-        return True, "operation_id_read"
+        return True, reason
 
     def homograph_evidence(endpoint: Dict[str, Any]) -> bool:
         method_part = op_method_part(endpoint.get("operation_id"))
@@ -203,7 +213,7 @@ def _build_db1561e_reference_decision() -> Tuple[Callable[..., Dict[str, Any]], 
     git_decision: Optional[Callable[..., Dict[str, Any]]] = None
     try:
         src = subprocess.check_output(
-            ["git", "-C", str(repo_root), "show", f"{_DB1561E_REV}:core/scan_safety.py"],
+            ["git", "-C", str(repo_root), "show", f"{_DB1561E_REV}:granttrace/scan_safety.py"],
             stderr=subprocess.DEVNULL,
             encoding="utf-8",
         )

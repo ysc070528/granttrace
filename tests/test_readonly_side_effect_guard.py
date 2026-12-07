@@ -17,9 +17,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-import api_sentinel
-from core.auditor import APISentinelAuditor
-from core.scan_safety import query_write_risk, read_only_risk
+from granttrace import cli as api_sentinel
+from granttrace.auditor import APISentinelAuditor
+from granttrace.scan_safety import query_write_risk, read_only_risk
 
 
 def get_ep(

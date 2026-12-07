@@ -23,8 +23,8 @@ from pathlib import Path
 from typing import Any, Dict, List, Sequence, Tuple
 
 import test_report_diff as diff_tests
-from core import report_diff, report_gate
-from core.report_diff import compare_reports, result_states, summary_lines
+from granttrace import report_diff, report_gate
+from granttrace.report_diff import compare_reports, result_states, summary_lines
 from github_runner import DOTNET_WHITESPACE, Command, runner_commands
 from test_report_diff import OP, THIRD, keyed, result
 from test_report_gate import run_diff, write

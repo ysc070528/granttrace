@@ -12,7 +12,7 @@ from __future__ import annotations
 import unittest
 from typing import Dict, List, Tuple
 
-from core.scan_safety import read_decision
+from granttrace.scan_safety import read_decision
 from scripts.update_real_spec_snapshot import (
     UPDATE_COMMAND,
     changes,

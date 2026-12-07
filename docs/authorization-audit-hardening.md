@@ -1,5 +1,10 @@
 # Authorization audit hardening for v2.5.2
 
+> This is the record of the 2.5.2 review and keeps the paths and commands of that
+> release. Since 3.0 the modules under `core/` live in `granttrace/` (for example
+> `granttrace/diff.py`), `api_sentinel.py` is the `granttrace` command, and
+> `--validate-config` / `--dry-run` are `granttrace validate` / `granttrace plan`.
+
 ## Baseline and review scope
 
 This maintenance change starts from default branch `main` at

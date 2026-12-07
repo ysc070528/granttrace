@@ -21,9 +21,9 @@ import unittest
 from pathlib import Path
 from typing import Any, Dict, List, Tuple
 
-import core.scan_safety as scan_safety
-from core.auditor import APISentinelAuditor
-from core.config_validator import ConfigValidator
+import granttrace.scan_safety as scan_safety
+from granttrace.auditor import APISentinelAuditor
+from granttrace.config_validator import ConfigValidator
 from tests import readonly_round4_support as support
 
 ADVERSARIAL_HOMOGRAPHS = [

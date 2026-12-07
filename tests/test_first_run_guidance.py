@@ -10,8 +10,8 @@ from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
-from api_sentinel import main
-from core.config_scaffold import build_config_scaffold
+from granttrace.cli import main
+from granttrace.config_scaffold import build_config_scaffold
 
 
 class FirstRunGuidanceTests(unittest.TestCase):
@@ -53,7 +53,7 @@ class FirstRunGuidanceTests(unittest.TestCase):
     def test_missing_spec_offers_demo_and_offline_draft_without_creating_files(self):
         missing = self.folder / "missing.json"
         before = set(self.folder.iterdir())
-        with patch("api_sentinel.APISentinelAuditor", side_effect=AssertionError("Auditor created")):
+        with patch("granttrace.cli.APISentinelAuditor", side_effect=AssertionError("Auditor created")):
             for mode in ([], ["--dry-run"], ["--validate-config"]):
                 with self.subTest(mode=mode):
                     code, _, error = self.call_cli([*mode, "--spec", str(missing),
@@ -61,19 +61,19 @@ class FirstRunGuidanceTests(unittest.TestCase):
                     self.assertEqual(code, 2)
                     self.assertIn("Cannot load specification", error)
                     self.assertIn("granttrace demo", error)
-                    self.assertIn("--init-config config.local.json", error)
+                    self.assertIn("granttrace init --spec <openapi-file> config.local.json", error)
         self.assertEqual(set(self.folder.iterdir()), before)
 
     def test_missing_config_suggestions_are_the_same_for_scan_and_validation(self):
         self.config.unlink()
-        with patch("api_sentinel.APISentinelAuditor", side_effect=AssertionError("Auditor created")):
+        with patch("granttrace.cli.APISentinelAuditor", side_effect=AssertionError("Auditor created")):
             for mode in ([], ["--dry-run"], ["--validate-config"]):
                 with self.subTest(mode=mode):
                     code, _, error = self.call_cli(self.selected_args(mode))
                     self.assertEqual(code, 2)
                     self.assertIn("configuration file does not exist", error.lower())
                     self.assertIn("granttrace demo", error)
-                    self.assertIn("--init-config config.local.json", error)
+                    self.assertIn("granttrace init --spec <openapi-file> config.local.json", error)
         self.assertFalse(self.config.exists())
 
     def test_missing_file_path_credentials_are_redacted_in_all_modes(self):
@@ -105,7 +105,7 @@ class FirstRunGuidanceTests(unittest.TestCase):
     def test_unfinished_draft_still_requires_review_without_network_or_scanner(self):
         draft, _ = build_config_scaffold(str(self.spec))
         self.config.write_text(json.dumps(draft), encoding="utf-8")
-        with patch("api_sentinel.APISentinelAuditor", side_effect=AssertionError("Auditor created")):
+        with patch("granttrace.cli.APISentinelAuditor", side_effect=AssertionError("Auditor created")):
             for mode in ([], ["--dry-run"], ["--validate-config"]):
                 code, _, error = self.call_cli(self.selected_args(mode))
                 self.assertEqual(code, 2)
@@ -115,14 +115,14 @@ class FirstRunGuidanceTests(unittest.TestCase):
 
     def test_missing_readback_keeps_independent_get_gate_and_offers_offline_review(self):
         self.config.write_text(json.dumps({"write_allowlist": ["PATCH /items/{id}"]}), encoding="utf-8")
-        with patch("api_sentinel.APISentinelAuditor", side_effect=AssertionError("Auditor created")):
+        with patch("granttrace.cli.APISentinelAuditor", side_effect=AssertionError("Auditor created")):
             for mode in ([], ["--validate-config"], ["--dry-run", "--allow-write-tests"]):
                 code, _, error = self.call_cli(self.selected_args(mode))
                 self.assertEqual(code, 2)
                 self.assertIn("missing an independent GET readback", error)
                 self.assertIn("Define readback mapping", error)
                 self.assertIn("field_map", error)
-                self.assertIn("--validate-config, then --dry-run", error)
+                self.assertIn("'granttrace validate', then 'granttrace plan'", error)
 
     def test_invalid_identity_id_hint_does_not_echo_credentials_or_guess_ownership(self):
         self.config.write_text(json.dumps({"identities": {

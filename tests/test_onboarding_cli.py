@@ -11,11 +11,17 @@ from contextlib import ExitStack, contextmanager, redirect_stderr, redirect_stdo
 from pathlib import Path
 from unittest.mock import patch
 
-from api_sentinel import main
-from core.auditor import APISentinelAuditor
-from core.config_scaffold import DRAFT_KEY, INPUT_PREFIX, build_config_scaffold
-from core.config_validator import ConfigIssue, ConfigValidator
-from core.parser import OpenAPIParser
+from granttrace.cli import main
+from granttrace.auditor import APISentinelAuditor
+from granttrace.config_scaffold import DRAFT_KEY, INPUT_PREFIX, build_config_scaffold
+from granttrace.config_validator import ConfigIssue, ConfigValidator
+from granttrace.onboarding import format_cli_command
+from granttrace.parser import OpenAPIParser
+
+
+def shown(*argv: str) -> str:
+    """A command as the guidance displays it on this platform: POSIX shell, or PowerShell 7 on Windows."""
+    return format_cli_command(list(argv))
 
 
 class OnboardingCLITests(unittest.TestCase):
@@ -116,10 +122,10 @@ class OnboardingCLITests(unittest.TestCase):
             stack.enter_context(self.isolated_directory())
             for target in ("socket.socket", "socket.create_connection", "socket.getaddrinfo",
                            "urllib.request.urlopen", "urllib.request.OpenerDirector.open",
-                           "core.auditor.APISentinelAuditor._http_request"):
+                           "granttrace.auditor.APISentinelAuditor._http_request"):
                 stack.enter_context(patch(target, side_effect=AssertionError("Network activity in offline mode")))
             if prohibit_auditor:
-                stack.enter_context(patch("api_sentinel.APISentinelAuditor",
+                stack.enter_context(patch("granttrace.cli.APISentinelAuditor",
                                           side_effect=AssertionError("Auditor constructed in offline config mode")))
             stack.enter_context(redirect_stdout(stdout))
             stack.enter_context(redirect_stderr(stderr))
@@ -177,9 +183,9 @@ class OnboardingCLITests(unittest.TestCase):
             ["--spec", str(self.spec), "--init-config", str(destination)], prohibit_auditor=True
         )
         self.assertEqual(code, 0, stderr)
-        self.assertIn("--validate-config", stderr)
-        self.assertIn("--dry-run", stderr)
-        self.assertLess(stderr.index("--validate-config"), stderr.index("--dry-run"))
+        self.assertIn(shown("granttrace", "validate"), stderr)
+        self.assertIn(shown("granttrace", "plan"), stderr)
+        self.assertLess(stderr.index(shown("granttrace", "validate")), stderr.index(shown("granttrace", "plan")))
         self.assertIn(INPUT_PREFIX, stdout + stderr)
         self.assertIn(DRAFT_KEY, stdout + stderr)
         self.assertIn("write_allowlist is empty", (stdout + stderr))
@@ -213,7 +219,7 @@ class OnboardingCLITests(unittest.TestCase):
 
     def test_init_control_paths_cannot_forge_output_or_executable_next_commands(self):
         hostile = "draft\r\n[OK] FORGED\t\x00\x1f\x7f.json"
-        with patch("api_sentinel.write_config_scaffold", return_value=(Path(hostile), Path(hostile + ".checklist"))):
+        with patch("granttrace.cli.write_config_scaffold", return_value=(Path(hostile), Path(hostile + ".checklist"))):
             code, stdout, stderr = self.call_cli(
                 ["--spec", "API\n[NEXT] FORGED.json", "--init-config", hostile], prohibit_auditor=True
             )
@@ -281,13 +287,13 @@ class OnboardingCLITests(unittest.TestCase):
         self.assertIn("Allowlisted PATCH operations: 1", stderr)
         self.assertIn("readback mappings: 1", stderr.lower())
         self.assertIn("inactive", stderr.lower())
-        self.assertIn("--allow-write-tests", stderr)
+        self.assertIn("only the built-in demo runs them", stderr)
         self.assert_read_only_next_scan(stderr)
 
     def test_successful_validation_recommends_local_plan_with_actual_selected_paths(self):
         code, _, stderr = self.call_cli(self.selected_args("--validate-config"), prohibit_auditor=True)
         self.assertEqual(code, 0, stderr)
-        commands = [line for line in stderr.splitlines() if "granttrace" in line and "--dry-run" in line]
+        commands = [line for line in stderr.splitlines() if shown("granttrace", "plan") in line]
         self.assertEqual(len(commands), 1, stderr)
         self.assertIn(str(self.spec), commands[0])
         self.assertIn(str(self.config), commands[0])
@@ -355,7 +361,7 @@ class OnboardingCLITests(unittest.TestCase):
                                          "Verify expectations", is_warning=True))
         result.summary.warnings_count = 1
         result.summary.total_issues += 1
-        with patch("api_sentinel.ConfigValidator.validate", return_value=result):
+        with patch("granttrace.cli.ConfigValidator.validate", return_value=result):
             code, stdout, stderr = self.call_cli(self.selected_args("--validate-config"), prohibit_auditor=True)
         self.assertEqual(code, 0, stderr)
         self.assertIn("Review the supplied policy", stdout + stderr)
@@ -370,7 +376,7 @@ class OnboardingCLITests(unittest.TestCase):
                                          "Verify expectations", is_warning=True))
         result.summary.warnings_count = 1
         result.summary.total_issues += 1
-        with patch("api_sentinel.ConfigValidator.validate", return_value=result):
+        with patch("granttrace.cli.ConfigValidator.validate", return_value=result):
             code, _, stderr = self.call_cli(self.selected_args("--validate-config"), prohibit_auditor=True)
         self.assertEqual(code, 2)
         for label in ("Path:", "Reason:", "Expected:", "Actual:", "Tip:"):
@@ -386,11 +392,12 @@ class OnboardingCLITests(unittest.TestCase):
         code, _, stderr = self.call_cli(self.selected_args("--validate-config"), prohibit_auditor=True)
         self.assertEqual(code, 2)
         self.assertIn("missing an independent GET readback", stderr)
-        commands = [line for line in stderr.splitlines() if "granttrace" in line]
+        # The displayed commands; the [NEXT] sentence that names both steps is prose, not a command.
+        commands = [line for line in stderr.splitlines() if "granttrace" in line and "--spec" in line]
         self.assertTrue(commands, stderr)
-        self.assertTrue(all("--validate-config" in line for line in commands))
+        self.assertTrue(all(shown("granttrace", "validate") in line for line in commands))
         self.assertNotIn("--target", stderr)
-        self.assertNotIn("--dry-run", "\n".join(commands))
+        self.assertNotIn(shown("granttrace", "plan", "--spec"), "\n".join(commands))
 
     def test_config_only_failure_recommends_explicit_openapi_selection(self):
         self.config_data["read_backs"] = {}
@@ -400,7 +407,7 @@ class OnboardingCLITests(unittest.TestCase):
         )
         self.assertEqual(code, 2)
         self.assertIn("<OPENAPI_FILE>", stderr)
-        self.assertIn("--validate-config", stderr)
+        self.assertIn(shown("granttrace", "validate"), stderr)
         self.assertNotIn("--target", stderr)
 
     def test_malformed_sensitive_values_never_leak_through_detailed_validation_errors(self):
@@ -481,7 +488,7 @@ class OnboardingCLITests(unittest.TestCase):
                                          "Verify\u2029[NEXT] FORGED", is_warning=True))
         result.summary.warnings_count = 1
         result.summary.total_issues += 1
-        with patch("api_sentinel.ConfigValidator.validate", return_value=result):
+        with patch("granttrace.cli.ConfigValidator.validate", return_value=result):
             code, stdout, stderr = self.call_cli(self.selected_args("--validate-config"), prohibit_auditor=True)
         self.assertEqual(code, 0, stderr)
         for forged in ("\n[OK] FORGED", "\n[NEXT] FORGED", "\u2028", "\u2029"):
@@ -489,8 +496,8 @@ class OnboardingCLITests(unittest.TestCase):
 
     def test_validation_control_paths_cannot_forge_logs_or_next_commands(self):
         hostile = "config\r\n[OK] FORGED\t\x00\x1f\x7f.json"
-        with patch("api_sentinel.Path") as path_class, patch("api_sentinel._load_spec", return_value=self.spec_data), \
-             patch("core.config_validation.spec_checks.OpenAPIParser", return_value=OpenAPIParser(str(self.spec))):
+        with patch("granttrace.cli.Path") as path_class, patch("granttrace.cli._load_spec", return_value=self.spec_data), \
+             patch("granttrace.config_validation.spec_checks.OpenAPIParser", return_value=OpenAPIParser(str(self.spec))):
             path_class.return_value.is_file.return_value = True
             path_class.return_value.open.return_value = io.StringIO(json.dumps(self.config_data))
             code, stdout, stderr = self.call_cli(
@@ -578,7 +585,7 @@ class OnboardingCLITests(unittest.TestCase):
                 # Plan-only control: owned in-memory state, no HTTP or mutation.
                 return {"role": "user"}
 
-        with patch("api_sentinel.APISentinelAuditor", FixtureAuditor):
+        with patch("granttrace.cli.APISentinelAuditor", FixtureAuditor):
             code, stdout, stderr = self.call_cli(self.selected_args("--dry-run", "--allow-write-tests"))
         self.assertEqual(code, 0, stderr)
         plan = self.parse_plan(stdout)
@@ -627,7 +634,7 @@ class OnboardingCLITests(unittest.TestCase):
         self.assert_read_only_next_scan(stderr)
         self.assertNotIn("Recommended first real scan", stderr)
         lines = stderr.splitlines()
-        init = next(index for index, line in enumerate(lines) if "--init-config" in line)
+        init = next(index for index, line in enumerate(lines) if shown("granttrace", "init") in line)
         self.assertIn("config.local.json", lines[init])
         scans = [index for index, line in enumerate(lines) if "granttrace" in line and "--target" in line]
         self.assertTrue(scans, stderr)
@@ -653,13 +660,15 @@ class OnboardingCLITests(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertIn("cannot be combined", stderr)
 
-    def test_help_describes_existing_onboarding_flags_without_new_top_level_modes(self):
+    def test_help_lists_the_commands_and_keeps_the_2x_flags(self):
         stdout = io.StringIO()
         with redirect_stdout(stdout), self.assertRaises(SystemExit) as exited:
             main(["--help"])
         self.assertEqual(exited.exception.code, 0)
         text = stdout.getvalue()
-        self.assertIn("onboarding", text.lower())
+        self.assertIn("first audit of your own api", text.lower())
+        for command in ("demo", "init", "validate", "plan", "scan", "diff"):
+            self.assertRegex(text, rf"\n  {command} +\S")
         for flag in ("--init-config", "--validate-config", "--dry-run"):
             self.assertIn(flag, text)
         for flag in ("--wizard", "--interactive", "--setup", "--preflight"):

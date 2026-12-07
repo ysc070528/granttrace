@@ -23,12 +23,12 @@ from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Set, Tuple
 from unittest.mock import patch
 
-import api_sentinel
+from granttrace import cli as api_sentinel
 import github_runner
 import test_report_diff as diff_tests
-from core import report_gate
-from core.report_diff import compare_reports, finding_id, result_states, summary_lines
-from core.report_gate import CONDITIONS, evaluate_gate
+from granttrace import report_gate
+from granttrace.report_diff import compare_reports, finding_id, result_states, summary_lines
+from granttrace.report_gate import CONDITIONS, evaluate_gate
 from test_report_diff import (
     KEY, NEGATIVE, OP, OTHER, OTHER_KEY, THIRD, UNKEYED, UNVERIFIED, bola, endpoint, keyed, report, result,
 )
@@ -546,7 +546,8 @@ class CommandLineTests(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory(prefix="granttrace-gate-")
         self.addCleanup(temporary.cleanup)
-        self.folder = Path(temporary.name)
+        # The CLI prints resolved paths; the temporary directory can be a link or a short name.
+        self.folder = Path(temporary.name).resolve()
 
     def pair(self, baseline: Dict[str, Any], current: Dict[str, Any]) -> Tuple[Path, Path]:
         return write(self.folder, "baseline.json", baseline), write(self.folder, "current.json", current)
@@ -980,7 +981,7 @@ class ExampleWorkflowTests(unittest.TestCase):
             # Expressions from the event never reach a shell script directly.
             self.assertNotIn("${{ github.event", step.get("run", ""))
             if "GRANTTRACE_COMPARISON_KEY" in json.dumps(step.get("env", {})):
-                self.assertIn("granttrace --spec", step["run"])
+                self.assertIn("granttrace scan --spec", step["run"])
                 self.assertNotIn("start", step["name"].lower())
         gate_step = next(step for step in steps if "granttrace diff" in step.get("run", ""))
         for option in ("--fail-on-new", "--fail-on-coverage-decrease", "--github-actions", "--export-json"):
@@ -988,7 +989,7 @@ class ExampleWorkflowTests(unittest.TestCase):
         for option in ("--gate-allow-assumptions", "--assume-", "continue-on-error"):
             self.assertNotIn(option, json.dumps(gate_step))
         # Both scans read the configuration from the base branch.
-        scans = [step["run"] for step in steps if "granttrace --spec" in step.get("run", "")]
+        scans = [step["run"] for step in steps if "granttrace scan --spec" in step.get("run", "")]
         self.assertEqual(len(scans), 2)
         self.assertTrue(all("--config base/" in scan for scan in scans), scans)
         # Only the comparison, which holds no evidence, is uploaded.
@@ -998,10 +999,75 @@ class ExampleWorkflowTests(unittest.TestCase):
     @unittest.skipUnless((ROOT / ".github" / "workflows").is_dir(), "repository checkout only")
     def test_the_example_uses_the_action_versions_of_this_repository(self):
         ours = (ROOT / ".github" / "workflows" / "test.yml").read_text(encoding="utf-8")
-        actions = re.findall(r"uses: (actions/[a-z-]+@(?:[0-9a-f]{40}|v[0-9]+))", self.PATH.read_text(encoding="utf-8"))
-        self.assertTrue(actions)
-        for action in actions:
-            self.assertIn(action, ours)
+        for path in (self.PATH, SCAN_EXAMPLE, ROOT / "action.yml"):
+            actions = re.findall(r"uses: (actions/[a-z-]+@(?:[0-9a-f]{40}|v[0-9]+))", path.read_text(encoding="utf-8"))
+            self.assertTrue(actions, path.name)
+            for action in actions:
+                self.assertIn(action, ours, path.name)
+
+
+SCAN_EXAMPLE = ROOT / "examples" / "github-actions" / "granttrace-scan.yml"
+
+
+class ActionTests(unittest.TestCase):
+    """The composite action passes its inputs to the shell through environment variables only."""
+
+    def test_inputs_never_reach_a_script_directly(self):
+        import yaml
+
+        action = yaml.safe_load((ROOT / "action.yml").read_text(encoding="utf-8"))
+        self.assertEqual(action["runs"]["using"], "composite")
+        self.assertTrue(action["inputs"]["args"]["required"])
+        self.assertEqual(action["inputs"]["version"]["default"], "")
+        scripts = [step for step in action["runs"]["steps"] if "run" in step]
+        self.assertEqual(len(scripts), 2)
+        for step in scripts:
+            self.assertNotIn("${{", step["run"])
+            self.assertEqual(step["shell"], "bash")
+        run = next(step for step in scripts if step.get("id") == "run")
+        self.assertEqual(run["env"], {"GRANTTRACE_ACTION_ARGS": "${{ inputs.args }}"})
+        self.assertIn("shlex.split", run["run"])
+        self.assertIn("from granttrace.cli import main", run["run"])
+        self.assertIn('exit "$code"', run["run"])
+
+    def test_the_action_runs_granttrace_with_split_arguments(self):
+        import subprocess
+        import sys
+        import yaml
+
+        action = yaml.safe_load((ROOT / "action.yml").read_text(encoding="utf-8"))
+        script = next(step for step in action["runs"]["steps"] if step.get("id") == "run")["run"]
+        body = script.split("<<'PY'\n", 1)[1].split("\nPY\n", 1)[0]
+        environment = dict(os.environ, GRANTTRACE_ACTION_ARGS="--version", PYTHONPATH=str(ROOT))
+        result = subprocess.run([sys.executable, "-c", body], env=environment, capture_output=True, text=True,
+                                timeout=60, cwd=ROOT)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("GrantTrace ", result.stdout)
+        environment["GRANTTRACE_ACTION_ARGS"] = "  "
+        result = subprocess.run([sys.executable, "-c", body], env=environment, capture_output=True, text=True,
+                                timeout=60, cwd=ROOT)
+        self.assertEqual(result.returncode, 2)
+        environment["GRANTTRACE_ACTION_ARGS"] = "scan --spec 'a b.yaml' --target $(id)"
+        result = subprocess.run([sys.executable, "-c", body], env=environment, capture_output=True, text=True,
+                                timeout=60, cwd=ROOT)
+        self.assertEqual(result.returncode, 2)
+        self.assertNotIn("uid=", result.stdout + result.stderr)
+
+    def test_scan_example_uses_this_release_and_keeps_secrets_in_env(self):
+        import yaml
+
+        from granttrace import __version__
+
+        text = SCAN_EXAMPLE.read_text(encoding="utf-8")
+        workflow = yaml.safe_load(text)
+        (job,) = workflow["jobs"].values()
+        (scan,) = [step for step in job["steps"] if step.get("uses", "").startswith("ysc070528/granttrace@")]
+        self.assertEqual(scan["uses"], f"ysc070528/granttrace@v{__version__}")
+        self.assertTrue(scan["with"]["args"].startswith("scan "))
+        self.assertNotIn("secrets", scan["with"]["args"])
+        self.assertTrue(all(value.startswith("${{ secrets.") for value in scan["env"].values()))
+        for step in job["steps"]:
+            self.assertNotIn("${{", step.get("run", ""))
 
 
 if __name__ == "__main__":

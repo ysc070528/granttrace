@@ -10,10 +10,10 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from unittest.mock import patch
 
-from api_sentinel import main
-from core.auditor import APISentinelAuditor
-from core.parameters import ParameterSerializationError
-from core.scan_safety import read_only_risk
+from granttrace.cli import main
+from granttrace.auditor import APISentinelAuditor
+from granttrace.parameters import ParameterSerializationError
+from granttrace.scan_safety import read_only_risk
 
 
 class StaticReadOnlySafetyTests(unittest.TestCase):

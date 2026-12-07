@@ -13,7 +13,7 @@ import json
 import re
 import unittest
 
-from core.diff import ResponseDiffEngine
+from granttrace.diff import ResponseDiffEngine
 
 CJK = re.compile(r"[　-〿㐀-䶿一-鿿＀-￯]")
 

@@ -16,11 +16,11 @@ from pathlib import Path
 from unittest.mock import patch
 from urllib.parse import urlsplit
 
-import api_sentinel
-from core.auditor import APISentinelAuditor
-from core.config_validator import ConfigValidator
-from core.reporter import SecurityReportGenerator
-from core.sarif import SarifReportGenerator
+from granttrace import cli as api_sentinel
+from granttrace.auditor import APISentinelAuditor
+from granttrace.config_validator import ConfigValidator
+from granttrace.reporter import SecurityReportGenerator
+from granttrace.sarif import SarifReportGenerator
 
 
 OWNER_VALUE = "owner-document-unique-9237-canary"

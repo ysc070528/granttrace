@@ -13,7 +13,7 @@ from __future__ import annotations
 import unittest
 from typing import List, Optional, Tuple
 
-from core.scan_safety import operation_method_part, read_decision
+from granttrace.scan_safety import operation_method_part, read_decision
 
 Case = Tuple[str, str, Optional[str]]  # path, operationId, summary
 

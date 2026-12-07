@@ -37,9 +37,9 @@ from pathlib import Path
 from typing import Any, Dict, FrozenSet, Iterable, List, Optional, Tuple
 from unittest.mock import patch
 
-from core.auditor import APISentinelAuditor
-from core.authorization import AuthorizationEvidence
-from core.models import HTTPResult, Verdict
+from granttrace.auditor import APISentinelAuditor
+from granttrace.authorization import AuthorizationEvidence
+from granttrace.models import HTTPResult, Verdict
 
 CONCLUSIVE_NEGATIVE = {"SECURE", "PUBLIC", "AUTHORIZED"}
 OVERRIDE = {"X-HTTP-Method-Override": "DELETE"}  # refused by the transport for that identity only
@@ -125,7 +125,7 @@ BOPLA_POLICY = {"policy_id": "batch-document-fields", "context_id": "batch-owner
                             "baseline_representation": "full_private_value", "value_is_resource_specific": True,
                             "access": {"owner": "allow", "visitor": "deny", "anonymous": "deny"}}]}
 
-# Which named observations each record's decision consumes (core/auditor.py).
+# Which named observations each record's decision consumes (granttrace/auditor.py).
 SHARED_BATCH = frozenset({"owner", "visitor_cross", "anonymous"})
 OBJECT_BATCH = SHARED_BATCH | {"visitor_self"}
 DEPENDS_ON = {

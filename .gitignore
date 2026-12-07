@@ -36,7 +36,6 @@ build/
 *.local.json
 /config.json
 /config.*.json
-!/config.example.json
 !/config.schema.json
 
 # Generated configuration drafts and missing-input checklists

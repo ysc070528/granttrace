@@ -9,9 +9,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from core.reporter import SecurityReportGenerator
-from core.reproduction import build_reproduction_templates
-from core.sarif import SarifReportGenerator
+from granttrace.reporter import SecurityReportGenerator
+from granttrace.reproduction import build_reproduction_templates
+from granttrace.sarif import SarifReportGenerator
 
 
 class BOPLAReportTests(unittest.TestCase):

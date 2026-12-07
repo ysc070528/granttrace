@@ -15,11 +15,11 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from core.auditor import APISentinelAuditor
-from core.bopla import BOPLAEvidence
-from core.models import HTTPResult, Verdict
-from core.parameters import ParameterSerializationError, serialize_header_parameter
-from core.parser import OpenAPIParser
+from granttrace.auditor import APISentinelAuditor
+from granttrace.bopla import BOPLAEvidence
+from granttrace.models import HTTPResult, Verdict
+from granttrace.parameters import ParameterSerializationError, serialize_header_parameter
+from granttrace.parser import OpenAPIParser
 
 
 def write_spec(directory: Path, spec: dict, name: str = "openapi.json") -> str:

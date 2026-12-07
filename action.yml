@@ -1,0 +1,83 @@
+name: GrantTrace authorization test
+description: Evidence-driven, read-only authorization testing for OpenAPI APIs (BOLA/IDOR, BFLA, BOPLA) and a CI regression gate
+author: GrantTrace contributors
+branding:
+  icon: shield
+  color: blue
+
+inputs:
+  args:
+    description: >
+      Arguments for the granttrace command line, for example
+      "scan --spec openapi.yaml --config granttrace.json --target http://127.0.0.1:8080 --export-json result.json"
+      or "diff baseline.json current.json --fail-on-new --github-actions".
+      They are split like a POSIX shell command line; no variable or command expansion happens.
+      Pass credentials through env (the configuration can read them as ${NAME}), never in args.
+    required: true
+  version:
+    description: >
+      GrantTrace version to install from PyPI, for example "3.0.0". Empty (the default) installs
+      GrantTrace from this action's own checkout, so the version matches the ref in "uses:".
+    required: false
+    default: ""
+  python-version:
+    description: Python version to set up (3.10 or newer).
+    required: false
+    default: "3.12"
+
+outputs:
+  exit-code:
+    description: >
+      The granttrace exit code: 0 passed, 1 a confirmed finding (with --fail-on-vuln) or a regression
+      (diff --fail-on-new), 2 invalid input or a failed gate condition, 3 the diff gate could not be verified.
+    value: ${{ steps.run.outputs.exit-code }}
+
+runs:
+  using: composite
+  steps:
+    - name: Set up Python
+      uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+      with:
+        python-version: ${{ inputs.python-version }}
+
+    - name: Install GrantTrace
+      shell: bash
+      env:
+        GRANTTRACE_ACTION_VERSION: ${{ inputs.version }}
+        GRANTTRACE_ACTION_PATH: ${{ github.action_path }}
+      run: |
+        set -euo pipefail
+        if [ -n "$GRANTTRACE_ACTION_VERSION" ]; then
+          if ! [[ "$GRANTTRACE_ACTION_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::version must be MAJOR.MINOR.PATCH, for example 3.0.0"
+            exit 2
+          fi
+          python -m pip install --disable-pip-version-check "granttrace==$GRANTTRACE_ACTION_VERSION"
+        else
+          python -m pip install --disable-pip-version-check "$GRANTTRACE_ACTION_PATH"
+        fi
+        granttrace --version
+
+    - name: Run GrantTrace
+      id: run
+      shell: bash
+      env:
+        GRANTTRACE_ACTION_ARGS: ${{ inputs.args }}
+      run: |
+        set +e
+        python - <<'PY'
+        import os
+        import shlex
+        import sys
+
+        from granttrace.cli import main
+
+        arguments = shlex.split(os.environ["GRANTTRACE_ACTION_ARGS"])
+        if not arguments:
+            print("::error::args is empty; give a granttrace command such as scan, plan or diff")
+            sys.exit(2)
+        sys.exit(main(arguments))
+        PY
+        code=$?
+        echo "exit-code=$code" >> "$GITHUB_OUTPUT"
+        exit "$code"

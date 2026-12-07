@@ -21,7 +21,7 @@ from zipfile import ZipFile
 
 
 DEMO_RESOURCES = {
-    "core/demo_assets/openapi.json", "core/demo_assets/demo-config.json", "core/demo_assets/mock-data.json",
+    "granttrace/demo_assets/openapi.json", "granttrace/demo_assets/demo-config.json", "granttrace/demo_assets/mock-data.json",
 }
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -45,8 +45,8 @@ def run(command, cwd, env):
 
 
 def main():
-    from core import __version__
-    from mock_server.server import TargetMockHandler
+    from granttrace import __version__
+    from granttrace.mock_server import TargetMockHandler
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -66,7 +66,7 @@ def main():
         if project_section is not None else None
     )
     if declared_version is None or declared_version[1] != __version__:
-        raise RuntimeError("pyproject.toml and core.__version__ must agree before building")
+        raise RuntimeError("pyproject.toml and granttrace.__version__ must agree before building")
     wheel_dir = ROOT / "dist" / "wheel-validation"
     env = dict(os.environ)
     # Neither the installed CLI nor import validation may use the source checkout.
@@ -116,21 +116,24 @@ def main():
         run(command + [wheel], outside, env)
         installed = json.loads(run(
             [interpreter, "-c", (
-                "import inspect,json,pathlib,sys,api_sentinel,core,yaml; from importlib.metadata import version; "
-                "from core.reporter import SecurityReportGenerator; "
-                "p=pathlib.Path(api_sentinel.__file__).resolve(); "
+                "import importlib.util,inspect,json,pathlib,sys,yaml; import granttrace, granttrace.cli as cli; "
+                "from importlib.metadata import version, distribution; "
+                "from granttrace.reporter import SecurityReportGenerator; "
+                "p=pathlib.Path(cli.__file__).resolve(); "
                 "assert pathlib.Path(sys.prefix).resolve() in p.parents; "
-                "assert pathlib.Path(sys.prefix).resolve() in pathlib.Path(core.__file__).resolve().parents; "
-                "assert version('granttrace') == core.__version__ == sys.argv[1]; "
-                "assert api_sentinel.build_argument_parser().parse_args([]).output == 'granttrace_report.html'; "
+                "assert pathlib.Path(sys.prefix).resolve() in pathlib.Path(granttrace.__file__).resolve().parents; "
+                "top={str(f).split('/')[0] for f in distribution('granttrace').files}; "
+                "assert not top & {'core','mock_server','api_sentinel.py'}, sorted(top); "
+                "assert version('granttrace') == granttrace.__version__ == sys.argv[1]; "
+                "assert cli.build_argument_parser().parse_args([]).output == 'granttrace_report.html'; "
                 "assert inspect.signature(SecurityReportGenerator.generate).parameters['output_path'].default == 'granttrace_report.html'; "
                 "print(json.dumps({'metadata_version':version('granttrace'), "
-                "'runtime_version':core.__version__, 'import_path':str(p), 'pyyaml_version':yaml.__version__}))"
+                "'runtime_version':granttrace.__version__, 'import_path':str(p), 'pyyaml_version':yaml.__version__}))"
             ), __version__],
             outside, env,
         ))
-        spec = ROOT / "openapi.json"
-        config = ROOT / "config.example.json"
+        spec = ROOT / "examples" / "mock-server" / "openapi.json"
+        config = ROOT / "examples" / "mock-server" / "config.json"
         version = run([cli, "--version"], outside, env)
         if version != f"GrantTrace {__version__}":
             raise RuntimeError("Installed CLI version disagrees with wheel, runtime, and project metadata")
@@ -180,7 +183,14 @@ def main():
                 or not readonly_demo["demo"]["server_stopped"]
                 or "not applicable (read-only)" not in readonly_demo_output):
             raise RuntimeError("Installed read-only demo must send no PATCH")
+        run([cli, "validate", "--spec", spec, "--config", config], outside, env)
         run([cli, "--spec", spec, "--config", config, "--validate-config"], outside, env)
+        untargeted = subprocess.run(
+            [str(cli), "scan", "--spec", str(spec), "--config", str(config)],
+            cwd=outside, env=env, capture_output=True,
+        )
+        if untargeted.returncode != 2:
+            raise RuntimeError("Installed scan without --target did not stop with exit code 2")
         # Exercise the installed scanner and its default output outside the checkout.
         TargetMockHandler.reset_database()
         before = copy.deepcopy(TargetMockHandler.DATABASE)
@@ -203,7 +213,7 @@ def main():
         try:
             scan_file = outside / "installed-result.json"
             scan_output = run(
-                [cli, "--spec", spec, "--config", config,
+                [cli, "scan", "--spec", spec, "--config", config,
                  "--target", f"http://127.0.0.1:{server.server_port}",
                  "--delay", "0", "--export-json", scan_file],
                 outside, env,
@@ -222,7 +232,7 @@ def main():
                 raise RuntimeError("Installed default scan did not match the read-only example")
             active_file = outside / "installed-active-result.json"
             run(
-                [cli, "--spec", spec, "--config", config,
+                [cli, "scan", "--spec", spec, "--config", config,
                  "--target", f"http://127.0.0.1:{server.server_port}",
                  "--delay", "0", "--allow-write-tests", "--export-json", active_file],
                 outside, env,
@@ -250,12 +260,19 @@ def main():
             TargetMockHandler.reset_database()
         plan_file = outside / "plan.json"
         run(
-            [cli, "--spec", spec, "--config", config, "--dry-run", "--export-json", plan_file],
+            [cli, "plan", "--spec", spec, "--config", config, "--export-json", plan_file],
             outside, env,
         )
         plan = json.loads(plan_file.read_text(encoding="utf-8"))
         if plan["requests_sent"] != 0 or any(op["writes_enabled"] for op in plan["operations"]):
             raise RuntimeError("Installed default plan was not read-only and offline")
+        legacy_plan_file = outside / "legacy-plan.json"
+        run(
+            [cli, "--spec", spec, "--config", config, "--dry-run", "--export-json", legacy_plan_file],
+            outside, env,
+        )
+        if json.loads(legacy_plan_file.read_text(encoding="utf-8"))["operations"] != plan["operations"]:
+            raise RuntimeError("Installed --dry-run plan differs from the plan command")
         yaml_file = outside / "openapi.yaml"
         # Conversion is performed in the new environment, verifying its declared dependency.
         run(
@@ -267,10 +284,10 @@ def main():
             ), spec, yaml_file],
             outside, env,
         )
-        run([cli, "--spec", yaml_file, "--config", config, "--validate-config"], outside, env)
+        run([cli, "validate", "--spec", yaml_file, "--config", config], outside, env)
         yaml_plan = outside / "yaml-plan.json"
         run(
-            [cli, "--spec", yaml_file, "--config", config, "--dry-run", "--export-json", yaml_plan],
+            [cli, "plan", "--spec", yaml_file, "--config", config, "--export-json", yaml_plan],
             outside, env,
         )
         yaml_operations = json.loads(yaml_plan.read_text(encoding="utf-8"))["operations"]
@@ -279,9 +296,13 @@ def main():
         ):
             raise RuntimeError("Installed JSON/YAML plans differ")
         draft = outside / "config.local.json"
-        run([cli, "--spec", yaml_file, "--init-config", draft], outside, env)
+        run([cli, "init", "--spec", yaml_file, draft], outside, env)
+        if not (outside / "config.local.checklist.json").is_file():
+            raise RuntimeError("Installed init did not write the review checklist")
+        legacy_draft = outside / "legacy.local.json"
+        run([cli, "--spec", yaml_file, "--init-config", legacy_draft], outside, env)
         blocked = subprocess.run(
-            [str(cli), "--spec", str(yaml_file), "--config", str(draft), "--dry-run"],
+            [str(cli), "plan", "--spec", str(yaml_file), "--config", str(draft)],
             cwd=outside, env=env, capture_output=True,
         )
         if blocked.returncode != 2:

@@ -12,8 +12,8 @@ from __future__ import annotations
 import unittest
 from typing import Dict, List
 
-from core import scan_safety
-from core.scan_safety import read_decision, read_only_risk
+from granttrace import scan_safety
+from granttrace.scan_safety import read_decision, read_only_risk
 
 
 def _spellings(base: str, noun: str) -> List[str]:

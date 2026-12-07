@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from api_sentinel import main
+from granttrace.cli import main
 
 if __name__ == "__main__":
     raise SystemExit(main())

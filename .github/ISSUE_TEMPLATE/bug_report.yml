@@ -16,7 +16,7 @@ body:
     attributes:
       label: GrantTrace 版本 / Version
       description: 粘贴 granttrace --version 的输出 / Paste the output of granttrace --version.
-      placeholder: GrantTrace 2.8.1
+      placeholder: GrantTrace 3.0.0
     validations:
       required: true
   - type: input
@@ -24,7 +24,7 @@ body:
     attributes:
       label: Python 版本（或 Windows 便携包） / Python version (or Windows portable)
       description: 粘贴 python --version 的输出；使用免安装便携包可填 Windows portable / Paste python --version, or note Windows portable.
-      placeholder: Python 3.12.7 / Windows portable v2.8.1
+      placeholder: Python 3.12.7 / Windows portable v3.0.0
     validations:
       required: true
   - type: input
@@ -75,7 +75,7 @@ body:
       label: 运行模式 / Command mode
       options:
         - "常规只读扫描 / Standard read-only scan"
-        - "离线配置或计划 (--init-config / --validate-config / --dry-run)"
+        - "离线配置或计划 / Offline config or plan (granttrace init / validate / plan)"
         - "报告对比或 CI 门禁 (granttrace diff)"
         - "内置演示 (granttrace demo)"
         - "其他 / Other"

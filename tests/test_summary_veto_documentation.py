@@ -1,8 +1,8 @@
-"""The documented summary rule is the rule core.scan_safety.read_evidence applies (D2).
+"""The documented summary rule is the rule granttrace.scan_safety.read_evidence applies (D2).
 
 A summary never supplies read evidence and does not have to lead with a read verb: it vetoes a
 GET, HEAD or declared read-only POST only when it matches an existing write or side-effect rule.
-README.md and SECURITY.md say so; README.zh-CN.md and docs/configuration.md said that the summary
+README.md and SECURITY.md say so; README.zh-CN.md and docs/configuration.zh-CN.md said that the summary
 must describe a read, lead with a read verb or agree with the operationId, which promised that
 operations the policy sends would be refused. No current document may say that, in either language.
 """
@@ -13,7 +13,7 @@ import re
 import unittest
 from pathlib import Path
 
-from core.scan_safety import classify_read_operation
+from granttrace.scan_safety import classify_read_operation
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -51,9 +51,10 @@ class SummaryRuleDocumentationTests(unittest.TestCase):
         readme_en = " ".join((ROOT / "README.md").read_text(encoding="utf-8").split())
         readme_zh = " ".join((ROOT / "README.zh-CN.md").read_text(encoding="utf-8").split())
         security = " ".join((ROOT / "SECURITY.md").read_text(encoding="utf-8").split())
-        configuration = " ".join((ROOT / "docs/configuration.md").read_text(encoding="utf-8").split())
+        configuration = " ".join((ROOT / "docs/configuration.zh-CN.md").read_text(encoding="utf-8").split())
+        configuration_en = " ".join((ROOT / "docs/configuration.md").read_text(encoding="utf-8").split())
         policy_doc = " ".join((ROOT / "docs/read-only-request-policy.md").read_text(encoding="utf-8").split())
-        self.assertIn("a summary never turns an UNKNOWN operation into a read", readme_en)
+        self.assertIn("A summary never turns an UNKNOWN operation into a read", readme_en)
         self.assertIn("specification_metadata_clearance", readme_en)
         self.assertIn("A summary never turns an UNKNOWN operation into a read", security)
         self.assertIn("specification_metadata_clearance", security)
@@ -62,6 +63,9 @@ class SummaryRuleDocumentationTests(unittest.TestCase):
         self.assertIn("summary 不能把 UNKNOWN 操作变为读取", configuration)
         self.assertIn("summary 不提供读取证据，只在命中写入或副作用规则时否决", configuration)
         self.assertIn("被动语态", configuration)
+        self.assertIn("A summary never turns an UNKNOWN operation into a read", configuration_en)
+        self.assertIn("specification_metadata_clearance", configuration_en)
+        self.assertIn("in the passive voice", configuration_en)
         self.assertIn("For `read_evidence()`, a summary never supplies read evidence", policy_doc)
 
     def test_summary_never_promotes_unknown_but_can_clear_path_homograph_with_read_operation_id(self) -> None:

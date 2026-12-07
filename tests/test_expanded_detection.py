@@ -16,9 +16,9 @@ from pathlib import Path
 from urllib.parse import urlsplit
 from unittest.mock import patch
 
-from core.auditor import APISentinelAuditor
-from core.config_validator import ConfigValidator
-from core.sarif import SarifReportGenerator
+from granttrace.auditor import APISentinelAuditor
+from granttrace.config_validator import ConfigValidator
+from granttrace.sarif import SarifReportGenerator
 
 
 class ExpandedMockHandler(BaseHTTPRequestHandler):

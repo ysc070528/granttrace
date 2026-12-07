@@ -118,8 +118,8 @@ If a remote `$ref` fails for any reason (network timeout, TLS validation failure
 ## 5. Offline Modes and Zero Network Guarantee
 
 Offline modes never fetch remote documents or resolve their hosts, **even when `--allow-remote-refs` is passed**:
-- `--dry-run`: operations that depend on a remote `$ref` appear in the plan as `INCONCLUSIVE` (`unresolved_reference`) with a warning; the plan itself succeeds.
-- `--validate-config`: an unresolved remote `$ref` is reported as a validation error ("cannot be validated offline") and the command exits with code 2. A specification that depends on remote references therefore cannot pass offline validation.
-- `--init-config` cannot be combined with `--allow-remote-refs` or `--remote-ref-host`.
+- `granttrace plan` (`--dry-run`): operations that depend on a remote `$ref` appear in the plan as `INCONCLUSIVE` (`unresolved_reference`) with a warning; the plan itself succeeds.
+- `granttrace validate` (`--validate-config`): an unresolved remote `$ref` is reported as a validation error ("cannot be validated offline") and the command exits with code 2. A specification that depends on remote references therefore cannot pass offline validation.
+- `granttrace init` (`--init-config`) cannot be combined with `--allow-remote-refs` or `--remote-ref-host`.
 
 Only a real scan resolves remote references, on demand and within the limits above; there is no proactive probing or pre-flight request to remote hosts.

@@ -9,16 +9,18 @@ from pathlib import Path
 from unittest.mock import patch
 from urllib.parse import quote, quote_plus, unquote
 
-from core import __version__
-from core.models import parse_operation_key
-from core.sarif import SarifReportGenerator
+from granttrace import __version__
+from granttrace.models import parse_operation_key
+from granttrace.sarif import SarifReportGenerator
 
 
 class SarifReportTests(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory(prefix="granttrace-sarif-tests-")
         self.addCleanup(temporary.cleanup)
-        self.output = Path(temporary.name) / "report.sarif"
+        # SARIF locations are relative to the resolved working directory; the temporary
+        # directory can be a link (/var -> /private/var on macOS) or a short name on Windows.
+        self.output = Path(temporary.name).resolve() / "report.sarif"
 
     def generate(self, results=(), target="https://api.example.test", secrets=(), spec_path=None):
         SarifReportGenerator.generate(
@@ -259,7 +261,7 @@ class SarifReportTests(unittest.TestCase):
 
     def test_endpoint_metadata_reuses_existing_operation_key_parser(self):
         endpoint = "GET /sessions/{id}"
-        with patch("core.sarif.parse_operation_key", wraps=parse_operation_key) as shared_parser:
+        with patch("granttrace.sarif.parse_operation_key", wraps=parse_operation_key) as shared_parser:
             result = self.generate([self.confirmed(endpoint=endpoint)])["runs"][0]["results"][0]
         shared_parser.assert_called_once_with(endpoint)
         self.assertEqual(result["properties"]["endpoint"], endpoint)
@@ -291,7 +293,7 @@ class SarifReportTests(unittest.TestCase):
     def test_existing_workspace_spec_has_real_relative_location_without_fake_region(self):
         spec = self.output.parent / "openapi.json"
         spec.write_text('{"openapi":"3.0.3","paths":{}}', encoding="utf-8")
-        with patch("core.sarif.Path.cwd", return_value=self.output.parent):
+        with patch("granttrace.sarif.Path.cwd", return_value=self.output.parent):
             result = self.generate([self.confirmed()], spec_path="openapi.json")["runs"][0]["results"][0]
         self.assertEqual(result["locations"], [{"physicalLocation": {"artifactLocation": {"uri": "openapi.json"}}}])
         self.assertNotIn("region", result["locations"][0]["physicalLocation"])
@@ -301,7 +303,7 @@ class SarifReportTests(unittest.TestCase):
         spec = self.output.parent / "specs" / "nested" / "openapi.yaml"
         spec.parent.mkdir(parents=True)
         spec.write_text("openapi: 3.0.3\npaths: {}\n", encoding="utf-8")
-        with patch("core.sarif.Path.cwd", return_value=self.output.parent):
+        with patch("granttrace.sarif.Path.cwd", return_value=self.output.parent):
             result = self.generate([self.confirmed()], spec_path=str(spec))["runs"][0]["results"][0]
         self.assertEqual(result["locations"][0]["physicalLocation"]["artifactLocation"]["uri"],
                          "specs/nested/openapi.yaml")
@@ -312,7 +314,7 @@ class SarifReportTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="granttrace-external-spec-") as external:
             spec = Path(external) / "external-private-spec.json"
             spec.write_text("{}", encoding="utf-8")
-            with patch("core.sarif.Path.cwd", return_value=self.output.parent):
+            with patch("granttrace.sarif.Path.cwd", return_value=self.output.parent):
                 result = self.generate([self.confirmed()], spec_path=str(spec))["runs"][0]["results"][0]
         self.assertNotIn("locations", result)
         self.assertNotIn(str(spec), json.dumps(result))
@@ -331,8 +333,8 @@ class SarifReportTests(unittest.TestCase):
                 # Simulate link resolution portably; Windows link privileges vary.
                 return resolved_outside if path == inside else original_resolve(path, *args, **kwargs)
 
-            with patch("core.sarif.Path.cwd", return_value=self.output.parent), \
-                 patch("core.sarif.Path.resolve", autospec=True, side_effect=resolve_with_escape):
+            with patch("granttrace.sarif.Path.cwd", return_value=self.output.parent), \
+                 patch("granttrace.sarif.Path.resolve", autospec=True, side_effect=resolve_with_escape):
                 result = self.generate([self.confirmed()], spec_path=str(inside))["runs"][0]["results"][0]
         self.assertNotIn("locations", result)
         self.assertNotIn(str(resolved_outside), json.dumps(result))
@@ -343,7 +345,7 @@ class SarifReportTests(unittest.TestCase):
         spec = self.output.parent / relative
         spec.parent.mkdir()
         spec.write_text("{}", encoding="utf-8")
-        with patch("core.sarif.Path.cwd", return_value=self.output.parent):
+        with patch("granttrace.sarif.Path.cwd", return_value=self.output.parent):
             result = self.generate([self.confirmed()], spec_path=relative)["runs"][0]["results"][0]
         uri = result["locations"][0]["physicalLocation"]["artifactLocation"]["uri"]
         self.assertEqual(uri, quote(relative, safe="/"))
@@ -366,9 +368,9 @@ class SarifReportTests(unittest.TestCase):
         def resolve_with_virtual_name(path, *args, **kwargs):
             return spec if path == spec else original_resolve(path, *args, **kwargs)
 
-        with patch("core.sarif.Path.cwd", return_value=self.output.parent), \
-             patch("core.sarif.Path.is_file", autospec=True, side_effect=is_file_with_virtual_name), \
-             patch("core.sarif.Path.resolve", autospec=True, side_effect=resolve_with_virtual_name):
+        with patch("granttrace.sarif.Path.cwd", return_value=self.output.parent), \
+             patch("granttrace.sarif.Path.is_file", autospec=True, side_effect=is_file_with_virtual_name), \
+             patch("granttrace.sarif.Path.resolve", autospec=True, side_effect=resolve_with_virtual_name):
             result = self.generate([self.confirmed()], spec_path=relative)["runs"][0]["results"][0]
         self.assertEqual(result["locations"][0]["physicalLocation"]["artifactLocation"]["uri"],
                          "specs/openapi%3F.json")
@@ -377,7 +379,7 @@ class SarifReportTests(unittest.TestCase):
         marker = "M9K7W2Q6R4"
         spec = self.output.parent / (marker + ".json")
         spec.write_text("{}", encoding="utf-8")
-        with patch("core.sarif.Path.cwd", return_value=self.output.parent):
+        with patch("granttrace.sarif.Path.cwd", return_value=self.output.parent):
             result = self.generate([self.confirmed()], secrets=[marker], spec_path=str(spec))["runs"][0]["results"][0]
         self.assertNotIn("locations", result)
         self.assertNotIn(marker, json.dumps(result))
@@ -388,7 +390,7 @@ class SarifReportTests(unittest.TestCase):
             with self.subTest(basename=basename):
                 spec = self.output.parent / basename
                 spec.write_text("{}", encoding="utf-8")
-                with patch("core.sarif.Path.cwd", return_value=self.output.parent):
+                with patch("granttrace.sarif.Path.cwd", return_value=self.output.parent):
                     result = self.generate([self.confirmed()], secrets=[marker],
                                            spec_path=basename)["runs"][0]["results"][0]
                 self.assertNotIn("locations", result)
@@ -399,13 +401,13 @@ class SarifReportTests(unittest.TestCase):
 
     def test_missing_directory_and_invalid_spec_paths_omit_location(self):
         for spec in ("missing.json", str(self.output.parent), "invalid\0spec.json", " "):
-            with self.subTest(spec=repr(spec)), patch("core.sarif.Path.cwd", return_value=self.output.parent):
+            with self.subTest(spec=repr(spec)), patch("granttrace.sarif.Path.cwd", return_value=self.output.parent):
                 result = self.generate([self.confirmed()], spec_path=spec)["runs"][0]["results"][0]
                 self.assertNotIn("locations", result)
                 self.assertNotIn("region", json.dumps(result))
 
     def test_spec_resolve_failure_omits_location_without_disrupting_results(self):
-        with patch("core.sarif.Path.cwd", side_effect=OSError("private working directory unavailable")):
+        with patch("granttrace.sarif.Path.cwd", side_effect=OSError("private working directory unavailable")):
             result = self.generate([self.confirmed()], spec_path="openapi.json")["runs"][0]["results"][0]
         self.assertNotIn("locations", result)
         self.assertEqual(result["properties"]["granttraceVerdict"], "CONFIRMED")

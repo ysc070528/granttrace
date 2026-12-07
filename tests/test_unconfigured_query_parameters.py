@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any, Dict, List
 from urllib.parse import parse_qsl, urlsplit
 
-from core.auditor import APISentinelAuditor
+from granttrace.auditor import APISentinelAuditor
 
 OPERATION = "GET /documents/{doc_id}"
 

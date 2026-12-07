@@ -15,8 +15,8 @@ from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
-import api_sentinel
-from core import __version__, demo
+from granttrace import cli as api_sentinel
+from granttrace import __version__, demo
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -53,7 +53,7 @@ class SarifCliTests(unittest.TestCase):
         environment["PYTHONIOENCODING"] = "utf-8"
         environment["NO_PROXY"] = "127.0.0.1,localhost"
         environment["no_proxy"] = "127.0.0.1,localhost"
-        return subprocess.run([sys.executable, str(ROOT / "api_sentinel.py"), *arguments],
+        return subprocess.run([sys.executable, str(ROOT / "granttrace/cli.py"), *arguments],
                               cwd=self.folder, env=environment, capture_output=True, text=True,
                               encoding="utf-8", timeout=30)
 
@@ -135,7 +135,7 @@ class SarifCliTests(unittest.TestCase):
 
     def test_dry_run_sarif_is_rejected_before_auditor_files_or_network(self):
         output = self.folder / "must-not-exist.sarif"
-        with patch("api_sentinel.APISentinelAuditor", side_effect=AssertionError("Auditor created")), \
+        with patch("granttrace.cli.APISentinelAuditor", side_effect=AssertionError("Auditor created")), \
              patch("socket.socket", side_effect=AssertionError("Network opened")):
             code, stdout, stderr = self.call_cli([
                 "--dry-run", "--export-sarif", str(output), "--spec", str(self.folder / "missing.json"),
@@ -149,7 +149,7 @@ class SarifCliTests(unittest.TestCase):
     def test_other_offline_modes_reject_sarif_without_creating_files_or_auditor(self):
         output = self.folder / "offline.sarif"
         before = {path.name: path.read_bytes() for path in self.folder.iterdir()}
-        with patch("api_sentinel.APISentinelAuditor", side_effect=AssertionError("Auditor created")), \
+        with patch("granttrace.cli.APISentinelAuditor", side_effect=AssertionError("Auditor created")), \
              patch("socket.socket", side_effect=AssertionError("Network opened")):
             for mode in (["--validate-config"], ["--init-config", str(self.folder / "draft.json")]):
                 with self.subTest(mode=mode):
@@ -162,7 +162,7 @@ class SarifCliTests(unittest.TestCase):
     def test_sarif_cannot_overwrite_html_or_json_output(self):
         for path in (self.folder / "report.html", self.folder / "result.json"):
             with self.subTest(path=path.name), \
-                 patch("api_sentinel.APISentinelAuditor", side_effect=AssertionError("Auditor created")):
+                 patch("granttrace.cli.APISentinelAuditor", side_effect=AssertionError("Auditor created")):
                 path.write_text("preserve existing output", encoding="utf-8")
                 code, stdout, stderr = self.call_cli(self.arguments("http://127.0.0.1:1", path))
                 self.assertEqual(code, 2, stdout + stderr)
@@ -176,7 +176,7 @@ class SarifCliTests(unittest.TestCase):
         arguments = self.arguments("http://127.0.0.1:1", sarif)
         arguments[arguments.index("--output") + 1] = str(shared)
         arguments[arguments.index("--export-json") + 1] = str(shared)
-        with patch("api_sentinel.APISentinelAuditor", side_effect=AssertionError("Auditor created")), \
+        with patch("granttrace.cli.APISentinelAuditor", side_effect=AssertionError("Auditor created")), \
              patch("socket.socket", side_effect=AssertionError("Network opened")):
             code, stdout, stderr = self.call_cli(arguments)
         self.assertEqual(code, 2, stdout + stderr)
@@ -188,7 +188,7 @@ class SarifCliTests(unittest.TestCase):
         for path in (self.spec, self.config):
             original = path.read_bytes()
             with self.subTest(path=path.name), \
-                 patch("api_sentinel.APISentinelAuditor", side_effect=AssertionError("Auditor created")):
+                 patch("granttrace.cli.APISentinelAuditor", side_effect=AssertionError("Auditor created")):
                 code, stdout, stderr = self.call_cli(self.arguments("http://127.0.0.1:1", path))
                 self.assertEqual(code, 2, stdout + stderr)
                 self.assertEqual(path.read_bytes(), original)
@@ -196,7 +196,7 @@ class SarifCliTests(unittest.TestCase):
 
     def test_resolved_output_alias_is_rejected_before_scan(self):
         output = self.folder / "subfolder" / ".." / "report.html"
-        with patch("api_sentinel.APISentinelAuditor", side_effect=AssertionError("Auditor created")):
+        with patch("granttrace.cli.APISentinelAuditor", side_effect=AssertionError("Auditor created")):
             code, stdout, stderr = self.call_cli(self.arguments("http://127.0.0.1:1", output))
         self.assertEqual(code, 2, stdout + stderr)
         self.assertFalse((self.folder / "report.html").exists())
@@ -206,7 +206,7 @@ class SarifCliTests(unittest.TestCase):
         output = self.folder / "hardlinked.sarif"
         os.link(self.config, output)
         original = self.config.read_bytes()
-        with patch("api_sentinel.APISentinelAuditor", side_effect=AssertionError("Auditor created")):
+        with patch("granttrace.cli.APISentinelAuditor", side_effect=AssertionError("Auditor created")):
             code, stdout, stderr = self.call_cli(self.arguments("http://127.0.0.1:1", output))
         self.assertEqual(code, 2, stdout + stderr)
         self.assertEqual(self.config.read_bytes(), original)
@@ -215,9 +215,9 @@ class SarifCliTests(unittest.TestCase):
 
     def test_empty_whitespace_or_nul_sarif_path_rejected_before_auditor_network_or_files(self):
         before = {path.name: path.read_bytes() for path in self.folder.iterdir()}
-        with patch("api_sentinel.APISentinelAuditor") as auditor, \
-             patch("api_sentinel._load_config") as config_loader, \
-             patch("api_sentinel._load_spec") as spec_loader, \
+        with patch("granttrace.cli.APISentinelAuditor") as auditor, \
+             patch("granttrace.cli._load_config") as config_loader, \
+             patch("granttrace.cli._load_spec") as spec_loader, \
              patch("socket.socket") as socket:
             for path in ("", "   ", "\t", "\n", "\u3000", "invalid\0report.sarif"):
                 with self.subTest(path=repr(path)):

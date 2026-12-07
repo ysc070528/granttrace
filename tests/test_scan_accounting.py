@@ -10,9 +10,9 @@ from pathlib import Path
 from unittest.mock import patch
 from urllib.parse import urlsplit
 
-from core.auditor import APISentinelAuditor
-from core.models import HTTPResult, Verdict
-from core.reporter import SecurityReportGenerator
+from granttrace.auditor import APISentinelAuditor
+from granttrace.models import HTTPResult, Verdict
+from granttrace.reporter import SecurityReportGenerator
 
 
 class ScanAccountingTests(unittest.TestCase):

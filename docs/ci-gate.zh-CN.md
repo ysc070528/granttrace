@@ -2,7 +2,7 @@
 
 [English](ci-gate.md) · [返回项目首页](../README.zh-CN.md)
 
-`granttrace diff` 离线比较两份 JSON 扫描报告（见[对比两次扫描](advanced.md#对比两次扫描granttrace-diff)）。
+`granttrace diff` 离线比较两份 JSON 扫描报告（见[对比两次扫描](advanced.zh-CN.md#对比两次扫描granttrace-diff)）。
 加上一个或多个 `--fail-on-*` 参数后，它还会决定流水线能否继续：按你的选择，在出现新增确认漏洞、
 确定性覆盖率下降或无法比较的漏洞时阻断。
 
@@ -150,6 +150,18 @@ GitHub Actions 的 runner 会读取步骤打印的每一行（stdout 和 stderr�
 基线必须来自 Pull Request 无法影响的来源。伪造的基线如果把某个漏洞列为已确认，它就成了「持续存在」，
 而 `--fail-on-new` 不会因持续存在的漏洞而失败。
 
+本仓库同时是一个 GitHub Action，可以在步骤中运行任意 GrantTrace 命令，包括门禁：
+
+```yaml
+- uses: ysc070528/granttrace@v3.0.0  # 固定到你审阅过的版本，最好固定到 commit
+  with:
+    args: diff baseline.json current.json --fail-on-new --fail-on-not-comparable --github-actions
+```
+
+`args` 按 POSIX 命令行规则拆分，不做变量或命令展开；密钥请通过 `env` 传入，不要写进 `args`。Action 的输出
+`exit-code` 即 GrantTrace 的退出码。[`granttrace-scan.yml`](../examples/github-actions/granttrace-scan.yml)
+演示了用它执行一次只读扫描。
+
 ## 输出
 
 终端在比较摘要之后输出门禁：结果和退出码、各条件、最多 50 个条目，以及退出码说明。
@@ -176,4 +188,4 @@ GitHub Actions 的 runner 会读取步骤打印的每一行（stdout 和 stderr�
 - 报告是真实的。报告没有签名，见 `comparability.not_verified`。
 - 两次扫描之间服务端的测试数据没有变化。
 
-兼容性：不新增依赖；支持 Python 3.9 及以上版本；Windows 便携版包含门禁功能。
+兼容性：不新增依赖；支持 Python 3.10 及以上版本；Windows 便携版包含门禁功能。

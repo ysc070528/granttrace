@@ -20,8 +20,8 @@ bundled mock, then copies the reports of a fresh demo run here.
 `tests/test_committed_examples.py` fails when the committed reports no longer
 match a fresh demo run.
 
-These reports were regenerated from the built-in demo for 2.8.1 and declare
-version 2.8.1; see [CHANGELOG.md](../CHANGELOG.md) for the changes since 2.8.0.
+These reports were regenerated from the built-in demo for 3.0.0 and declare
+version 3.0.0; see [CHANGELOG.md](../CHANGELOG.md) for the changes since 2.8.1.
 They were made without `GRANTTRACE_COMPARISON_KEY`, so the JSON report has no
 `comparison_context`.
 The demo's results are recorded in completion order, which can differ between
@@ -62,7 +62,7 @@ coverage, false positives, or false negatives on another API.
 [VAmPI case study](../docs/case-studies/vampi.md): `run_vampi.py` starts a VAmPI
 checkout on 127.0.0.1 without the Flask debugger, and `prepare_config.py`
 creates two test accounts in it and fills a configuration drafted with
-`--init-config`. Run them only against a VAmPI instance you started yourself.
+`granttrace init`. Run them only against a VAmPI instance you started yourself.
 
 ## crAPI
 
@@ -70,7 +70,7 @@ creates two test accounts in it and fills a configuration drafted with
 [crAPI case study](../docs/case-studies/crapi.md): `no-chatbot.compose.yml`
 lets crAPI's gateway start without its LLM chatbot, and `prepare_config.py`
 creates the test users and their objects and fills a configuration drafted with
-`--init-config`. Run them only against a crAPI instance you started yourself.
+`granttrace init`. Run them only against a crAPI instance you started yourself.
 
 ## GitHub Actions
 
@@ -79,6 +79,17 @@ is an example pull request workflow for the security gate of `granttrace diff`:
 it scans the base branch and the pull request against a service the job starts
 locally and fails on new confirmed findings or a decrease in conclusive
 coverage. Read [the CI gate guide](../docs/ci-gate.md) before you adapt it.
+
+[`github-actions/granttrace-scan.yml`](github-actions/granttrace-scan.yml) runs a
+single read-only scan with the GrantTrace action (`uses: ysc070528/granttrace@v3.0.0`)
+and reads the test credentials from repository secrets through `${OWNER_TOKEN}`
+references in the configuration.
+
+## Mock server
+
+`mock-server/` holds the OpenAPI specification and configuration of the local
+mock target that the tests and verification scripts scan. See
+[its README](mock-server/README.md).
 
 ## Shared gateway key
 

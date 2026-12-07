@@ -11,10 +11,10 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from unittest.mock import patch
 
-from core.auditor import APISentinelAuditor
-from core.diff import ResponseDiffEngine
-from core.parser import OpenAPIParser
-from core.models import HTTPResult
+from granttrace.auditor import APISentinelAuditor
+from granttrace.diff import ResponseDiffEngine
+from granttrace.parser import OpenAPIParser
+from granttrace.models import HTTPResult
 
 
 OBSERVATIONS = []

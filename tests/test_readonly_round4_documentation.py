@@ -13,8 +13,8 @@ import io
 import unittest
 from pathlib import Path
 
-import api_sentinel
-from core.scan_safety import AUTHORIZATION_SOURCES
+from granttrace import cli as api_sentinel
+from granttrace.scan_safety import AUTHORIZATION_SOURCES
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -53,11 +53,13 @@ class ReadOnlyContractDocumentationTests(unittest.TestCase):
 
     def test_the_configuration_guide_and_security_policy_name_the_authorizations(self) -> None:
         configuration = read("docs/configuration.md")
+        configuration_zh = read("docs/configuration.zh-CN.md")
         security = read("SECURITY.md")
         for source in AUTHORIZATION_SOURCES:
-            with self.subTest(source=source):
-                self.assertIn(source, configuration)
-        for document in (configuration, security, read("README.md"), read("README.zh-CN.md")):
+            for document in (configuration, configuration_zh):
+                with self.subTest(source=source):
+                    self.assertIn(source, document)
+        for document in (configuration, configuration_zh, security, read("README.md"), read("README.zh-CN.md")):
             self.assertIn("read_authorizations", document)
             self.assertIn("--allow-action-target-path", document)
         self.assertIn("authorization_source", security)

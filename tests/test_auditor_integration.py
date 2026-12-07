@@ -8,11 +8,11 @@ from http.server import ThreadingHTTPServer
 from pathlib import Path
 from unittest.mock import patch
 
-from api_sentinel import build_argument_parser
-from core.auditor import APISentinelAuditor
-from core.models import HTTPResult
-from core.reporter import SecurityReportGenerator
-from mock_server.server import TargetMockHandler
+from granttrace.cli import build_argument_parser
+from granttrace.auditor import APISentinelAuditor
+from granttrace.models import HTTPResult
+from granttrace.reporter import SecurityReportGenerator
+from granttrace.mock_server import TargetMockHandler
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -25,7 +25,7 @@ class AuditorIntegrationTests(unittest.TestCase):
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
         self.thread.start()
         self.target = f"http://127.0.0.1:{self.server.server_port}"
-        with (ROOT / "config.example.json").open("r", encoding="utf-8") as handle:
+        with (ROOT / "examples" / "mock-server" / "config.json").open("r", encoding="utf-8") as handle:
             self.config = json.load(handle)
 
     def tearDown(self):
@@ -36,7 +36,7 @@ class AuditorIntegrationTests(unittest.TestCase):
 
     def make_auditor(self, allow_write_tests=False):
         auditor = APISentinelAuditor(
-            spec_path=str(ROOT / "openapi.json"),
+            spec_path=str(ROOT / "examples" / "mock-server" / "openapi.json"),
             target_base_url=self.target,
             max_workers=3,
             request_delay=0,
@@ -105,7 +105,7 @@ class AuditorIntegrationTests(unittest.TestCase):
 
     def test_active_mode_without_allowlist_sends_no_writes(self):
         auditor = APISentinelAuditor(
-            spec_path=str(ROOT / "openapi.json"),
+            spec_path=str(ROOT / "examples" / "mock-server" / "openapi.json"),
             target_base_url=self.target,
             max_workers=2,
             request_delay=0,
@@ -143,7 +143,7 @@ class UnreachableTargetTests(unittest.TestCase):
     def test_non_loopback_plain_http_requires_explicit_opt_in(self):
         with self.assertRaises(ValueError):
             APISentinelAuditor(
-                spec_path=str(ROOT / "openapi.json"),
+                spec_path=str(ROOT / "examples" / "mock-server" / "openapi.json"),
                 target_base_url="http://example.invalid",
             )
 
@@ -151,7 +151,7 @@ class UnreachableTargetTests(unittest.TestCase):
         for target in ("https://example.invalid?token=secret", "https://example.invalid/#private"):
             with self.subTest(target=target), self.assertRaises(ValueError):
                 APISentinelAuditor(
-                    spec_path=str(ROOT / "openapi.json"),
+                    spec_path=str(ROOT / "examples" / "mock-server" / "openapi.json"),
                     target_base_url=target,
                 )
 
@@ -163,7 +163,7 @@ class UnreachableTargetTests(unittest.TestCase):
         }
         with self.assertRaises(ValueError):
             APISentinelAuditor(
-                spec_path=str(ROOT / "openapi.json"),
+                spec_path=str(ROOT / "examples" / "mock-server" / "openapi.json"),
                 target_base_url="http://127.0.0.1:8080",
                 identities_config=duplicate,
             )
@@ -175,14 +175,14 @@ class UnreachableTargetTests(unittest.TestCase):
         }
         with self.assertRaises(ValueError):
             APISentinelAuditor(
-                spec_path=str(ROOT / "openapi.json"),
+                spec_path=str(ROOT / "examples" / "mock-server" / "openapi.json"),
                 target_base_url="http://127.0.0.1:8080",
                 identities_config=authenticated_anon,
             )
 
     def test_transport_failure_is_error_not_secure(self):
         auditor = APISentinelAuditor(
-            spec_path=str(ROOT / "openapi.json"),
+            spec_path=str(ROOT / "examples" / "mock-server" / "openapi.json"),
             target_base_url="http://127.0.0.1:1",
             max_workers=2,
             request_delay=0,
@@ -197,7 +197,7 @@ class RollbackSafetyTests(unittest.TestCase):
     def test_invalid_post_write_readback_still_restores_original_value(self):
         operation = "PATCH /api/users/{user_id}/settings"
         auditor = APISentinelAuditor(
-            spec_path=str(ROOT / "openapi.json"),
+            spec_path=str(ROOT / "examples" / "mock-server" / "openapi.json"),
             target_base_url="http://127.0.0.1:8080",
             request_delay=0,
             allow_write_tests=True,

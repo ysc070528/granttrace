@@ -32,11 +32,11 @@ from pathlib import Path
 from typing import Any, Dict, List
 from unittest.mock import patch
 
-import api_sentinel
-import core.scan_safety as scan_safety
-from core.auditor import APISentinelAuditor
-from core.scan_safety import concrete_path_risk, read_only_risk
-from core.transport import HttpTransport, WriteAuthorization
+from granttrace import cli as api_sentinel
+import granttrace.scan_safety as scan_safety
+from granttrace.auditor import APISentinelAuditor
+from granttrace.scan_safety import concrete_path_risk, read_only_risk
+from granttrace.transport import HttpTransport, WriteAuthorization
 
 OK = {"200": {"description": "ok"}}
 ID = {"name": "id", "in": "path", "required": True, "schema": {"type": "string"}}

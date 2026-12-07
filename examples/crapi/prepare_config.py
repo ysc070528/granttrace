@@ -4,7 +4,7 @@ Usage:
     python prepare_config.py http://127.0.0.1:8888 http://127.0.0.1:8025 draft.json crapi.local.json
     python prepare_config.py --post-field-rules http://127.0.0.1:8888 http://127.0.0.1:8025 draft.json posts.local.json
 
-The draft comes from `granttrace --spec crapi-openapi-spec.json --init-config draft.json`.
+The draft comes from `granttrace init --spec crapi-openapi-spec.json draft.json`.
 The Owner is the administrator crAPI seeds (admin@example.com, with the password
 published in crAPI's source), so one scan covers both object-level checks and
 the administrator-only user list. The Visitor is a new user: the script signs it

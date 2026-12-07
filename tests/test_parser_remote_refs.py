@@ -11,11 +11,11 @@ from pathlib import Path
 from typing import Any, Dict
 from unittest.mock import MagicMock, patch
 
-from api_sentinel import build_argument_parser, main
-from core import __version__
-from core.auditor import APISentinelAuditor
-from core.parser import OpenAPIParser
-from core.remote_refs import (
+from granttrace.cli import build_argument_parser, main
+from granttrace import __version__
+from granttrace.auditor import APISentinelAuditor
+from granttrace.parser import OpenAPIParser
+from granttrace.remote_refs import (
     RemoteRefConfig,
     RemoteRefDisabledError,
     RemoteRefFetcher,

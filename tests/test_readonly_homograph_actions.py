@@ -34,10 +34,10 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Dict, List
 
-import api_sentinel
-from core.auditor import APISentinelAuditor
-from core.scan_safety import concrete_path_risk, concrete_request_risk, read_only_risk
-from core.transport import HttpTransport
+from granttrace import cli as api_sentinel
+from granttrace.auditor import APISentinelAuditor
+from granttrace.scan_safety import concrete_path_risk, concrete_request_risk, read_only_risk
+from granttrace.transport import HttpTransport
 
 OK = {"200": {"description": "ok"}}
 IDENTITIES = {"owner": {"id": "1001", "token": "Bearer OWNER_TOK", "parameters": {"id": "1001"}},
@@ -369,7 +369,7 @@ class GuardTests(unittest.TestCase):
         self.assertNotIn("GET /gists/{id}/star", text)
 
     def test_a_bare_homograph_target_segment_is_a_prefix_an_explicit_action_is_not(self) -> None:
-        from core.scan_safety import target_path_risk
+        from granttrace.scan_safety import target_path_risk
         for target in ("https://abc.execute-api.example.com/test", "http://127.0.0.1:9/post", "http://127.0.0.1:9/end"):
             with self.subTest(target=target):
                 self.assertIsNone(target_path_risk(target))

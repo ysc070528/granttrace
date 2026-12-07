@@ -4,11 +4,11 @@
 
 所有参与本项目的成员与贡献者均须遵守[贡献者行为准则](CODE_OF_CONDUCT.zh-CN.md)（英文版：[CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)）。如发现 GrantTrace 自身的安全问题，请按 [SECURITY.zh-CN.md](SECURITY.zh-CN.md)（英文版：[SECURITY.md](SECURITY.md)）说明的方式私下报告，切勿提交公开 Issue。
 
-命令行入口模块仍命名为 `api_sentinel.py`，核心审计器类仍命名为 `APISentinelAuditor`（沿用项目早期名称）。为保证 `2.x` 向后兼容，请保持这两个名称不变（仓库同时提供 `granttrace` 包命名空间垫片，支持 `import granttrace` 与 `python -m granttrace`）。仓库根目录下的 `test_suite.py` 是面向手动启动的本机 mock 服务（`python mock_server/server.py`）的可选独立压力测试脚本，常规自动化回归测试统一位于 `tests/` 目录。
+全部代码都位于 `granttrace` 包内：`granttrace/cli.py` 是命令行入口，`granttrace/auditor.py` 是扫描引擎（类名沿用早期的 `APISentinelAuditor`，公开别名为 `granttrace.GrantTraceAuditor`），`granttrace/mock_server.py` 是测试使用的本机 mock 靶场（`python -m granttrace.mock_server`，对应的规范与配置位于 `examples/mock-server/`）。回归测试统一位于 `tests/` 目录。
 
 ## 开发环境准备
 
-请使用 Python 3.9 或更高版本。从最新的 `main` 分支拉出工作分支，并安装开发依赖：
+请使用 Python 3.10 或更高版本。从最新的 `main` 分支拉出工作分支，并安装开发依赖：
 
 ```bash
 git switch -c your-change
@@ -74,7 +74,17 @@ python -m mypy
   python scripts/update_real_spec_snapshot.py
   ```
 
-- `scripts/verify_pr43_integration.py` 通过 `PR42_METHOD_SHA256` 锁定了 `core/auditor.py` 中 7 个写入安全核心方法的源码哈希，改动其中任意一个都会阻断 CI。`tests/test_module_boundaries.py` 禁止生产代码跨模块访问以下划线开头的私有成员——如需跨模块复用辅助函数，请将其改为公开接口。
+- `scripts/verify_pr43_integration.py` 通过 `PR42_METHOD_SHA256` 锁定了 `granttrace/auditor.py` 中 7 个写入安全核心方法的源码哈希，改动其中任意一个都会阻断 CI。`tests/test_module_boundaries.py` 禁止生产代码跨模块访问以下划线开头的私有成员——如需跨模块复用辅助函数，请将其改为公开接口。
+
+## 版本策略
+
+GrantTrace 自 3.0.0 起遵循[语义化版本](https://semver.org/lang/zh-CN/)。公开接口包括：命令行（命令、选项、退出码）、配置格式、JSON 报告（`report_schema_version`）、比较结果 JSON（`comparison_schema_version`）、SARIF 输出，以及 `import granttrace` 导出的名称。
+
+- **主版本**（4.0.0）：删除已有命令、选项或配置键，或改变其含义；曾通过校验的配置被拒绝；JSON 报告字段被删除或改变类型；退出码含义改变。
+- **次版本**（3.1.0）：新增命令、选项、检查项、配置键或报告字段；检查变得更保守。
+- **修订版本**（3.0.1）：不改变接口的缺陷修复。
+
+安全修复是例外：让 GrantTrace 少发请求，或把错误的 `SECURE`、`CONFIRMED` 结果改为 `INCONCLUSIVE` 的修复，可以在次版本或修订版本中发布，变更日志会在 **Upgrade notes** 中写明需要调整的地方。内部模块（`granttrace/__init__.py` 未导出的部分）在任何版本中都可能变化。
 
 ## 分支命名规范
 

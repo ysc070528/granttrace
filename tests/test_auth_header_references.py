@@ -12,11 +12,11 @@ import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from core.auditor import APISentinelAuditor
-from core.config_validator import ConfigValidator
-from core.models import Verdict
-from core.reporter import SecurityReportGenerator
-from core.sarif import SarifReportGenerator
+from granttrace.auditor import APISentinelAuditor
+from granttrace.config_validator import ConfigValidator
+from granttrace.models import Verdict
+from granttrace.reporter import SecurityReportGenerator
+from granttrace.sarif import SarifReportGenerator
 
 
 class ProtectedHeaderHandler(BaseHTTPRequestHandler):

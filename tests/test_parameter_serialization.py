@@ -9,11 +9,11 @@ from pathlib import Path
 from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
 
-from core.auditor import APISentinelAuditor
-from core.config_validator import ConfigValidator
-from core.generator import SmartDataGenerator
-from core.parameters import ParameterSerializationError, serialize_path_parameter, serialize_query_parameter
-from core.parser import OpenAPIParser
+from granttrace.auditor import APISentinelAuditor
+from granttrace.config_validator import ConfigValidator
+from granttrace.generator import SmartDataGenerator
+from granttrace.parameters import ParameterSerializationError, serialize_path_parameter, serialize_query_parameter
+from granttrace.parser import OpenAPIParser
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -258,7 +258,7 @@ class WireParameterTests(unittest.TestCase):
         cls.target = f"http://127.0.0.1:{cls.server.server_port}"
         # Round four: a GET is sent only to a documented read operation, so the wire tests' paths are
         # documented on top of the mock-server specification.
-        spec = json.loads((ROOT / "openapi.json").read_text(encoding="utf-8"))
+        spec = json.loads((ROOT / "examples" / "mock-server" / "openapi.json").read_text(encoding="utf-8"))
         ok = {"200": {"description": "ok"}}
         spec["paths"].update({
             "/items": {"get": {"operationId": "listItems", "responses": ok}},

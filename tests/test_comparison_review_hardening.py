@@ -27,20 +27,20 @@ from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 from unittest.mock import patch
 
-import api_sentinel
-from core.auditor import APISentinelAuditor
-from core import evidence
-from core.evidence import sanitize_operation_key, sanitize_url
-from core.models import Verdict
-from core.report_diff import (
+from granttrace import cli as api_sentinel
+from granttrace.auditor import APISentinelAuditor
+from granttrace import evidence
+from granttrace.evidence import sanitize_operation_key, sanitize_url
+from granttrace.models import Verdict
+from granttrace.report_diff import (
     build_comparison_context,
     compare_reports,
     load_report,
     result_states,
     specification_security_schemes,
 )
-from core.report_gate import evaluate_gate
-from core.sarif import SarifReportGenerator
+from granttrace.report_gate import evaluate_gate
+from granttrace.sarif import SarifReportGenerator
 
 KEY = "4e1c8a7f2d9b0e6c3a5f7d1b9e2c4a8f6d0b3e5c7a9f1d2b4c6e8a0f3d5b7c9e"
 TARGET = "http://127.0.0.1:8000"

@@ -6,6 +6,7 @@ import copy
 import io
 import json
 import os
+import signal
 import subprocess
 import sys
 import tempfile
@@ -16,11 +17,11 @@ from pathlib import Path
 from unittest.mock import patch
 from urllib.request import ProxyHandler
 
-import api_sentinel
-from core import __version__, demo
-from core.config_validator import ConfigValidator
-from core.models import HTTPResult
-from mock_server.server import TargetMockHandler
+from granttrace import cli as api_sentinel
+from granttrace import __version__, demo
+from granttrace.config_validator import ConfigValidator
+from granttrace.models import HTTPResult
+from granttrace.mock_server import LoopbackHTTPServer, TargetMockHandler
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -102,7 +103,7 @@ class DemoTests(unittest.TestCase):
         self.assertIsNone(auditor._authoritative_patch_state({}, url, {}))
 
     def test_resources_are_packaged_and_valid_without_credentials(self):
-        assets = resources.files("core.demo_assets")
+        assets = resources.files("granttrace.demo_assets")
         expected = {"openapi.json", "demo-config.json", "mock-data.json"}
         self.assertTrue(expected.issubset({entry.name for entry in assets.iterdir()}))
         for name in expected:
@@ -118,7 +119,7 @@ class DemoTests(unittest.TestCase):
         self.assertEqual(set(database), {"users", "documents", "articles"})
         manifest = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
         self.assertIn("[tool.setuptools.package-data]", manifest)
-        self.assertIn("core.demo_assets", manifest)
+        self.assertIn("granttrace.demo_assets", manifest)
 
     def test_resource_loading_is_independent_of_cwd_and_returns_fresh_data(self):
         expected = demo.load_assets()
@@ -166,7 +167,7 @@ class DemoTests(unittest.TestCase):
 
     def test_thread_constructor_failure_closes_the_already_bound_real_socket(self):
         _, _, database = demo.load_assets()
-        original = demo.ThreadingHTTPServer
+        original = demo.LoopbackHTTPServer
         created = []
 
         def create_server(*args, **kwargs):
@@ -180,7 +181,7 @@ class DemoTests(unittest.TestCase):
 
         for exception in (RuntimeError("cannot construct thread"), KeyboardInterrupt()):
             with self.subTest(exception=type(exception).__name__), \
-                 patch.object(demo, "ThreadingHTTPServer", new=create_server), \
+                 patch.object(demo, "LoopbackHTTPServer", new=create_server), \
                  patch.object(demo.threading, "Thread", side_effect=exception), \
                  self.assertRaises(type(exception)):
                 demo.DemoServer(database)
@@ -338,15 +339,36 @@ class DemoTests(unittest.TestCase):
         runner.assert_not_called()
 
     def test_real_cli_demo_runs_from_an_empty_directory(self):
-        result = subprocess.run(
-            [sys.executable, str(ROOT / "api_sentinel.py"), "demo", "--read-only"],
-            cwd=self.folder, capture_output=True, text=True, encoding="utf-8", timeout=30,
+        # faulthandler lets a demo that does not finish print where each of its threads is.
+        process = subprocess.Popen(
+            [sys.executable, "-X", "faulthandler", str(ROOT / "granttrace/cli.py"), "demo", "--read-only"],
+            cwd=self.folder, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            text=True, encoding="utf-8",
         )
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn("GrantTrace Demo", result.stdout)
+        try:
+            stdout, stderr = process.communicate(timeout=60)
+        except subprocess.TimeoutExpired:
+            if hasattr(signal, "SIGABRT") and os.name != "nt":
+                process.send_signal(signal.SIGABRT)
+            else:
+                process.kill()
+            stdout, stderr = process.communicate()
+            self.fail("The demo did not finish within 60 seconds. Its threads:\n" + stderr[-8000:])
+        self.assertEqual(process.returncode, 0, stdout + stderr)
+        self.assertIn("GrantTrace Demo", stdout)
         _, report = self.read_report(self.folder / "granttrace-demo")
         self.assertEqual(report["tool_version"], __version__)
         self.assertTrue(report["demo"]["server_stopped"])
+
+    def test_local_servers_never_look_up_a_host_name(self):
+        # http.server's own server_bind calls socket.getfqdn(), a reverse DNS lookup.
+        lookup = AssertionError("a loopback server looked up a host name")
+        with patch("socket.getfqdn", side_effect=lookup), patch("socket.gethostbyaddr", side_effect=lookup):
+            code, stdout, stderr = self.call_demo(read_only=True)
+            mock = LoopbackHTTPServer(("127.0.0.1", 0), TargetMockHandler)
+            mock.server_close()
+        self.assertEqual(code, 0, stdout + stderr)
+        self.assertEqual((mock.server_name, mock.server_address[0]), ("127.0.0.1", "127.0.0.1"))
 
     def test_scan_exceptions_and_keyboard_interrupt_always_stop_server(self):
         exceptions = (RuntimeError("scan failed"), json.JSONDecodeError("bad response", "{", 1), KeyboardInterrupt())

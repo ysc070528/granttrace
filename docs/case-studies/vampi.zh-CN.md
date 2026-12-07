@@ -132,13 +132,13 @@ BOPLA 字段级规则则可以直接声明属性边界：无论操作本身是�
 
 - `GET /createdb` 在发出任何请求前即被跳过：其摘要（`"Creates and populates the database with dummy data"`）和路径都将其标记为 `WRITE`。测试数据库是在扫描前手工初始化的。
 - 在 2.8.0 的 `WRITE` / `READ` / `UNKNOWN` 三分类只读策略下，`GET /users/v1`、`GET /users/v1/{username}`、`GET /books/v1` 与 `GET /books/v1/{book_title}` 的 `operationId` 以 `get_` 开头，默认归为 `READ`；而 `GET /`（`api_views.main.basic`）、`GET /me`（`api_views.users.me`）和 `GET /users/v1/_debug`（`api_views.users.debug`）的 `operationId` 不含读取动词，默认归为 `UNKNOWN`。`prepare_config.py` 显式写入了 `read_authorizations: ["GET /me", "GET /users/v1/_debug"]`（`GET /` 无对象选择器或集合策略，本就不会发包），完整复现了全部 14 个 GET 请求与两项 `CONFIRMED` 检出。
-- `--dry-run` 未发出任何请求，VAmPI 访问日志为空。
+- 计划（2.8.0 中的 `--dry-run`）未发出任何请求，VAmPI 访问日志为空。
 - 根据 VAmPI 访问日志，每次扫描精确发送了 14 个请求，且全部为 GET。测试账号与书籍均由辅助脚本在扫描前创建，而非由 GrantTrace 创建。
 - Bearer 令牌、书籍 `secret` 以及 `_debug` 返回的密码与邮箱地址在 HTML、JSON 和 SARIF 报告中均已脱敏；在启用字段规则的扫描报告中，两个测试账号的密码完全不会出现。
 
 ## 复现步骤
 
-请仅在你自己的本机运行 VAmPI。安装 GrantTrace 2.8.0 或更高版本（执行 `python -m pip install "granttrace>=2.8.0"`，或在本仓库根目录执行 `pip install .`）：`prepare_config.py` 会写入 `read_authorizations`，而 2.7.1 及更早版本会将该字段视为未知配置键拒绝。VAmPI 锁定的依赖需要 Python 3.11。辅助脚本位于 [`examples/vampi/`](../../examples/vampi/)。
+请仅在你自己的本机运行 VAmPI。安装 GrantTrace 3.0.0 或更高版本（执行 `python -m pip install "granttrace>=3.0.0"`，或在本仓库根目录执行 `pip install .`；使用 2.8.x 时请按[升级对照表](../advanced.zh-CN.md#从-2x-升级到-30)换用旧参数写法；上文结果由 2.8.0 记录）：`prepare_config.py` 会写入 `read_authorizations`，而 2.7.1 及更早版本会将该字段视为未知配置键拒绝。VAmPI 锁定的依赖需要 Python 3.11。辅助脚本位于 [`examples/vampi/`](../../examples/vampi/)。
 
 ```bash
 git clone https://github.com/erev0s/VAmPI && git -C VAmPI checkout f16052d
@@ -152,17 +152,17 @@ vampi-venv/bin/python examples/vampi/run_vampi.py VAmPI 5002 1 &
 curl http://127.0.0.1:5002/createdb
 
 cp VAmPI/openapi_specs/openapi3.yml .
-granttrace --spec openapi3.yml --init-config draft.json
+granttrace init --spec openapi3.yml draft.json
 python examples/vampi/prepare_config.py http://127.0.0.1:5002 draft.json vampi.local.json
-granttrace --spec openapi3.yml --config vampi.local.json --validate-config
-granttrace --spec openapi3.yml --config vampi.local.json --dry-run
-granttrace --spec openapi3.yml --config vampi.local.json \
+granttrace validate --spec openapi3.yml --config vampi.local.json
+granttrace plan --spec openapi3.yml --config vampi.local.json
+granttrace scan --spec openapi3.yml --config vampi.local.json \
   --target http://127.0.0.1:5002 --allow-http \
   -o vampi.html --export-json vampi.json --export-sarif vampi.sarif
 
 # 使用独立账号单独运行 _debug 端点的字段规则扫描。
 python examples/vampi/prepare_config.py --debug-field-rule http://127.0.0.1:5002 draft.json debug.local.json
-granttrace --spec openapi3.yml --config debug.local.json \
+granttrace scan --spec openapi3.yml --config debug.local.json \
   --target http://127.0.0.1:5002 --allow-http \
   -o debug.html --export-json debug.json --export-sarif debug.sarif
 ```

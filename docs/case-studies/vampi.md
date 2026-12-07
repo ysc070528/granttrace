@@ -208,7 +208,7 @@ verdicts, rule IDs, field paths and status codes remain.
   `read_authorizations: ["GET /me", "GET /users/v1/_debug"]` (`GET /` has no
   object selector or collection policy and sends no requests), reproducing all
   14 GET requests and both `CONFIRMED` findings.
-- `--dry-run` sent no requests; the VAmPI access log stayed empty.
+- The plan (`--dry-run` in 2.8.0) sent no requests; the VAmPI access log stayed empty.
 - Each scan sent exactly 14 requests, all GET, according to VAmPI's access log.
   The test accounts and books were created beforehand by the helper script, not
   by GrantTrace.
@@ -218,10 +218,12 @@ verdicts, rule IDs, field paths and status codes remain.
 
 ## Reproduce
 
-Run VAmPI only on your own machine. Install GrantTrace 2.8.0 or newer
-(`python -m pip install "granttrace>=2.8.0"`, or `pip install .` in this
-repository): `prepare_config.py` writes `read_authorizations`, which releases up
-to 2.7.1 reject as an unknown key. VAmPI's pinned dependencies need Python 3.11.
+Run VAmPI only on your own machine. Install GrantTrace 3.0.0 or newer
+(`python -m pip install "granttrace>=3.0.0"`, or `pip install .` in this
+repository; with 2.8.x use the flag forms in the
+[upgrade table](../advanced.md#upgrading-from-2x-to-30)). `prepare_config.py`
+writes `read_authorizations`, which releases up to 2.7.1 reject as an unknown
+key. The results above were recorded with 2.8.0. VAmPI's pinned dependencies need Python 3.11.
 The helper scripts are in [`examples/vampi/`](../../examples/vampi/).
 
 ```bash
@@ -236,17 +238,17 @@ vampi-venv/bin/python examples/vampi/run_vampi.py VAmPI 5002 1 &
 curl http://127.0.0.1:5002/createdb
 
 cp VAmPI/openapi_specs/openapi3.yml .
-granttrace --spec openapi3.yml --init-config draft.json
+granttrace init --spec openapi3.yml draft.json
 python examples/vampi/prepare_config.py http://127.0.0.1:5002 draft.json vampi.local.json
-granttrace --spec openapi3.yml --config vampi.local.json --validate-config
-granttrace --spec openapi3.yml --config vampi.local.json --dry-run
-granttrace --spec openapi3.yml --config vampi.local.json \
+granttrace validate --spec openapi3.yml --config vampi.local.json
+granttrace plan --spec openapi3.yml --config vampi.local.json
+granttrace scan --spec openapi3.yml --config vampi.local.json \
   --target http://127.0.0.1:5002 --allow-http \
   -o vampi.html --export-json vampi.json --export-sarif vampi.sarif
 
 # The debug endpoint's field rule, as a separate scan with its own accounts.
 python examples/vampi/prepare_config.py --debug-field-rule http://127.0.0.1:5002 draft.json debug.local.json
-granttrace --spec openapi3.yml --config debug.local.json \
+granttrace scan --spec openapi3.yml --config debug.local.json \
   --target http://127.0.0.1:5002 --allow-http \
   -o debug.html --export-json debug.json --export-sarif debug.sarif
 ```

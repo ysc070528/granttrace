@@ -19,23 +19,23 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-import api_sentinel
-from core import demo
-from core.config_validator import ConfigValidator
-from core.diff import ResponseDiffEngine
-from core.generator import SmartDataGenerator
-from core.parser import OpenAPIParser
-from core.remote_refs import (
+from granttrace import cli as api_sentinel
+from granttrace import demo
+from granttrace.config_validator import ConfigValidator
+from granttrace.diff import ResponseDiffEngine
+from granttrace.generator import SmartDataGenerator
+from granttrace.parser import OpenAPIParser
+from granttrace.remote_refs import (
     PinnedIPHTTPSConnection,
     RemoteRefConfig,
     RemoteRefFetcher,
     RemoteRefSecurityError,
     sanitize_ref_url,
 )
-from core.reporter import SecurityReportGenerator
-from core.reproduction import build_reproduction_templates
-from core.sarif import SarifReportGenerator
-from core.transport import HttpTransport
+from granttrace.reporter import SecurityReportGenerator
+from granttrace.reproduction import build_reproduction_templates
+from granttrace.sarif import SarifReportGenerator
+from granttrace.transport import HttpTransport
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -68,8 +68,8 @@ class CliAndUxPolishTests(unittest.TestCase):
         stdout, stderr = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
             code = api_sentinel.main([
-                "--spec", str(ROOT / "openapi.json"),
-                "--config", str(ROOT / "config.example.json"),
+                "--spec", str(ROOT / "examples" / "mock-server" / "openapi.json"),
+                "--config", str(ROOT / "examples" / "mock-server" / "config.json"),
                 "--dry-run",
             ])
         self.assertEqual(code, 0, stderr.getvalue())
@@ -81,8 +81,8 @@ class CliAndUxPolishTests(unittest.TestCase):
         q_out, q_err = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(q_out), contextlib.redirect_stderr(q_err):
             q_code = api_sentinel.main([
-                "--spec", str(ROOT / "openapi.json"),
-                "--config", str(ROOT / "config.example.json"),
+                "--spec", str(ROOT / "examples" / "mock-server" / "openapi.json"),
+                "--config", str(ROOT / "examples" / "mock-server" / "config.json"),
                 "--dry-run",
                 "--quiet",
             ])
@@ -94,11 +94,11 @@ class CliAndUxPolishTests(unittest.TestCase):
         bad_cfg.write_bytes(b"\xff\xfe{\x00}\x00")
         stdout, stderr = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
-            code = api_sentinel.run_config_validation(str(bad_cfg), str(ROOT / "openapi.json"))
+            code = api_sentinel.run_config_validation(str(bad_cfg), str(ROOT / "examples" / "mock-server" / "openapi.json"))
         self.assertEqual(code, 2)
         self.assertIn("Configuration file must be valid UTF-8", stderr.getvalue())
 
-    def test_omitted_target_with_configured_identities_and_insecure_emit_warnings(self) -> None:
+    def test_omitted_target_is_refused_and_insecure_emits_a_warning(self) -> None:
         spec = self.folder / "spec.json"
         spec.write_text(json.dumps({
             "openapi": "3.0.3",
@@ -121,8 +121,18 @@ class CliAndUxPolishTests(unittest.TestCase):
                 "--spec", str(spec), "--config", str(cfg),
                 "--insecure", "-o", str(html_out), "--export-json", str(json_out),
             ])
+        # 3.0: a scan no longer defaults to the bundled mock server's address.
+        self.assertEqual(code, 2, stderr.getvalue())
+        self.assertIn("A scan needs --target <URL>", stderr.getvalue())
+        self.assertFalse(html_out.exists())
+        self.assertFalse(json_out.exists())
+        stdout, stderr = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+            code = api_sentinel.main([
+                "scan", "--spec", str(spec), "--config", str(cfg), "--target", "http://127.0.0.1:9",
+                "--insecure", "-o", str(html_out), "--export-json", str(json_out),
+            ])
         self.assertEqual(code, 0, stderr.getvalue())
-        self.assertIn("--target was omitted", stderr.getvalue())
         self.assertIn("TLS certificate verification is disabled (--insecure)", stderr.getvalue())
         exported = json.loads(json_out.read_text(encoding="utf-8"))
         self.assertIs(exported.get("tls_verification"), False)
@@ -373,7 +383,7 @@ class ValidatorRemoteRefAndTransportPolishTests(unittest.TestCase):
         def fake_request(conn_self, method, path, headers=None):
             captured_headers.update(headers or {})
 
-        with patch("core.remote_refs.resolve_safe_ips", return_value=["2001:4860:4860::8888"]), \
+        with patch("granttrace.remote_refs.resolve_safe_ips", return_value=["2001:4860:4860::8888"]), \
              patch.object(PinnedIPHTTPSConnection, "connect", return_value=None), \
              patch.object(PinnedIPHTTPSConnection, "request", new=fake_request), \
              patch.object(PinnedIPHTTPSConnection, "getresponse", return_value=FakeResp()), \

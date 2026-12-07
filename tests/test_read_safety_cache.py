@@ -12,10 +12,10 @@ from email.message import Message
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
-from api_sentinel import main
-from core.auditor import APISentinelAuditor
-from core.parameters import ParameterSerializationError
-from core.parser import OpenAPIParser
+from granttrace.cli import main
+from granttrace.auditor import APISentinelAuditor
+from granttrace.parameters import ParameterSerializationError
+from granttrace.parser import OpenAPIParser
 from scripts.benchmark_read_safety import TARGET, measure_work, safety_requests, synthetic_spec
 
 

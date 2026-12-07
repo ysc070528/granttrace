@@ -9,8 +9,8 @@ from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
-from core.auditor import APISentinelAuditor
-from core.models import HTTPResult
+from granttrace.auditor import APISentinelAuditor
+from granttrace.models import HTTPResult
 
 
 class IndependentCollectionGroupingTests(unittest.TestCase):

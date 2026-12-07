@@ -16,7 +16,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 from unittest.mock import patch
 
-from core.auditor import APISentinelAuditor
+from granttrace.auditor import APISentinelAuditor
 
 OBSERVATIONS = []
 
@@ -218,14 +218,14 @@ class StateAuthorityTests(unittest.TestCase):
     def test_authority_lost_during_snapshot_preparation_prevents_patch(self):
         with StateServer() as api:
             auditor = api.auditor(authority=True)
-            from core.transactions import prepare_patch
+            from granttrace.transactions import prepare_patch
 
             def prepare_then_lose_authority(*args):
                 snapshot = prepare_patch(*args)
                 auditor._authoritative_patch_state = lambda *unused: None
                 return snapshot
 
-            with patch("core.auditor.prepare_patch", side_effect=prepare_then_lose_authority):
+            with patch("granttrace.auditor.prepare_patch", side_effect=prepare_then_lose_authority):
                 api.scan(auditor)
             self.assertEqual([], api.writes)
             self.assertEqual("INCONCLUSIVE", auditor.results[0]["verdict"])

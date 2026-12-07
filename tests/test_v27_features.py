@@ -10,10 +10,10 @@ import unittest
 from pathlib import Path
 from typing import Any, Dict, List
 
-from core.auditor import APISentinelAuditor
-from core.config_validator import ConfigValidator
-from core.models import HTTPResult, Verdict
-from core.reporter import SecurityReportGenerator
+from granttrace.auditor import APISentinelAuditor
+from granttrace.config_validator import ConfigValidator
+from granttrace.models import HTTPResult, Verdict
+from granttrace.reporter import SecurityReportGenerator
 
 
 class TestV27ExtendedFeatures(unittest.TestCase):

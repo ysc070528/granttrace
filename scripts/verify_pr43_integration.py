@@ -40,10 +40,15 @@ PR42_METHOD_SHA256 = {
 # fixture auditor now passes the explicit authorize_unverified_reads=True; no assertion changed.
 # Previous pins: 95431f6f4ca7cf0747ffa790c898f8d7433290ebac3b594d2d0d58b2a9e0bf6f (adversarial) and
 # bfb09046d8619755ee3e672d64032c6d23f2ae6b1ade9fa4c94bb2ffade55658 (state authority).
+# 3.0.0 re-pinned all three files for the move into the granttrace package: only module paths changed
+# (core.* imports and patch targets became granttrace.*, and the source scan reads granttrace/).
+# Previous pins: 89028cdd91649b96bade8dc0932381b7370b6a59f906c94370dcccf1c1f06bc1 (adversarial),
+# 10abaf541fd08c34690588f4d562e2c74f7b58ac927e7ba7d5b1cc77dd1d9efd (state authority) and
+# c17c2893c72471f896f5183c8c80b32ab3aa81fe4331426b0b71a499d8712da8 (verification script).
 PR42_FILE_SHA256 = {
-    "tests/test_pr42_adversarial.py": "89028cdd91649b96bade8dc0932381b7370b6a59f906c94370dcccf1c1f06bc1",
-    "tests/test_pr42_state_authority.py": "10abaf541fd08c34690588f4d562e2c74f7b58ac927e7ba7d5b1cc77dd1d9efd",
-    "scripts/verify_pr42_adversarial.py": "c17c2893c72471f896f5183c8c80b32ab3aa81fe4331426b0b71a499d8712da8",
+    "tests/test_pr42_adversarial.py": "d55ef3f1d25f71ac6109dc944e2b2d2b1f5d207bc116ba381fb1fa0361bf7bc4",
+    "tests/test_pr42_state_authority.py": "2da90834607375b851669fc1b0e55ecd6f7942bc3ae8020a623e4f2ff92cdca8",
+    "scripts/verify_pr42_adversarial.py": "362e53b6adba0b91685f62710262b978fafd4644ced53b4ab2ca70156ce4041d",
 }
 
 
@@ -61,7 +66,7 @@ def git(*arguments: str) -> bytes:
 
 def source_metadata() -> dict:
     digest = hashlib.sha256()
-    for source in sorted((ROOT / "core").rglob("*.py")) + [ROOT / "api_sentinel.py"]:
+    for source in sorted((ROOT / "granttrace").rglob("*.py")):
         digest.update(source.relative_to(ROOT).as_posix().encode() + b"\0")
         digest.update(source.read_bytes())
     selected_tests = sorted(set((ROOT / "tests").glob("test_pr43*.py"))
@@ -93,8 +98,9 @@ def auditor_methods(source: str) -> dict:
 
 
 def preservation_checks() -> dict:
-    current = auditor_methods((ROOT / "core/auditor.py").read_text(encoding="utf-8"))
+    current = auditor_methods((ROOT / "granttrace/auditor.py").read_text(encoding="utf-8"))
     try:
+        # PR #42 predates the granttrace package: the auditor was core/auditor.py at that commit.
         baseline = auditor_methods(git("show", PR42_HEAD + ":core/auditor.py").decode())
     except subprocess.CalledProcessError:
         baseline = None
