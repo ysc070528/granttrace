@@ -6,8 +6,15 @@
 
 | Version | Supported |
 |---|---|
-| `2.8.x` | Supported |
+| `3.0.x` | Supported |
+| `2.8.x` | Pending maintainer decision before `3.0.0` release (see note below) |
 | `< 2.8` | Unsupported |
+
+> **Maintainer decision pending for `2.8.x` (before tagging `3.0.0`):**
+> The non-401 credential-rejection fix in `3.0.0` also affects `2.8.0` and `2.8.1`.
+> Before publishing `3.0.0`, the maintainer should select one option and update the table above:
+> - **Option (i):** Continue supporting `2.8.x` and backport the fix in a `2.8.2` patch release.
+> - **Option (ii):** Mark `2.8.x` unsupported upon `3.0.0` release and recommend upgrading to `3.0.0`.
 
 ## Reporting a Vulnerability
 
