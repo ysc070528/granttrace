@@ -28,6 +28,11 @@ CREDENTIAL_NOT_ACCEPTED_REASON = (
     "The tested identity's request was answered with 401 Unauthorized: the server did not accept its credential "
     "(expired, revoked or malformed), so the denial is not an authorization decision"
 )
+CREDENTIAL_REJECTED_REASON = (
+    "The tested identity's request received a credential-rejection response (an application 401 code or "
+    "authentication-failure message): the server did not accept its credential (expired, revoked or malformed), "
+    "so the denial is not an authorization decision"
+)
 CREDENTIAL_NOT_SHOWN_REASON = (
     "The tested identity received the denial Anonymous received (the same status and body, apart from per-request "
     "tracing members): the denial does not show that its credential was accepted, so it is not an authorization decision"
@@ -85,24 +90,44 @@ class AuthorizationEvidence:
         return json_values_equal(stripped[0], stripped[1])
 
     @classmethod
+    def credential_rejected(cls, result: HTTPResult) -> bool:
+        """Whether ``result`` explicitly signals that the server rejected the caller's credential.
+
+        True for HTTP 401, a denial JSON envelope with business/status code 401, or a complete
+        authentication-failure message (token missing/invalid/expired/revoked, invalid/expired
+        credentials, authentication required/failed, unauthenticated/not authenticated).
+        Authorization denials (403 Forbidden, 200 {code: 403}, insufficient permissions, access
+        denied) return False.
+        """
+        if result.status == 401:
+            return True
+        if result.error or result.truncated:
+            return False
+        return ResponseDiffEngine.is_credential_rejection(result.status, result.body)
+
+    @classmethod
     def unaccepted_credential(
         cls, subject: HTTPResult, anonymous: Optional[HTTPResult], *, credential_accepted: bool = False,
     ) -> Optional[Tuple[str, str]]:
         """Why a denial of an authenticated identity's request is no authorization evidence, or None.
 
-        Returns the decision-evidence flag and the reason. 401 Unauthorized says the server did not
-        accept the credential for this request, whatever else the batch shows. The denial Anonymous
-        received (same_denial: the same status and body, apart from per-request tracing members) does
-        not show that it was accepted either, unless ``credential_accepted``: a valid own-resource
-        baseline of that identity in the same batch shows it was. That baseline excuses only such a
-        non-401 denial: the auditor sends the cross-resource request before it, and an own-resource
-        endpoint that checks no credential, or a token not yet valid for the earlier request, can serve
-        the baseline although the server rejected the credential for the request under test.
+        Returns the decision-evidence flag and the reason. 401 Unauthorized or any explicit
+        non-401 credential rejection (an application 401 code or authentication-failure message)
+        says the server did not accept the credential for this request, whatever else the batch
+        shows. The denial Anonymous received (same_denial: the same status and body, apart from
+        per-request tracing members) does not show that it was accepted either, unless
+        ``credential_accepted``: a valid own-resource baseline of that identity in the same batch
+        shows it was. That baseline excuses only such a non-credential-rejection denial: the
+        auditor sends the cross-resource request before it, and an own-resource endpoint that
+        checks no credential, or a token not yet valid for the earlier request, can serve the
+        baseline although the server rejected the credential for the request under test.
         """
         if subject.status == 401:
             return "subject_denied_with_401", CREDENTIAL_NOT_ACCEPTED_REASON
         if not credential_accepted and anonymous is not None and cls.same_denial(subject, anonymous):
             return "subject_denial_same_as_anonymous", CREDENTIAL_NOT_SHOWN_REASON
+        if cls.credential_rejected(subject):
+            return "subject_denied_with_401", CREDENTIAL_REJECTED_REASON
         return None
 
     @classmethod
