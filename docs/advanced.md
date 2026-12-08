@@ -583,9 +583,12 @@ form-encoded, JSON-escaped or base64-encoded (standard or URL-safe, with or
 without padding), the decoded `user:password` of an HTTP Basic credential and
 its password, values nested anywhere in a JSON body, a JSON number equal to a
 numeric credential, and credentials inside text bodies and URLs are replaced
-by `[REDACTED]`; the rest of the response is kept. The report writer checks
-every result, finding and role matrix entry once more before it writes a
-report.
+by `[REDACTED]`; the rest of the response is kept. The SHA-256 recorded with
+each response (`sha256`) and the digest that stands in for an omitted body are
+taken after these values are replaced, so a report never holds the digest of a
+credential or of a response that contained one; a response without them keeps
+the digest of the bytes received. The report writer checks every result,
+finding and role matrix entry once more before it writes a report.
 
 Limits:
 
@@ -603,7 +606,8 @@ Limits:
   longer needed.
 - Reports written with this option by releases before 3.0.0 can contain the
   configured credentials in clear text, and default reports of those releases
-  base64 or decoded HTTP Basic echoes of them (see the
+  base64 or decoded HTTP Basic echoes of them; reports of both kinds can hold
+  digests of responses that echoed them (see the
   [changelog](../CHANGELOG.md)). Delete such reports or rotate the
   credentials they contain.
 
