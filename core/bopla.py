@@ -298,9 +298,10 @@ class BOPLAEvidence:
                     return result(Verdict.INCONCLUSIVE, GATEWAY_ANONYMOUS_DENIAL_REASON, "application_anonymous_denial")
                 if identity == "visitor":
                     # A valid own-resource baseline (checked above when present) shows the credential was accepted,
-                    # but not for a request the server answered with 401. Without that baseline, a complete
-                    # Anonymous control observation (clean denial or valid data) is required before concluding SECURE.
-                    if other.status != 401 and visitor_self is None:
+                    # but not for a request the server answered with 401 or another explicit credential rejection.
+                    # Without that baseline, a complete Anonymous control observation (clean denial or valid data)
+                    # is required before concluding SECURE.
+                    if not AuthorizationEvidence.credential_rejected(other) and visitor_self is None:
                         if anonymous is None:
                             evidence["comparison_valid"] = False
                             return result(

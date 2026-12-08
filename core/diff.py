@@ -44,12 +44,19 @@ class ResponseDiffEngine:
     RESPONSE_EMPTY = "EMPTY_RESPONSE"
     RESPONSE_INVALID = "INVALID_RESPONSE"
 
-    AUTH_ERROR_CODES = {401, 403, "401", "403"}
-    AUTH_ERROR_WORDS = (
-        "unauthorized",
-        "forbidden",
+    CREDENTIAL_REJECTION_CODES = {401, "401"}
+    AUTHORIZATION_DENIAL_CODES = {403, "403"}
+    AUTH_ERROR_CODES = CREDENTIAL_REJECTION_CODES | AUTHORIZATION_DENIAL_CODES
+    CREDENTIAL_REJECTION_WORDS = (
         "authentication required",
         "not authenticated",
+        "unauthenticated",
+        "未登录",
+        "需要登录",
+    )
+    AUTHORIZATION_DENIAL_WORDS = (
+        "unauthorized",
+        "forbidden",
         "permission denied",
         "access denied",
         "not allowed",
@@ -59,29 +66,33 @@ class ResponseDiffEngine:
         "权限不足",
         "拒绝访问",
         "未授权",
-        "未登录",
-        "需要登录",
     )
+    AUTH_ERROR_WORDS = CREDENTIAL_REJECTION_WORDS + AUTHORIZATION_DENIAL_WORDS
     # Full-message grammar only: a denial prefix must not conceal a reflected
     # credential, business value, or an unknown explanatory suffix.
-    AUTH_DENIAL_PATTERNS = (
-        r"(?:(?:jwt|bearer|access|authentication|authorization|auth) )?token (?:is |was |has )?"
-        r"(?:required|missing|invalid|expired|not provided|not valid|not found)",
-        r"(?:missing|invalid|expired) (?:(?:jwt|bearer|access|authentication|authorization|auth) )?token",
+    # Split into authentication/credential rejection vs authorization denial so
+    # an explicit credential rejection never proves an authorization decision.
+    CREDENTIAL_REJECTION_PATTERNS = (
+        r"(?:(?:jwt|bearer|access|authentication|authorization|auth) )?token (?:is |was |has (?:been )?)?"
+        r"(?:required|missing|invalid|expired|revoked|not provided|not valid|not found)",
+        r"(?:missing|invalid|expired|revoked) (?:(?:jwt|bearer|access|authentication|authorization|auth) )?token",
         r"no (?:(?:jwt|bearer|access|authentication|authorization|auth) )?token (?:was |is )?"
         r"(?:provided|supplied|given|found|sent)",
-        r"jwt (?:is |has )?(?:required|missing|invalid|expired)",
-        r"(?:jwt|token|jwt token) (?:signature )?(?:verification|validation) failed",
+        r"jwt (?:is |was |has (?:been )?)?(?:required|missing|invalid|expired|revoked)",
+        r"(?:jwt(?: token)?|token) (?:signature )?(?:verification|validation) failed",
         r"authentication (?:is )?(?:required|failed)",
-        r"(?:authentication )?credentials (?:are |were )?"
-        r"(?:required|missing|invalid|expired|not provided)",
-        r"(?:invalid|bad|missing) (?:authentication )?credentials",
+        r"(?:authentication )?credentials (?:are |were |have (?:been )?)?"
+        r"(?:required|missing|invalid|expired|revoked|not provided)",
+        r"(?:invalid|bad|missing|expired|revoked) (?:authentication )?credentials",
+        r"(?:令牌|token|jwt|jwt令牌)(?:已)?(?:缺失|无效|失效|过期|吊销|被吊销)",
+        r"(?:缺少|需要)(?:有效的)?(?:令牌|token|jwt|jwt令牌)",
+    )
+    AUTHORIZATION_DENIAL_PATTERNS = (
         r"(?:insufficient|inadequate) (?:permissions?|privileges|scope)",
         r"(?:you are not authorized|you do not have permission|not authorized) "
         r"to (?:access|view) (?:this|the) resource",
-        r"(?:令牌|token|jwt|jwt令牌)(?:已)?(?:缺失|无效|失效|过期)",
-        r"(?:缺少|需要)(?:有效的)?(?:令牌|token|jwt|jwt令牌)",
     )
+    AUTH_DENIAL_PATTERNS = CREDENTIAL_REJECTION_PATTERNS + AUTHORIZATION_DENIAL_PATTERNS
     ERROR_STATUS_WORDS = {"error", "fail", "failed", "failure", "denied"}
     # A 404 is a denial only for operations that opt in with not_found_is_denial.
     # Like AUTH_DENIAL_PATTERNS, a full-message grammar: the one free word names a
@@ -194,23 +205,101 @@ class ResponseDiffEngine:
                 return word
         return None
 
+    @staticmethod
+    def _normalise_denial_message(value: Any) -> Optional[str]:
+        if not isinstance(value, str):
+            return None
+        return re.sub(r"\s+", " ", value.strip().lower()).rstrip(".!?。！？")
+
+    @classmethod
+    def _is_credential_rejection_message(cls, value: Any) -> bool:
+        """Recognize a complete authentication/credential failure message, never a substring."""
+        normalised = cls._normalise_denial_message(value)
+        if normalised is None:
+            return False
+        if normalised in cls.CREDENTIAL_REJECTION_WORDS:
+            return True
+        return any(re.fullmatch(pattern, normalised) for pattern in cls.CREDENTIAL_REJECTION_PATTERNS)
+
+    @classmethod
+    def _is_authorization_denial_message(cls, value: Any) -> bool:
+        """Recognize a complete authorization denial message, never a substring."""
+        normalised = cls._normalise_denial_message(value)
+        if normalised is None:
+            return False
+        if normalised in cls.AUTHORIZATION_DENIAL_WORDS:
+            return True
+        return any(re.fullmatch(pattern, normalised) for pattern in cls.AUTHORIZATION_DENIAL_PATTERNS)
+
     @classmethod
     def _is_auth_denial_message(cls, value: Any) -> bool:
-        """Recognize a complete authentication rejection, never a substring."""
-        if not isinstance(value, str):
-            return False
-        normalised = re.sub(r"\s+", " ", value.strip().lower()).rstrip(".!?。！？")
-        if normalised in cls.AUTH_ERROR_WORDS:
-            return True
-        return any(re.fullmatch(pattern, normalised) for pattern in cls.AUTH_DENIAL_PATTERNS)
+        """Recognize a complete authentication or authorization denial, never a substring."""
+        return cls._is_credential_rejection_message(value) or cls._is_authorization_denial_message(value)
 
     @classmethod
     def _is_not_found_message(cls, value: Any) -> bool:
         """Recognize a complete "not found" message, never a substring."""
-        if not isinstance(value, str):
+        normalised = cls._normalise_denial_message(value)
+        if normalised is None:
             return False
-        normalised = re.sub(r"\s+", " ", value.strip().lower()).rstrip(".!?。！？")
         return any(re.fullmatch(pattern, normalised) for pattern in cls.NOT_FOUND_PATTERNS)
+
+    @classmethod
+    def _envelope_fields(cls, value: Any, prefix: str = "") -> Iterable[Tuple[str, str, Any]]:
+        """Yield fields inside response envelopes, never arbitrary business records or logs."""
+        if isinstance(value, dict):
+            for raw_key, child in value.items():
+                key = cls.normalise_key(raw_key)
+                path = f"{prefix}.{raw_key}" if prefix else str(raw_key)
+                yield path, key, child
+                if key in cls.RESPONSE_WRAPPER_KEYS and isinstance(child, (dict, list)):
+                    yield from cls._envelope_fields(child, path)
+        elif isinstance(value, list):
+            for index, child in enumerate(value):
+                if isinstance(child, dict):
+                    yield from cls._envelope_fields(child, f"{prefix}[{index}]")
+
+    @classmethod
+    def is_credential_rejection(
+        cls,
+        status_code: Any,
+        body_str: str,
+        assessment: Optional[Dict[str, Any]] = None,
+    ) -> bool:
+        """Whether a response explicitly signals that the server rejected the caller's credential.
+
+        True for HTTP 401, a denial JSON envelope with business/status code 401, or a
+        complete authentication-failure message (e.g. token missing/invalid/expired/revoked,
+        invalid/expired credentials, authentication required/failed, unauthenticated).
+        Authorization denials (403 Forbidden, 200 {code: 403}, insufficient permissions,
+        access denied, not authorized) return False.
+        """
+        try:
+            status = int(status_code)
+        except (TypeError, ValueError):
+            return False
+        if status == 401:
+            return True
+        if assessment is None:
+            assessment = cls.assess_response(status, body_str)
+        if assessment["kind"] != cls.RESPONSE_AUTH_DENIED:
+            return False
+        data = assessment["data"]
+        if data is None:
+            return cls._is_credential_rejection_message(body_str)
+        if isinstance(data, str):
+            return cls._is_credential_rejection_message(data)
+        problem_details = cls._is_problem_details_denial(data)
+        for _path, key, value in cls._envelope_fields(data):
+            if (key in cls.CODE_KEYS or key == "status") and type(value) in (int, str):
+                if value in cls.CREDENTIAL_REJECTION_CODES:
+                    return True
+            if key in cls.MESSAGE_KEYS or key in cls.CODE_KEYS:
+                if cls._is_credential_rejection_message(value):
+                    return True
+            if problem_details and key == "title" and cls._is_credential_rejection_message(value):
+                return True
+        return False
 
     @classmethod
     def _detect_nested_soft_error(cls, data: Any) -> Optional[Tuple[str, str]]:
@@ -218,20 +307,7 @@ class ResponseDiffEngine:
         if cls._is_auth_denial_message(data):
             return cls.RESPONSE_AUTH_DENIED, "Application authentication denial message"
 
-        def envelope_fields(value: Any, prefix: str = ""):
-            if isinstance(value, dict):
-                for raw_key, child in value.items():
-                    key = cls.normalise_key(raw_key)
-                    path = f"{prefix}.{raw_key}" if prefix else str(raw_key)
-                    yield path, key, child
-                    if key in cls.RESPONSE_WRAPPER_KEYS and isinstance(child, (dict, list)):
-                        yield from envelope_fields(child, path)
-            elif isinstance(value, list):
-                for index, child in enumerate(value):
-                    if isinstance(child, dict):
-                        yield from envelope_fields(child, f"{prefix}[{index}]")
-
-        fields = list(envelope_fields(data))
+        fields = list(cls._envelope_fields(data))
 
         # Authentication evidence wins over a generic error wrapper, even when the
         # generic field is encountered first in the JSON object.
@@ -1016,7 +1092,8 @@ class ResponseDiffEngine:
 
         if visitor["kind"] == cls.RESPONSE_AUTH_DENIED:
             return cls._decide_visitor_denied(
-                visitor, anonymous, self_assessment, evidence, visitor_values, anon_values, status_visitor,
+                visitor, anonymous, self_assessment, evidence, visitor_values, anon_values,
+                status_visitor, body_visitor,
             )
         if visitor["kind"] != cls.RESPONSE_VALID:
             return cls._decide_visitor_error(visitor, anonymous, evidence)
@@ -1097,6 +1174,7 @@ class ResponseDiffEngine:
         visitor_values: Set[Tuple[str, str]],
         anon_values: Set[Tuple[str, str]],
         status_visitor: Any,
+        body_visitor: str = "",
     ) -> Dict[str, Any]:
         """The Visitor's cross-resource request was denied."""
         if not evidence["visitor_denial_body_clean"]:
@@ -1163,6 +1241,16 @@ class ResponseDiffEngine:
                 "The Visitor cross-resource request was answered with 401 Unauthorized: the server did not accept "
                 "the Visitor's credential for it (expired, revoked, not yet valid or malformed), so the denial is not "
                 "an authorization decision, whatever the Visitor own-resource baseline shows",
+                evidence,
+            )
+        if cls.is_credential_rejection(status_visitor, body_visitor, assessment=visitor):
+            evidence["subject_denied_with_401"] = True
+            return cls._result(
+                "INCONCLUSIVE",
+                0.0,
+                "The Visitor cross-resource request received a credential-rejection response (an application 401 "
+                "code or authentication-failure message): the server did not accept the Visitor's credential for it, "
+                "so the denial is not an authorization decision, whatever the Visitor own-resource baseline shows",
                 evidence,
             )
         return cls._result(
