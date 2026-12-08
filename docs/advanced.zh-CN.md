@@ -43,7 +43,7 @@
 | `--min-coverage 80` | 确定性端点覆盖率低于指定百分比时返回退出码 2 |
 | `--export-json PATH` | 导出机器可读的 JSON 报告（`plan` 导出计划 JSON） |
 | `--export-sarif PATH` | 导出 SARIF 2.1.0，仅包含 CONFIRMED 漏洞；仅 `scan` 可用 |
-| `--include-sensitive-evidence` | 在报告中保留敏感字段；默认关闭 |
+| `--include-sensitive-evidence` | 在 HTML 和 JSON 报告中保留敏感响应证据（响应正文、个人数据、查询值）；默认关闭。扫描器自身的凭据始终脱敏（见[报告隐私](#报告隐私与---include-sensitive-evidence)） |
 
 写入测试选项（`--allow-write-tests`、`--write-endpoint "PATCH /path"`）仍可用于 `plan` 和 `scan`，但不再显示在 `--help` 中。对命令行指定的外部目标，工具无法核验权威资源状态，主动 PATCH / PUT 检查在任何写入前停止并记为 `INCONCLUSIVE`（`unverified_state_authority`）；完整写入流程只在内置 demo 中运行。`--write-endpoint` 将主动检查限制到指定 PATCH 操作，可重复使用。
 
@@ -275,6 +275,30 @@ HTML 的确认漏洞卡片提供 **cURL 复现模板**（默认英文界面显�
 - URL 凭据、query 值、fragment 和已知 secrets 按现有规则处理；部分值脱敏时会提示人工补全测试值。模板针对 POSIX shell，对参数使用 shell quoting，并关闭 cURL URL glob；不适合作为 PowerShell 命令直接粘贴。
 - 命令以 escaped HTML 文本保存在 `<pre>`，按钮通过 `textContent` 读取。优先用浏览器 Clipboard API；在 `file://` 等不可用或失败场景尝试临时 textarea 复制。失败时显示“复制失败，请手动选择”，搜索/筛选继续工作；无 JavaScript 时仍可手动选择模板。
 - 主动 PATCH 复现前应自行保存原状态并准备独立 readback、恢复与恢复验证；单条 cURL 模板不会自动执行 GrantTrace 的完整恢复流程。
+
+## 报告隐私与 --include-sensitive-evidence
+
+HTML 和 JSON 报告默认只保留最小化、已脱敏的证据：非 JSON 响应正文替换为摘要，URL 查询值替换为 `[REDACTED]`，敏感字段名和常见模式（邮箱、手机号、JWT、`password=` 赋值）脱敏，已知的秘密值全部删除。
+
+`--include-sensitive-evidence`（仅 `scan`，默认关闭）为调查保留这些证据：完整响应正文（包括非 JSON 正文）、看起来敏感的字段、个人数据和 URL 查询值。
+
+它从不保留 GrantTrace 自己发送的凭据。无论是否开启该选项，HTML、JSON、SARIF 报告、控制台输出和 `granttrace diff` 的输出都不包含：
+
+- 每个身份和角色的 `token`（Bearer、Basic 或其他方案，带或不带方案名）；
+- 认证头：名称看起来像凭据的头、`apiKey` `in: header` 安全方案声明的头、`auth_header_names` 列出的头，以及所有角色头；
+- 会话 Cookie：`Cookie` 头中的每个取值，以及 `apiKey` `in: cookie` 参数；
+- 名称表明是凭据的已配置参数和请求体取值（例如 `api_token`、`client_secret`、`password`），包括放在请求 URL 中发送的情况；
+- 上述位置中通过 `${NAME}` 读取的环境变量取值。
+
+服务器可能以其他形式回显凭据。URL 编码、表单编码、JSON 转义、base64 编码（标准或 URL 安全字母表，带或不带填充）的回显，HTTP Basic 凭据解码后的 `user:password` 及其中的密码，嵌套在 JSON 正文任意位置的取值，等于数字凭据的 JSON 数字，以及文本正文和 URL 中的凭据，都会替换为 `[REDACTED]`，响应的其余部分保留。报告写入前，还会对每条结果、发现和角色矩阵条目再检查一次。
+
+限制：
+
+- base64 形式和 HTTP Basic 凭据的组成部分从 8 个字符起匹配；按配置原样出现的凭据不论长短都会匹配。
+- 服务器变换过的凭据（哈希、加密、截断，或编码在更大的 base64 或压缩数据块中）无法识别。
+- GrantTrace 无法识别为凭据的配置值（例如名为 `tenant` 或 `signature` 的查询参数）属于业务数据：默认脱敏，开启该选项时保留。
+- 报告以进程默认的文件权限写入（例如 umask 为 `022` 时为 `0644`）。开启该选项时，请写入只有有权查看目标数据的人才能读取的目录，不要放入其他人可下载的 CI 制品，不再需要时及时删除。
+- 3.0.0 之前的版本在开启该选项时写出的报告可能包含明文凭据，这些版本的默认报告也可能包含凭据的 base64 或 HTTP Basic 解码回显（见[变更日志](../CHANGELOG.md)）。请删除这类报告，或轮换其中包含的凭据。
 
 ## 结果解释
 

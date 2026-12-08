@@ -69,6 +69,43 @@ credential-rejection handling below.
     baseline, it can still be treated as an authorization denial and may
     conclude `SECURE`. Unrecognized `403` messages outside the denial
     vocabulary remain `INCONCLUSIVE`.
+- **The scanner's own credentials no longer reach reports, with or without
+  `--include-sensitive-evidence` ([#125](https://github.com/ysc070528/granttrace/issues/125)).**
+  Previously, with `--include-sensitive-evidence`, the HTML and JSON reports
+  kept the credentials GrantTrace was configured to send wherever they
+  appeared: echoed by the server in response bodies (raw, URL- or
+  form-encoded, JSON-escaped, base64, nested, as a JSON number or in a
+  non-JSON body) and in evidence URLs such as `evidence.target_url` and
+  `findings[].target_url` when a credential-named parameter (for example
+  `api_token`) was sent in the query. Without the option, base64-encoded
+  echoes of a credential and the decoded `user:password` (and password) of an
+  HTTP Basic credential were also kept. Tokens (any scheme), authentication
+  headers (credential-like names, `apiKey` header schemes,
+  `auth_header_names`, every role header), session cookies, credential-named
+  parameter and body values and `${NAME}` values are now redacted in both
+  modes in all of these forms, at the evidence boundary and once more by the
+  report writer; the option still keeps response bodies, personal data,
+  sensitive-looking fields and ordinary query values. SARIF output and cURL
+  templates were already free of credentials. The option's `--help` and
+  [docs/advanced.md](docs/advanced.md#report-privacy-and---include-sensitive-evidence)
+  now say what it keeps and how to store such reports.
+  - **Affected historical versions:** `2.7.1`, `2.8.0` and `2.8.1` were
+    measured (published PyPI wheels and tagged sources); earlier releases with
+    the option are expected to behave the same and were not tested.
+  - **Compatibility impact:** reports written with the option show
+    `[REDACTED]` where a configured credential was echoed, and
+    `api_token=%5BREDACTED%5D` style values in evidence URLs. Verdicts are
+    unchanged. The sanitizer functions in `granttrace.evidence` accept a
+    `credential_values` keyword (values redacted even with
+    `include_sensitive=True`), and `redact_credentials()` is new.
+  - **Remaining limits:** base64 forms and the parts of an HTTP Basic
+    credential are matched from 8 characters on; a credential the server
+    hashes, encrypts, truncates or embeds in a larger encoded block is not
+    recognised; a configured value whose name does not identify a credential
+    (such as `tenant` or `signature`) is business data and is kept with the
+    option. Reports are written with the process's default file permissions.
+    Reports written with the option by earlier releases can contain
+    credentials in clear text: delete them or rotate those credentials.
 
 ### Upgrade notes
 
