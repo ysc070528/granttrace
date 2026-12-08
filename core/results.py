@@ -268,9 +268,11 @@ class ResultRecorderMixin:
                     finding.setdefault("evidence", {})["property_privacy_pending"] = True
                     finding = self._property_safe_record(finding)
             else:
-                result = sanitize_evidence(result, self.include_sensitive_evidence, self._secret_values)
+                result = sanitize_evidence(result, self.include_sensitive_evidence, self._secret_values,
+                                           credential_values=config_secrets)
                 if finding:
-                    finding = sanitize_evidence(finding, self.include_sensitive_evidence, self._secret_values)
+                    finding = sanitize_evidence(finding, self.include_sensitive_evidence, self._secret_values,
+                                                credential_values=config_secrets)
             result["endpoint"] = safe_endpoint
             if has_op_id:
                 result["operation_id"] = safe_op_id
