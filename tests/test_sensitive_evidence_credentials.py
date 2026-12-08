@@ -16,6 +16,7 @@ diff``. Every value here is a synthetic marker sent only to a loopback server st
 from __future__ import annotations
 
 import base64
+import hashlib
 import io
 import json
 import os
@@ -31,7 +32,7 @@ from urllib.parse import parse_qs, quote, quote_plus, urlsplit
 
 import api_sentinel as cli
 from core.auditor import APISentinelAuditor
-from core.evidence import REDACTED, sanitize_body, sanitize_evidence, sanitize_text, sanitize_url
+from core.evidence import REDACTED, body_sha256, sanitize_body, sanitize_evidence, sanitize_text, sanitize_url
 from core.models import HTTPResult, Verdict
 
 BASIC_USER, BASIC_PASSWORD = "visitor-user", "SYNTHETIC-basic-pass-3c7a9e1f"
@@ -85,6 +86,25 @@ def credential_leaks(outputs: dict[str, str]) -> list[str]:
                    for form, encoded in encoded_forms(value).items() if encoded in text})
 
 
+def sha256_hex(data: bytes | str) -> str:
+    return hashlib.sha256(data.encode("utf-8") if isinstance(data, str) else data).hexdigest()
+
+
+def echoes_a_credential(body: bytes) -> bool:
+    text = body.decode("utf-8", "replace")
+    return any(encoded in text for value in CREDENTIALS.values() for encoded in encoded_forms(value).values())
+
+
+def credential_digest_leaks(outputs: dict[str, str], sent_bodies: list[bytes]) -> list[str]:
+    """Digests a reader could test guesses against: of a credential itself, or of a body that echoed one."""
+    digests = {f"credential {label} ({form})": sha256_hex(encoded)
+               for label, value in CREDENTIALS.items() for form, encoded in encoded_forms(value).items()}
+    digests.update({f"response body #{index} echoing a credential": sha256_hex(body)
+                    for index, body in enumerate(sent_bodies) if echoes_a_credential(body)})
+    return sorted({f"{output}: {label}" for output, text in outputs.items()
+                   for label, digest in digests.items() if digest in text})
+
+
 SPEC = {
     "openapi": "3.0.3", "info": {"title": "credential echo", "version": "1"},
     "components": {"securitySchemes": {
@@ -131,11 +151,13 @@ class EchoingAPI:
 
     def __init__(self):
         outer = self
+        self.sent: list[bytes] = []
 
         class Handler(BaseHTTPRequestHandler):
             def do_GET(self):  # noqa: N802 (http.server API)
                 status, body, content_type = outer.answer(self.path, self.headers)
                 raw = body if isinstance(body, bytes) else json.dumps(body).encode()
+                outer.sent.append(raw)
                 self.send_response(status)
                 self.send_header("Content-Type", content_type)
                 self.send_header("Content-Length", str(len(raw)))
@@ -205,7 +227,7 @@ class CliCredentialBoundaryTests(unittest.TestCase):
         for mode, extra in (("default", []), ("opt-in", ["--include-sensitive-evidence"])):
             out = cls.folder / mode
             out.mkdir()
-            outputs, codes = {}, []
+            outputs, codes, sent = {}, [], []
             for scan in ("first", "second"):
                 api = EchoingAPI()
                 try:
@@ -217,6 +239,7 @@ class CliCredentialBoundaryTests(unittest.TestCase):
                                               "--export-sarif", str(out / f"{scan}.sarif"), *extra])
                 finally:
                     api.close()
+                    sent.extend(api.sent)
                 codes.append(code)
                 outputs[f"{scan} console"] = console
             summary, gh_output = out / "summary.md", out / "github-output.txt"
@@ -226,7 +249,7 @@ class CliCredentialBoundaryTests(unittest.TestCase):
             outputs["diff console"] = diff_console
             for path in sorted(out.iterdir()):
                 outputs[path.name] = path.read_text(encoding="utf-8")
-            cls.runs[mode] = SimpleNamespace(codes=codes, diff_code=diff_code, outputs=outputs,
+            cls.runs[mode] = SimpleNamespace(codes=codes, diff_code=diff_code, outputs=outputs, sent=sent,
                                              report=json.loads((out / "first.json").read_text(encoding="utf-8")))
 
     @classmethod
@@ -252,6 +275,21 @@ class CliCredentialBoundaryTests(unittest.TestCase):
 
     def test_opt_in_reports_disclose_no_configured_credential_in_any_encoding(self):
         self.assertEqual(credential_leaks(self.runs["opt-in"].outputs), [])
+
+    def test_default_reports_carry_no_digest_of_an_echoed_credential(self):
+        run = self.runs["default"]
+        self.assertTrue(any(echoes_a_credential(body) for body in run.sent))
+        self.assertEqual(credential_digest_leaks(run.outputs, run.sent), [])
+
+    def test_opt_in_reports_carry_no_digest_of_an_echoed_credential(self):
+        run = self.runs["opt-in"]
+        self.assertEqual(credential_digest_leaks(run.outputs, run.sent), [])
+
+    def test_digests_of_responses_without_credentials_are_kept(self):
+        # Negative control: a body that echoes no credential keeps the digest of the bytes received.
+        unauthorized = json.dumps({"error": "Unauthorized"}).encode()
+        self.assertIn(unauthorized, self.runs["default"].sent)
+        self.assertIn(sha256_hex(unauthorized), self.runs["default"].outputs["first.json"])
 
     def test_opt_in_still_keeps_business_evidence(self):
         reports = self.runs["opt-in"].outputs["first.json"] + self.runs["opt-in"].outputs["first.html"]
@@ -332,10 +370,56 @@ class EvidenceBoundaryTests(unittest.TestCase):
         self.assertEqual(sanitize_url("https://api.test/v1/items?page=2&q=a+b", include_sensitive=True,
                                       credential_values=[credential]), "https://api.test/v1/items?page=2&q=a+b")
 
+    def test_omitted_body_digests_are_taken_after_redacting_credentials(self):
+        credential = "SYNTHETIC-digest+credential/45="
+        text = "caller=" + credential + "\nrow business-row-keep\n"
+        redacted_text = "caller=" + REDACTED + "\nrow business-row-keep\n"
+        self.assertEqual(sanitize_body(text, secret_values=[credential]),
+                         "[UNPARSEABLE BODY OMITTED; sha256=" + sha256_hex(redacted_text) + "]")
+        self.assertEqual(sanitize_body(json.dumps("Bearer " + credential), secret_values=["Bearer " + credential]),
+                         "[UNSTRUCTURED JSON STRING OMITTED; sha256=" + sha256_hex(json.dumps(REDACTED)) + "]")
+        broken = '{"broken": "' + credential
+        self.assertEqual(sanitize_text(broken, secret_values=[credential]),
+                         "[UNPARSEABLE JSON TEXT OMITTED; sha256=" + sha256_hex('{"broken": "' + REDACTED) + "]")
+        # A body that is only an HTTP Basic password must not become a digest of that password.
+        self.assertEqual(sanitize_body(BASIC_PASSWORD, secret_values=[VISITOR_TOKEN]),
+                         "[UNPARSEABLE BODY OMITTED; sha256=" + sha256_hex(REDACTED) + "]")
+
+    def test_omitted_body_digests_without_credentials_are_unchanged(self):
+        self.assertEqual(sanitize_body("plain row business-row-keep", secret_values=["SYNTHETIC-unrelated-value"]),
+                         f"[UNPARSEABLE BODY OMITTED; sha256={sha256_hex('plain row business-row-keep')}]")
+        self.assertEqual(body_sha256("plain row"), sha256_hex("plain row"))
+
     def test_opt_in_without_credentials_keeps_its_earlier_contract(self):
         body = {"echo": "known-business-secret-value", "count": 3}
         self.assertEqual(json.loads(sanitize_body(json.dumps(body), include_sensitive=True,
                                                   secret_values=["known-business-secret-value"])), body)
+
+
+def offline_auditor(include_sensitive_evidence: bool) -> APISentinelAuditor:
+    spec = Path(__file__).resolve().parents[1] / "openapi.json"
+    return APISentinelAuditor(
+        spec_path=str(spec), target_base_url="http://127.0.0.1:8080", request_delay=0,
+        include_sensitive_evidence=include_sensitive_evidence,
+        identities_config={"owner": {"id": "1001", "token": OWNER_TOKEN, "parameters": {"user_id": "1001"}},
+                           "visitor": {"id": "1002", "token": ADMIN_TOKEN, "parameters": {"user_id": "1002"}},
+                           "anonymous": {"id": None, "parameters": {}}})
+
+
+class EvidenceDigestTests(unittest.TestCase):
+    """The response digest recorded with every observation never depends on a configured credential."""
+
+    def test_observation_digest_is_taken_after_redacting_configured_credentials(self):
+        raw = json.dumps({"echo": scheme_less(OWNER_TOKEN), "count": 3})
+        for include_sensitive in (False, True):
+            with self.subTest(include_sensitive=include_sensitive):
+                record = offline_auditor(include_sensitive)._safe_body(HTTPResult(200, raw))
+                self.assertEqual(record["sha256"], sha256_hex(json.dumps({"echo": REDACTED, "count": 3})))
+                self.assertNotEqual(record["sha256"], sha256_hex(raw))
+
+    def test_observation_digest_without_credentials_is_the_digest_of_the_body(self):
+        raw = json.dumps({"note": "business-note-keep", "count": 3})
+        self.assertEqual(offline_auditor(False)._safe_body(HTTPResult(200, raw))["sha256"], sha256_hex(raw))
 
 
 class ReportWriterGuardTests(unittest.TestCase):
@@ -343,12 +427,7 @@ class ReportWriterGuardTests(unittest.TestCase):
 
     def test_report_writer_redacts_a_configured_credential_left_in_a_record(self):
         spec = Path(__file__).resolve().parents[1] / "openapi.json"
-        auditor = APISentinelAuditor(
-            spec_path=str(spec), target_base_url="http://127.0.0.1:8080", request_delay=0,
-            include_sensitive_evidence=True,
-            identities_config={"owner": {"id": "1001", "token": OWNER_TOKEN, "parameters": {"user_id": "1001"}},
-                               "visitor": {"id": "1002", "token": ADMIN_TOKEN, "parameters": {"user_id": "1002"}},
-                               "anonymous": {"id": None, "parameters": {}}})
+        auditor = offline_auditor(True)
         auditor._record_result({"method": "GET", "path": "/items/{id}"}, "BOLA", Verdict.SUSPICIOUS,
                                "Offline guard regression",
                                {"owner": auditor._safe_body(HTTPResult(200, json.dumps({"count": 3})))})
