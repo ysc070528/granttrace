@@ -28,7 +28,7 @@ from granttrace.bopla import BOPLAEvidence, validate_bopla_policy
 from granttrace.config_validator import ConfigValidator
 from granttrace.diff import ResponseDiffEngine
 from granttrace.evidence import (
-    body_sha256,
+    evidence_body_sha256,
     sanitize_body,
     sanitize_evidence,
     sanitize_operation_id,
@@ -1056,7 +1056,8 @@ class APISentinelAuditor(RequestBuilderMixin, ResultRecorderMixin):
                 secret_values=secrets,
                 credential_values=self._configured_secrets,
             ),
-            "sha256": body_sha256(result.body),
+            "sha256": evidence_body_sha256(result.body, self.include_sensitive_evidence, secrets,
+                                           credential_values=self._configured_secrets),
             "truncated": result.truncated,
             "error": result.error,
         }, self.include_sensitive_evidence, secrets, credential_values=self._configured_secrets)
