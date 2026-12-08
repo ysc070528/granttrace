@@ -6,6 +6,8 @@ boundaries. ``include_sensitive=True`` is an explicit disclosure opt-in.
 
 from __future__ import annotations
 
+import base64
+import binascii
 import hashlib
 import json
 import math
@@ -26,6 +28,10 @@ MAX_NODES = 1000
 MAX_TOTAL_TEXT_CHARS = 65536
 REDACTED = "[REDACTED]"
 PROPERTY_EVIDENCE_LOCK = threading.RLock()
+# Forms derived from a credential (its base64 encodings, the user:password pair and the password
+# inside an HTTP Basic credential) are matched only from this length on: shorter strings occur in
+# ordinary text. The credential as configured is matched whatever its length.
+MIN_DERIVED_SECRET_LENGTH = 8
 
 SENSITIVE_KEYS = {
     "authorization", "password", "passwd", "secret", "cookie", "token", "api_key",
@@ -142,12 +148,37 @@ def body_sha256(body: str) -> str:
     return hashlib.sha256((body or "").encode("utf-8", errors="replace")).hexdigest()
 
 
+def _decoded_basic_credentials(value: str) -> tuple[str, ...]:
+    """The user:password pair and the password inside an HTTP Basic credential (RFC 7617), if any."""
+    match = re.fullmatch(r"(?i)\s*Basic\s+([A-Za-z0-9+/_-]+={0,2})\s*", value)
+    if not match:
+        return ()
+    token = match.group(1).rstrip("=").replace("-", "+").replace("_", "/")
+    try:
+        decoded = base64.b64decode(token + "=" * (-len(token) % 4), validate=True).decode("utf-8")
+    except (binascii.Error, ValueError):
+        return ()
+    if ":" not in decoded:
+        return ()
+    return tuple(form for form in (decoded, decoded.partition(":")[2]) if len(form) >= MIN_DERIVED_SECRET_LENGTH)
+
+
+def _base64_forms(value: str) -> tuple[str, ...]:
+    """A credential echoed in standard or URL-safe base64, padded or not."""
+    raw = value.encode("utf-8")
+    standard = base64.b64encode(raw).decode("ascii")
+    urlsafe = base64.urlsafe_b64encode(raw).decode("ascii")
+    return standard, standard.rstrip("="), urlsafe, urlsafe.rstrip("=")
+
+
+def _as_values(values: Iterable[str]) -> tuple[str, ...]:
+    return (values,) if isinstance(values, str) else tuple(values)
+
+
 def _secret_variants(secret_values: Iterable[str]) -> tuple[str, ...]:
     # A generator must be consumed once, not once per leaf. Cover common encoded
     # echoes and tokens echoed without their Authorization scheme as well.
-    if isinstance(secret_values, str):
-        secret_values = (secret_values,)
-    values = {str(value) for value in secret_values if value}
+    values = {str(value) for value in _as_values(secret_values) if value}
     for value in tuple(values):
         match = re.fullmatch(r"(?i)(?:Bearer|Basic|Token)\s+(.+)", value)
         if match:
@@ -172,6 +203,12 @@ def _secret_variants(secret_values: Iterable[str]) -> tuple[str, ...]:
                     component = cookie["credential"].value
                 if component:
                     values.add(component)
+    # A server can also echo what an HTTP Basic credential encodes, or a credential in base64.
+    for value in tuple(values):
+        values.update(_decoded_basic_credentials(value))
+    for value in tuple(values):
+        if len(value) >= MIN_DERIVED_SECRET_LENGTH:
+            values.update(_base64_forms(value))
     variants: set[str] = set()
     for value in values:
         variants.update((value, quote(value, safe=""), quote_plus(value, safe=""),
@@ -181,10 +218,20 @@ def _secret_variants(secret_values: Iterable[str]) -> tuple[str, ...]:
 
 
 class _Sanitizer:
-    def __init__(self, include_sensitive: bool, secret_values: Iterable[str], min_secret_length: int = 0):
+    """Redacts evidence at an output boundary.
+
+    ``secret_values`` are redacted by default. ``include_sensitive=True`` is the
+    explicit disclosure opt-in: it keeps business evidence, sensitive-looking
+    fields and those values, but never ``credential_values``, the scanner's own
+    configured credentials, which are redacted in either mode.
+    """
+
+    def __init__(self, include_sensitive: bool, secret_values: Iterable[str], min_secret_length: int = 0,
+                 credential_values: Iterable[str] = ()):
         self.include_sensitive = include_sensitive
-        self.secrets = () if include_sensitive else tuple(
-            secret for secret in _secret_variants(secret_values) if len(secret) >= min_secret_length)
+        known = (_as_values(credential_values) if include_sensitive
+                 else _as_values(secret_values) + _as_values(credential_values))
+        self.secrets = tuple(secret for secret in _secret_variants(known) if len(secret) >= min_secret_length)
         self.numeric_secrets = set()
         for secret in self.secrets:
             if _NUMERIC_SECRET.fullmatch(secret):
@@ -220,9 +267,40 @@ class _Sanitizer:
         text = _US_SSN.sub("[SSN REDACTED]", text)
         return text
 
+    def _credential_free_url(self, url: str) -> str:
+        """Opt-in: the URL as it was, except query values and path text that carry a credential."""
+        if not self.secrets or all(self._replace_known_secrets(form) == form
+                                   for form in (url, unquote(url), unquote_plus(url))):
+            return url
+        try:
+            parts = urlsplit(url)
+        except ValueError:
+            return self._replace_known_secrets(url)
+        fields = []
+        for field in parts.query.split("&") if parts.query else ():
+            name, separator, value = field.partition("=")
+            if separator and (self._replace_known_secrets(value) != value
+                              or self._replace_known_secrets(unquote_plus(value)) != unquote_plus(value)):
+                field = name + "=" + quote(REDACTED, safe="")
+            fields.append(field)
+        path = parts.path
+        scrubbed_path = self._replace_known_secrets(unquote(path))
+        if scrubbed_path != unquote(path):
+            # A credential can contain '/' and so span path segments.
+            path = "/".join(quote(segment, safe="[]_-.~{}") for segment in scrubbed_path.split("/"))
+        return self._replace_known_secrets(urlunsplit((parts.scheme, parts.netloc, path, "&".join(fields),
+                                                       parts.fragment)))
+
+    def _credential_free_text(self, text: str) -> str:
+        """Opt-in: the text as it was, without the configured credentials."""
+        if not self.secrets:
+            return text
+        text = _URL_PATTERN.sub(lambda match: self._credential_free_url(match.group()), text)
+        return self._replace_known_secrets(text)
+
     def url(self, url: str) -> str:
         if self.include_sensitive:
-            return url
+            return self._credential_free_url(url)
         try:
             parts = urlsplit(url)
             netloc = self._scrub_inline(parts.netloc.rsplit("@", 1)[-1])
@@ -274,6 +352,8 @@ class _Sanitizer:
                     return self._limit_text(json.dumps(safe, ensure_ascii=False, sort_keys=True))
             text = _URL_PATTERN.sub(lambda match: self.url(match.group()), text)
             text = self._scrub_inline(text)
+        else:
+            text = self._credential_free_text(text)
         return self._limit_text(text)
 
     def body(self, body: str, max_chars: int = MAX_TEXT_CHARS, depth: int = 0) -> str:
@@ -287,7 +367,7 @@ class _Sanitizer:
         except (TypeError, ValueError, RecursionError):
             if not self.include_sensitive:
                 return "[UNPARSEABLE BODY OMITTED; sha256=" + body_sha256(text) + "]"
-            return self._limit_text(text, max_chars)
+            return self._limit_text(self._credential_free_text(text), max_chars)
         if isinstance(parsed, str) and not self.include_sensitive:
             return "[UNSTRUCTURED JSON STRING OMITTED; sha256=" + body_sha256(text) + "]"
         rendered = json.dumps(self.payload(parsed, depth + 1, True), ensure_ascii=False, sort_keys=True)
@@ -344,8 +424,8 @@ class _Sanitizer:
 
 
 def sanitize_url(url: str, include_sensitive: bool = False,
-                 secret_values: Iterable[str] = ()) -> str:
-    sanitizer = _Sanitizer(include_sensitive, secret_values)
+                 secret_values: Iterable[str] = (), credential_values: Iterable[str] = ()) -> str:
+    sanitizer = _Sanitizer(include_sensitive, secret_values, credential_values=credential_values)
     return sanitizer._limit_text(sanitizer.url(url))
 
 
@@ -428,23 +508,62 @@ def sanitize_operation_id(value: Any, secret_values: Iterable[str] = ()) -> Any:
     return _Sanitizer(False, secrets, MIN_EMBEDDED_SECRET_LENGTH).text(value)
 
 
-def sanitize_text(text: str, include_sensitive: bool = False, secret_values: Iterable[str] = ()) -> str:
-    return _Sanitizer(include_sensitive, secret_values).text(text)
+def sanitize_text(text: str, include_sensitive: bool = False, secret_values: Iterable[str] = (),
+                  credential_values: Iterable[str] = ()) -> str:
+    return _Sanitizer(include_sensitive, secret_values, credential_values=credential_values).text(text)
 
 
 def redact_payload(value: Any, include_sensitive: bool = False, depth: int = 0,
-                   secret_values: Iterable[str] = ()) -> Any:
-    return _Sanitizer(include_sensitive, secret_values).payload(value, depth, True)
+                   secret_values: Iterable[str] = (), credential_values: Iterable[str] = ()) -> Any:
+    return _Sanitizer(include_sensitive, secret_values, credential_values=credential_values).payload(value, depth, True)
 
 
 def sanitize_body(body: str, include_sensitive: bool = False, max_chars: int = MAX_TEXT_CHARS,
-                  secret_values: Iterable[str] = ()) -> str:
-    return _Sanitizer(include_sensitive, secret_values).body(body, max_chars)
+                  secret_values: Iterable[str] = (), credential_values: Iterable[str] = ()) -> str:
+    return _Sanitizer(include_sensitive, secret_values, credential_values=credential_values).body(body, max_chars)
 
 
 def sanitize_evidence(value: Any, include_sensitive: bool = False,
-                      secret_values: Iterable[str] = ()) -> Any:
-    return _Sanitizer(include_sensitive, secret_values).payload(value)
+                      secret_values: Iterable[str] = (), credential_values: Iterable[str] = ()) -> Any:
+    return _Sanitizer(include_sensitive, secret_values, credential_values=credential_values).payload(value)
+
+
+def redact_credentials(value: Any, credential_values: Iterable[str]) -> Any:
+    """``value`` with the configured credentials replaced, and nothing else changed.
+
+    The report writers apply this after the evidence boundary, in both modes, so
+    that a record which kept a credential (in any form _secret_variants covers)
+    cannot carry it into a report. Unlike the sanitizer it keeps the structure,
+    applies no size limit and matches only credentials of at least
+    MIN_DERIVED_SECRET_LENGTH characters, which the evidence boundary has already
+    redacted in full; shorter ones could corrupt report labels.
+    """
+    variants = tuple(secret for secret in _secret_variants(credential_values) if len(secret) >= MIN_DERIVED_SECRET_LENGTH)
+    if not variants:
+        return value
+    numeric = set()
+    for secret in variants:
+        if _NUMERIC_SECRET.fullmatch(secret):
+            try:
+                numeric.add(Decimal(secret))
+            except InvalidOperation:
+                pass
+
+    def clean(node: Any) -> Any:
+        if isinstance(node, str):
+            for secret in variants:
+                node = node.replace(secret, REDACTED)
+            return node
+        if isinstance(node, dict):
+            return {clean(key): clean(item) for key, item in node.items()}
+        if isinstance(node, (list, tuple)):
+            return type(node)(clean(item) for item in node)
+        if isinstance(node, (int, float)) and not isinstance(node, bool) and numeric and math.isfinite(node) \
+                and Decimal(str(node)) in numeric:
+            return REDACTED
+        return node
+
+    return clean(value)
 
 
 def sanitize_property_record(record: dict[str, Any], secret_values: Iterable[str] = (), *,
