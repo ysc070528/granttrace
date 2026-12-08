@@ -48,7 +48,7 @@ any of them is `scan`. New scripts should use the commands.
 | `--fail-on-error` | Exit code 2 on errors, inconclusive results or no conclusive check (takes precedence over exit code 1) |
 | `--fail-on-suspicious` | Exit code 2 when a result is suspicious |
 | `--min-coverage 80` | Exit code 2 when conclusive endpoint coverage is below the percentage |
-| `--include-sensitive-evidence` | Keeps sensitive fields in reports; off by default |
+| `--include-sensitive-evidence` | Keeps sensitive response evidence (bodies, personal data, query values) in the HTML and JSON reports; off by default. The scanner's own credentials stay redacted ([report privacy](#report-privacy-and---include-sensitive-evidence)) |
 
 Write-test options (`--allow-write-tests`, `--write-endpoint "PATCH /path"`)
 are still accepted by `plan` and `scan` but are no longer listed in `--help`.
@@ -549,6 +549,63 @@ test environments only:
 - Before reproducing an active PATCH, save the original state yourself and
   prepare an independent readback, restore and restore check; a single cURL
   template does not run GrantTrace's complete restore flow.
+
+## Report privacy and --include-sensitive-evidence
+
+By default the HTML and JSON reports keep minimized, redacted evidence: a
+response body that is not JSON is replaced by a digest, URL query values by
+`[REDACTED]`, fields with sensitive names and common patterns (e-mail
+addresses, phone numbers, JWTs, `password=` assignments) are redacted, and
+every known secret value is removed.
+
+`--include-sensitive-evidence` (`scan` only, off by default) keeps that
+evidence for an investigation: complete response bodies, non-JSON ones
+included, sensitive-looking fields, personal data and URL query values.
+
+It never keeps the credentials GrantTrace itself sends. With or without the
+option, the HTML, JSON and SARIF reports, the console and the outputs of
+`granttrace diff` leave out:
+
+- every identity's and role's `token` (Bearer, Basic or another scheme, with
+  or without the scheme word);
+- authentication headers: names that look like a credential, headers declared
+  by an `apiKey` `in: header` security scheme or listed in
+  `auth_header_names`, and every role header;
+- session cookies: each value of the `Cookie` header, and `apiKey`
+  `in: cookie` parameters;
+- configured parameter and body values whose names identify a credential
+  (such as `api_token`, `client_secret` or `password`), also when they are
+  sent in a request URL;
+- values read from `${NAME}` environment references in these places.
+
+A server can echo a credential in another shape. Echoes that are URL- or
+form-encoded, JSON-escaped or base64-encoded (standard or URL-safe, with or
+without padding), the decoded `user:password` of an HTTP Basic credential and
+its password, values nested anywhere in a JSON body, a JSON number equal to a
+numeric credential, and credentials inside text bodies and URLs are replaced
+by `[REDACTED]`; the rest of the response is kept. The report writer checks
+every result, finding and role matrix entry once more before it writes a
+report.
+
+Limits:
+
+- Base64 forms and the parts of an HTTP Basic credential are matched from 8
+  characters on; a credential as configured is matched whatever its length.
+- A credential that the server transforms (hashes, encrypts, truncates, or
+  encodes inside a larger base64 or compressed block) is not recognised.
+- A configured value that GrantTrace cannot recognise as a credential, such as
+  a query parameter named `tenant` or `signature`, is business data: it is
+  redacted by default and kept with the option.
+- Reports are written with the process's default file permissions (for
+  example `0644` with umask `022`). With the option, write them to a directory
+  that only people allowed to see the target's data can read, keep them out of
+  CI artifacts that others can download, and delete them when they are no
+  longer needed.
+- Reports written with this option by releases before 3.0.0 can contain the
+  configured credentials in clear text, and default reports of those releases
+  base64 or decoded HTTP Basic echoes of them (see the
+  [changelog](../CHANGELOG.md)). Delete such reports or rotate the
+  credentials they contain.
 
 ## Reading the results
 

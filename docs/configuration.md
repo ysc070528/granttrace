@@ -451,7 +451,9 @@ configuration is loaded:
   (`environment variable OWNER_TOKEN is not set (in identities.owner.token)`),
   never a value. The console lists the variables it read, by name.
 - Resolved values are treated like any other credential: they are redacted in
-  every report and log, and the identity isolation rules below apply to them.
+  every report and log, also with `--include-sensitive-evidence` (see
+  [report privacy](advanced.md#report-privacy-and---include-sensitive-evidence)),
+  and the identity isolation rules below apply to them.
 
 GrantTrace reads the values once, when the configuration is loaded. To use a
 short-lived token, fetch it before the run (for example in an earlier CI step)
