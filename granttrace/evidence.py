@@ -256,6 +256,14 @@ class _Sanitizer:
             text = text.replace(secret, REDACTED)
         return text
 
+    def digest(self, text: str) -> str:
+        """SHA-256 of ``text`` after the values this boundary redacts are replaced.
+
+        An unsalted digest of a body that echoes a credential lets a reader test
+        guesses of that credential offline, so it is never taken over them.
+        """
+        return body_sha256(self._replace_known_secrets(text))
+
     def _scrub_inline(self, text: str) -> str:
         text = self._replace_known_secrets(text)
         text = _PRIVATE_KEY_BLOCK.sub("[PRIVATE KEY REDACTED]", text)
@@ -346,7 +354,7 @@ class _Sanitizer:
                 try:
                     parsed = json.loads(text)
                 except (ValueError, RecursionError):
-                    return "[UNPARSEABLE JSON TEXT OMITTED; sha256=" + body_sha256(text) + "]"
+                    return "[UNPARSEABLE JSON TEXT OMITTED; sha256=" + self.digest(text) + "]"
                 if isinstance(parsed, (dict, list)):
                     safe = self.payload(parsed, depth + 1, business_payload)
                     return self._limit_text(json.dumps(safe, ensure_ascii=False, sort_keys=True))
@@ -366,10 +374,10 @@ class _Sanitizer:
             parsed = json.loads(text)
         except (TypeError, ValueError, RecursionError):
             if not self.include_sensitive:
-                return "[UNPARSEABLE BODY OMITTED; sha256=" + body_sha256(text) + "]"
+                return "[UNPARSEABLE BODY OMITTED; sha256=" + self.digest(text) + "]"
             return self._limit_text(self._credential_free_text(text), max_chars)
         if isinstance(parsed, str) and not self.include_sensitive:
-            return "[UNSTRUCTURED JSON STRING OMITTED; sha256=" + body_sha256(text) + "]"
+            return "[UNSTRUCTURED JSON STRING OMITTED; sha256=" + self.digest(text) + "]"
         rendered = json.dumps(self.payload(parsed, depth + 1, True), ensure_ascii=False, sort_keys=True)
         return self._limit_text(rendered, max_chars)
 
@@ -521,6 +529,14 @@ def redact_payload(value: Any, include_sensitive: bool = False, depth: int = 0,
 def sanitize_body(body: str, include_sensitive: bool = False, max_chars: int = MAX_TEXT_CHARS,
                   secret_values: Iterable[str] = (), credential_values: Iterable[str] = ()) -> str:
     return _Sanitizer(include_sensitive, secret_values, credential_values=credential_values).body(body, max_chars)
+
+
+def evidence_body_sha256(body: str, include_sensitive: bool = False, secret_values: Iterable[str] = (),
+                         credential_values: Iterable[str] = ()) -> str:
+    """The digest a report records for a response body: taken after the values the
+    sanitizer would redact in this mode are replaced (issue #125). A body that
+    echoes none of them keeps the plain SHA-256 of its text."""
+    return _Sanitizer(include_sensitive, secret_values, credential_values=credential_values).digest(body or "")
 
 
 def sanitize_evidence(value: Any, include_sensitive: bool = False,
