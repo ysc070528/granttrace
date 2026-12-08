@@ -339,10 +339,13 @@ GrantTrace 只在加载配置时读取一次。使用短时效令牌时，请在
 - 未定义的方案名、查询参数中的 API Key 和 mutual TLS 不参与必需凭据判断；与共享网关请求头同在一个备选项时，共享授权会被拒绝。
 - 名称不像凭据、但后端用来识别调用者的请求头（例如自定义的 `X-Account`）不在默认拒绝范围内；如有此类请求头，请为每个身份配置不同的值，或把它列入 `auth_header_names`。
 - 两份不同的凭据可能属于同一账户。对已正确授权的 API，Visitor 自有资源基线会失败，BOLA 记为 `INCONCLUSIVE`；角色探测没有这种基线，低权限角色若实际是特权账户，会被确认为 RBAC 违规。
-- 拒绝只有在服务端接受了该身份凭据时才是授权证据。集合 BOLA、BFLA、RBAC 角色探测和 Visitor 的 BOPLA 字段规则在同一批次中没有有效的 Visitor 自有资源基线；这时 Visitor 或角色的请求若得到 401（服务端未接受凭据：失效、被撤销或格式错误），或得到与 Anonymous 相同的拒绝（状态码相同，响应体除 `request_id`、`trace_id`、`timestamp` 等逐请求追踪字段外也相同；
-  这类字段只在干净的 JSON 拒绝体或 RFC 9457 问题详情中忽略），记为 `INCONCLUSIVE`（`reason_category: missing_baseline`，`decision_evidence.subject_denied_with_401` 或 `subject_denial_same_as_anonymous`），不记为 `SECURE`。对象级 BOLA、对象操作上的 BFLA 和带自有资源基线的字段规则由有效的自有资源基线证明凭据被接受，可豁免与 Anonymous 相同的非 401 拒绝；但跨资源请求得到 401 时，无论自有资源基线如何都记为 `INCONCLUSIVE`（`subject_denied_with_401`）。
+- 拒绝只有在服务端接受了该身份凭据时才是授权证据。集合 BOLA、BFLA、RBAC 角色探测和 Visitor 的 BOPLA 字段规则在同一批次中没有有效的 Visitor 自有资源基线；这时 Visitor 或角色的请求若得到明确的凭据拒绝信号——HTTP `401`、JSON 拒绝信封中的业务码或状态为 `401`（例如 `200 {"code": 401}` 或 `200 {"code": 401, "message": "token expired"}`）、已识别的完整认证失败文案（例如 `"Token expired"`、`"invalid token"`、`"Unauthenticated"`、`"Authentication credentials were not provided."`、`"Token has been revoked"` 或 `"令牌已过期"`），或 `title` 为已识别认证失败文案的 RFC 9457 问题详情——或得到与 Anonymous 相同的拒绝（状态码相同，响应体除 `request_id`、`trace_id`、`timestamp` 等逐请求追踪字段外也相同；
+  这类字段只在干净的 JSON 拒绝体或 RFC 9457 问题详情中忽略），记为 `INCONCLUSIVE`（`reason_category: missing_baseline`，`decision_evidence.subject_denied_with_401` 或 `subject_denial_same_as_anonymous`），不记为 `SECURE`。为保持向后兼容（并沿用证据脱敏白名单），上述所有已识别的凭据拒绝信号均复用旧标记名 `decision_evidence.subject_denied_with_401`，其含义是“凭据被拒绝”，而不只表示 HTTP `401`。对象级 BOLA、对象操作上的 BFLA 和带自有资源基线的字段规则由有效的自有资源基线证明凭据被接受，可豁免与 Anonymous 相同的非凭据拒绝；但跨资源请求得到 401 时，无论自有资源基线如何都记为 `INCONCLUSIVE`（`subject_denied_with_401`），该规则同样适用于上述所有明确的凭据拒绝信号。
 - 同一批次的请求按 Owner、Visitor 跨资源请求、Anonymous、Visitor 自有资源基线的顺序发送：凭据若在两次 Visitor 请求之间失效，自有资源基线随之失败，检查记为 `INCONCLUSIVE`。有效的自有资源基线只说明凭据在那次较晚的请求中被接受，不能说明跨资源请求时也被接受，例如自有资源端点本身不校验凭据（无需认证即可读取），或令牌在跨资源请求发送时尚未生效。
-- 仍然存在的限制：服务端对失效凭据的拒绝如果既不是 401、又与 Anonymous 收到的拒绝不同（例如 Anonymous 得到 401，失效凭据得到内容不同的 403），仍会被当作授权拒绝；同一批次有有效的自有资源基线时，任何非 401 的拒绝同样如此。API 若对 Anonymous 和无权限的有效身份返回相同的拒绝，没有自有资源基线的上述检查只能记为 `INCONCLUSIVE`。
+- 仍然存在的限制：
+  - 歧义或授权类文案的凭据拒绝：服务端用被视为授权拒绝的响应拒绝失效或无效凭据时——例如空响应体的 `403`、`403 {}`、`Forbidden`、`Unauthorized`、`Access denied` 或 `未授权`——只要该响应与 Anonymous 收到的拒绝不同，或同一批次存在有效的自有资源基线，GrantTrace 仍会将其当作授权拒绝，可能得出 `SECURE`。完全无法识别、不在 GrantTrace 拒绝词表内的 `403` 文案（例如 `"Session expired"` 或 `"Login required"`）不会被判为干净拒绝，而是记为 `INCONCLUSIVE`（不会产生虚假 `SECURE`，但不带 `subject_denied_with_401` 标记）。
+  - Anonymous 与无权限有效身份返回相同拒绝：API 若对 Anonymous 和无权限的有效身份返回相同的拒绝，没有自有资源基线的上述检查只能记为 `INCONCLUSIVE`。
+  - `2xx` 业务记录上可能产生的漏报：若 `2xx` 业务响应在信封层（顶层或 `data`/`result` 等包裹层）中的 `status`、`message`、`reason`、`detail`、`description`、`msg` 或 `error` 字段**完整值**恰好匹配已识别的拒绝短语（例如 `"Unauthorized"`、`"invalid credentials"`、`"unauthenticated"`、`"expired credentials"` 或 `"token revoked"`），GrantTrace 会将其归类为拒绝响应而非有效业务数据，从而可能使真实越权读取从 `CONFIRMED` 降为 `INCONCLUSIVE`（属于漏报，但不会变成 `SECURE`）。
 
 ## 配置语义校验与 IDE Schema 支持
 
