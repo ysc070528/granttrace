@@ -1,10 +1,10 @@
-# GrantTrace 2.8.1 Windows 便携包
+# GrantTrace 2.8.2 Windows 便携包
 
 [返回项目首页](../README.zh-CN.md)
 
-分发文件为 `GrantTrace-v2.8.1-Windows-x64.zip`。用户解压整个 ZIP 后双击
+分发文件为 `GrantTrace-v2.8.2-Windows-x64.zip`。用户解压整个 ZIP 后双击
 `Start-Demo.bat` 即可运行内置 demo，无需安装 Python 或修改系统 PATH。
-程序版本为 `GrantTrace 2.8.1`，包含默认英文 HTML 报告（支持 `--report-lang zh-CN`）、默认只读分类（`WRITE` / `READ` / `UNKNOWN`）、调用方凭据隔离、
+程序版本为 `GrantTrace 2.8.2`，包含默认英文 HTML 报告（支持 `--report-lang zh-CN`）、默认只读分类（`WRITE` / `READ` / `UNKNOWN`）、调用方凭据隔离、
 收紧后的拒绝证据标准、离线报告对比 `granttrace.exe diff` 以及可选的 CI 安全回归门禁
 （`--fail-on-*`），见 [对比两次扫描](advanced.md#对比两次扫描granttrace-diff)、
 [CI 安全回归门禁](ci-gate.zh-CN.md) 与 [CHANGELOG](../CHANGELOG.md)。
@@ -46,7 +46,7 @@ $version = .\dist\windows-build-env\Scripts\python.exe scripts/source_version.py
 - `dist/windows-portable-build.json`：记录源码 commit、工具版本、EXE / ZIP 大小与哈希。
 - `dist/windows-portable-verification.json`：记录实际验证结果，供维护者复核。
 
-验证时使用 ZIP 解压后的程序，确认 `--version` 输出 `GrantTrace 2.8.1`，
+验证时使用 ZIP 解压后的程序，确认 `--version` 输出 `GrantTrace 2.8.2`，
 `--help` 可用，内置 demo 能生成 HTML / JSON 报告，关闭本机服务并完整恢复数据；
 `diff` 能比较两次 demo 报告，门禁按条件返回退出码 0、1、2、3，来自报告的工作流命令标记在输出中被转义。
 每次重新构建后，维护者仍应在含空格和中文的目录人工双击 `Start-Demo.bat`，确认正常完成且报告可以打开。
