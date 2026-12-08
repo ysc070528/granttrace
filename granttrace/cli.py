@@ -17,7 +17,7 @@ from granttrace.config_scaffold import config_needs_input, write_config_scaffold
 from granttrace.config_validator import ConfigIssue, ConfigValidator
 from granttrace.env_refs import EnvironmentReferenceError, expand_identity_references, identity_references
 from granttrace.evidence import (
-    PROPERTY_EVIDENCE_LOCK, safe_diagnostic_value, sanitize_log_text, sanitize_property_record,
+    PROPERTY_EVIDENCE_LOCK, redact_credentials, safe_diagnostic_value, sanitize_log_text, sanitize_property_record,
     sanitize_text, sanitize_url,
 )
 from granttrace.models import parse_operation_key
@@ -136,7 +136,8 @@ def _add_arguments(parser: argparse.ArgumentParser, command: str) -> None:
               "the configuration for named operations; declared read-only POSTs need read_authorizations"))
     add(_RUN, "--write-endpoint", action="append", default=[], metavar="'PATCH /path'", help=argparse.SUPPRESS)
     add(_SCAN, "--include-sensitive-evidence", action="store_true",
-        help="Retain sensitive response fields in reports instead of redacting them")
+        help="Keep sensitive response evidence (business and personal data, query values) in the HTML and "
+             "JSON reports; the scanner's own credentials stay redacted. Store such reports access-controlled")
     add(_SCAN, "--fail-on-vuln", action="store_true", help="Exit 1 when a vulnerability is confirmed")
     add(_SCAN, "--fail-on-error", action="store_true",
         help=("Exit 2 on errors, inconclusive results, or no conclusive checks "
@@ -873,6 +874,11 @@ def _export_reports(args: argparse.Namespace, auditor: APISentinelAuditor, spec_
         report_findings = (list(auditor.findings) if not auditor.bopla_config else [
             _preserve_spec_metadata(item, sanitize_property_record(item, auditor.secret_values(), omit_responses=True))
             for item in auditor.findings])
+    # The evidence boundary already redacts the scanner's own credentials in both modes (issue #125);
+    # every report section that carries evidence is checked once more before it is written.
+    credentials = auditor.config_secret_values()
+    report_results = redact_credentials(report_results, credentials)
+    report_findings = redact_credentials(report_findings, credentials)
     _ensure_parent(args.output)
     reproduction_secrets = set(auditor.secret_values())
     for identity_name in auditor.identities:
@@ -898,9 +904,9 @@ def _export_reports(args: argparse.Namespace, auditor: APISentinelAuditor, spec_
         lang=args.report_lang,
     )
     report_target = _display_target(args, auditor)
-    report_rbac = auditor.rbac_matrix_record()
-    report_read_authorization = auditor.read_authorization_record()
-    report_isolation = auditor.identity_isolation_record()
+    report_rbac = redact_credentials(auditor.rbac_matrix_record(), credentials)
+    report_read_authorization = redact_credentials(auditor.read_authorization_record(), credentials)
+    report_isolation = redact_credentials(auditor.identity_isolation_record(), credentials)
     if not isinstance(report_isolation, dict):
         report_isolation = None
     SecurityReportGenerator.generate(
