@@ -51,23 +51,35 @@ fixes of `3.0.0` and changes nothing else; see the
   non-JSON body) and in evidence URLs when a credential-named parameter (for
   example `api_token`) was sent in the query. Without the option, base64
   echoes of a credential and the decoded `user:password` (and password) of an
-  HTTP Basic credential were also kept. Tokens (any scheme), authentication
-  headers (credential-like names, `apiKey` header schemes,
+  HTTP Basic credential were also kept. In both modes, the SHA-256 recorded
+  with each response (`sha256`) and the digest that replaced an omitted body
+  were taken over the raw response, so a report kept an unsalted digest of
+  every response that echoed a credential; for a short or predictable
+  response, such as one that echoes an HTTP Basic password, that digest lets a
+  low-entropy credential be confirmed offline. Tokens (any scheme),
+  authentication headers (credential-like names, `apiKey` header schemes,
   `auth_header_names`, every role header), session cookies and
   credential-named parameter and body values are now redacted in both modes
   in all of these forms, at the evidence boundary and once more by the report
-  writer; the option still keeps response bodies, personal data,
-  sensitive-looking fields and ordinary query values. The option's `--help`
+  writer, and both digests are taken after they are replaced; the option
+  still keeps response bodies, personal data, sensitive-looking fields and
+  ordinary query values. The option's `--help`
   and [docs/advanced.md](docs/advanced.md#报告隐私与---include-sensitive-evidence)
   now say what it keeps and how to store such reports.
   - **Affected versions:** `2.7.1`, `2.8.0` and `2.8.1` were measured
-    (published PyPI wheels and tagged sources); earlier releases with the
-    option are expected to behave the same, are not tested and get no fix.
+    (published PyPI wheels and tagged sources), for the clear-text forms and
+    for the digests; earlier releases with the option are expected to behave
+    the same, are not tested and get no fix.
   - **Compatibility impact:** reports written with the option show
     `[REDACTED]` where a configured credential was echoed, and
-    `api_token=%5BREDACTED%5D` style values in evidence URLs. Verdicts are
+    `api_token=%5BREDACTED%5D` style values in evidence URLs. The `sha256`
+    of a response that echoed a configured credential, and the digest of such
+    an omitted body, is now the digest of the redacted text: it no longer
+    matches the bytes received or earlier reports. A response without
+    credentials keeps the digest of the bytes received. Verdicts are
     unchanged. The sanitizer functions in `core.evidence` accept a
-    `credential_values` keyword, and `redact_credentials()` is new.
+    `credential_values` keyword, and `redact_credentials()` and
+    `evidence_body_sha256()` are new.
   - **Remaining limits:** base64 forms and the parts of an HTTP Basic
     credential are matched from 8 characters on; a credential the server
     hashes, encrypts, truncates or embeds in a larger encoded block is not

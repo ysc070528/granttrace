@@ -139,7 +139,8 @@ stored with access controls appropriate for the target data, since they are
 written with the process's default file permissions. The credentials GrantTrace
 itself sends (tokens, authentication headers, session cookies and credential
 parameters), and their URL, JSON, base64 and decoded HTTP Basic forms, are
-redacted from every report with or without the option (since 2.8.2); see
+redacted from every report with or without the option, and no report holds a
+digest of them or of a response that echoed them (since 2.8.2); see
 [report privacy](docs/advanced.md#报告隐私与---include-sensitive-evidence).
 
 Non-JSON/broken bodies are omitted by default and represented by hashes. URL
