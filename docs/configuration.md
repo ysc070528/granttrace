@@ -721,20 +721,30 @@ A static check cannot decide the following; confirm them yourself:
 - A denial is authorization evidence only when the server accepted that
   identity's credential. Collection BOLA, BFLA, the RBAC role probes and the
   Visitor's BOPLA field rules have no valid Visitor own-resource baseline in
-  the same batch. When the Visitor's or the role's request is answered with
-  401 (the server did not accept the credential: expired, revoked or
-  malformed), or with the same denial Anonymous received (the same status, and
-  the same body apart from per-request tracing members such as `request_id`,
-  `trace_id` and `timestamp`, which are ignored only in a clean JSON denial
-  body or an RFC 9457 problem detail), the result is `INCONCLUSIVE`
-  (`reason_category: missing_baseline`,
+  the same batch. When the Visitor's or the role's request is answered with an
+  explicit credential rejection — HTTP `401`, a JSON denial envelope carrying
+  business or status code `401` (such as `200 {"code": 401}` or
+  `200 {"code": 401, "message": "token expired"}`), a recognized complete
+  authentication-failure message (such as `"Token expired"`, `"invalid token"`,
+  `"Unauthenticated"`, `"Authentication credentials were not provided."`,
+  `"Token has been revoked"`, or `"令牌已过期"`), or an RFC 9457 problem detail
+  whose `title` is a recognized authentication-failure message — or with the
+  same denial Anonymous received (the same status, and the same body apart from
+  per-request tracing members such as `request_id`, `trace_id` and `timestamp`,
+  which are ignored only in a clean JSON denial body or an RFC 9457 problem
+  detail), the result is `INCONCLUSIVE` (`reason_category: missing_baseline`,
   `decision_evidence.subject_denied_with_401` or
-  `subject_denial_same_as_anonymous`), not `SECURE`. Object BOLA, BFLA on an
-  object operation and field rules with an own-resource baseline have a valid
-  own-resource baseline that shows the credential was accepted, which excuses
-  a non-401 denial equal to Anonymous's; but a cross-resource request answered
-  with 401 is `INCONCLUSIVE` (`subject_denied_with_401`) whatever its
-  own-resource baseline shows.
+  `subject_denial_same_as_anonymous`), not `SECURE`. For backward compatibility
+  (and to preserve the evidence-redaction allowlist), the legacy flag name
+  `decision_evidence.subject_denied_with_401` is reused for all recognized
+  credential rejections above and means "the credential was rejected", not
+  exclusively HTTP `401`. Object BOLA, BFLA on an object operation and field
+  rules with an own-resource baseline have a valid own-resource baseline that
+  shows the credential was accepted, which excuses a non-credential-rejection
+  denial equal to Anonymous's; but a cross-resource request answered with 401
+  is `INCONCLUSIVE` (`subject_denied_with_401`) whatever its own-resource
+  baseline shows, and the same applies to every other explicit
+  credential-rejection signal listed above.
 - The requests of a batch are sent in this order: Owner, the Visitor's
   cross-resource request, Anonymous, the Visitor's own-resource baseline. If
   the credential expires between the two Visitor requests, the own-resource
@@ -744,13 +754,31 @@ A static check cannot decide the following; confirm them yourself:
   endpoint does not check credentials at all (readable without
   authentication), or the token was not yet valid when the cross-resource
   request was sent.
-- Remaining limit: a server's denial of an expired credential that is neither
-  401 nor equal to what Anonymous received (for example, Anonymous gets 401 and
-  the expired credential a 403 with another body) is still taken as an
-  authorization denial; so is any non-401 denial when the batch has a valid
-  own-resource baseline. If an API returns the same denial to Anonymous and to
-  a valid identity without permission, the checks above without an
-  own-resource baseline can only be `INCONCLUSIVE`.
+- Remaining limits:
+  - Ambiguous or authorization-style credential rejections: if a server rejects
+    an expired or invalid credential using a response treated as an
+    authorization denial — such as an empty `403` body, `403 {}`, `Forbidden`,
+    `Unauthorized`, `Access denied`, or `未授权` — and that denial differs from
+    what Anonymous received (or occurs in a batch with a valid own-resource
+    baseline), GrantTrace still treats it as an authorization denial and may
+    conclude `SECURE`. Completely unrecognized `403` denial messages outside
+    GrantTrace's denial vocabulary (such as `"Session expired"` or
+    `"Login required"`) do not form a clean denial and instead yield
+    `INCONCLUSIVE` (safe against false `SECURE`, though without
+    `subject_denied_with_401`).
+  - Identical denials for Anonymous and forbidden identities: if an API returns
+    the same denial to Anonymous and to a valid identity without permission,
+    the checks above without an own-resource baseline can only be
+    `INCONCLUSIVE`.
+  - Possible false negatives on `2xx` business records: if a `2xx` response
+    carries an envelope-level field (`status`, `message`, `reason`, `detail`,
+    `description`, `msg`, or `error` at top level or inside a wrapper such as
+    `data`/`result`) whose complete value matches a recognized denial phrase
+    (such as `"Unauthorized"`, `"invalid credentials"`, `"unauthenticated"`,
+    `"expired credentials"`, or `"token revoked"`), GrantTrace classifies the
+    response as a denial rather than valid business data. A real unauthorized
+    read can therefore be downgraded from `CONFIRMED` to `INCONCLUSIVE` (a
+    false negative, though never `SECURE`).
 
 ## Semantic validation and IDE schema support
 

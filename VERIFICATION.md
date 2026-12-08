@@ -3,9 +3,27 @@
 Detailed historical release verification records are archived in
 [release verification history](docs/history/release-verification-history.md).
 
-## v2.8.1 pre-release acceptance - 2026-12-02
+## v3.0.0 release acceptance - TBD
 
-Status: **release candidate prepared on `release/v2.8.1`** (see [CHANGELOG.md](CHANGELOG.md) for the full 2.8.1 scope).
+Status: **pre-release candidate on `fix/credential-rejection-3.0.0`** (branched from `0fb0cd756fc8c6b464cef54ba296815c36f5a83c`; `v3.0.0` is not yet tagged or published; release date TBD; see [CHANGELOG.md](CHANGELOG.md) for the full 3.0.0 scope and the non-401 credential-rejection security fix).
+
+| Check | Result |
+|---|---|
+| Full regression suite (Python 3.10–3.14) | `pytest` on CPython 3.10.22, 3.11.18, 3.12.16, 3.13.18 and 3.14.5 in isolated clean checkouts (Windows x64): **2,091 passed, 1 skipped** (`tests/test_report_diff.py` POSIX `os.mkfifo` check), **0 failed**, **0 errors** across all 5 interpreters |
+| Test coverage (combined vs. branch-only) | Local `coverage.py` (`branch = true`, required combined minimum `fail_under = 80%`): combined statement+branch coverage (`coverage.py` `Cover`) **>92%** and pure branch-only coverage **~89%** across `granttrace`; authoritative remote CI `coverage.txt` figures (both combined statement+branch and pure branch-only) **PENDING** |
+| Static analysis & dependency audit | `ruff check .` (0 issues), `mypy` across 39 source files (0 issues), `pip-audit --strict` (0 known vulnerabilities) |
+| Acceptance scripts | All 8 script runs exited 0: `verify_pr42_adversarial.py`, `verify_pr43_integration.py`, `verify_authorization_coverage.py` (authoritative and `--generic-http`), `verify_business_scenarios.py`, `verify_examples.py`, `verify_ci_gate.py`, and `verify_install.py` |
+| Credential-rejection verification | Non-401 credential-rejection envelope/403 matrix: **0 of 12** false `SECURE` (down from 8 of 12); object-level BOLA with valid own-resource baseline reports `INCONCLUSIVE` for `200 {"code": 401}` and `403 "invalid token"` while preserving `SECURE` for `403 Forbidden`, `200 {"code": 403}` and `403 "insufficient permissions"`; expired-role CI gate (`granttrace diff --fail-on-new --fail-on-coverage-decrease`) exits **1** without reporting `RESOLVED` for both `soft401` and the `http401` control |
+| Wheel, `sdist`, fresh install & CLI smoke | Built wheel and `sdist` (`python -m build`) and passed `twine check --strict`; unpacked `sdist` outside the Git checkout passed `pytest`; fresh isolated virtual-environment wheel installs on Python 3.10 and 3.14 verified `granttrace --version` (`GrantTrace 3.0.0`), `granttrace demo` (verified rollback, restored mock database, stopped server), and explicit `--target` refusal on `granttrace scan` (`exit 2`) |
+| Remote CI (`GrantTrace CI`) on candidate commit | **PENDING** (remediation branch prepared locally; not pushed pending maintainer approval) |
+| Remote Windows portable workflow (`GrantTrace Windows portable`) | **PENDING** (CI automated build and `verify_windows_portable.py` on `windows-2025`; does not replace clean-host manual acceptance) |
+| CodeQL open alerts review | **PENDING** (maintainer to confirm `0` open alerts in the repository Security tab before tagging) |
+| Windows x64 portable ZIP clean-host acceptance | **PENDING** (maintainer to download the candidate `GrantTrace-v3.0.0-Windows-x64.zip`, verify SHA-256, extract, and run `Start-Demo.bat` on a clean Windows host per [docs/release-checklist.md](docs/release-checklist.md)) |
+
+## v2.8.1 release and pre-release acceptance - 2026-12-03
+
+Status: **published** ([GitHub Release `v2.8.1`](https://github.com/ysc070528/granttrace/releases/tag/v2.8.1) and [PyPI `granttrace 2.8.1`](https://pypi.org/project/granttrace/2.8.1/)).
+Release commit: `1709c279800292e90ac26a6de967260c940fa21a` on `main` (see [CHANGELOG.md](CHANGELOG.md) for the full 2.8.1 scope; published wheel and `sdist` match tag `v2.8.1` and the Windows x64 portable ZIP matches `SHA256SUMS.txt`). Pre-release acceptance recorded on 2026-12-02:
 
 | Check | Result |
 |---|---|

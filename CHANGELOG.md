@@ -1,6 +1,6 @@
 # Changelog
 
-## 3.0.0 - 2026-12-06
+## 3.0.0 - TBD
 
 GrantTrace now has one command per step (`init`, `validate`, `plan`, `scan`,
 `diff`, `demo`), a scan needs an explicit target, credentials can come from
@@ -8,7 +8,67 @@ environment variables, drf-spectacular read operations are recognized, and the
 repository is also a GitHub Action. All code lives in the `granttrace`
 package. From this release on, GrantTrace follows Semantic Versioning; see
 [CONTRIBUTING.md](CONTRIBUTING.md#versioning). Detection rules, verdicts and
-the report formats are unchanged apart from the read classification below.
+the report formats are unchanged apart from the read classification and
+credential-rejection handling below.
+
+### Security
+
+- **Non-401 credential-rejection signals no longer conclude `SECURE`.**
+  Previously (affecting `2.8.0` and `2.8.1`), only HTTP `401` or a denial
+  identical to Anonymous's was treated as an unaccepted credential. When a
+  target API rejected an expired, revoked or invalid Visitor or role
+  credential with an HTTP `200` JSON envelope carrying business code `401`
+  (for example `{"code": 401, "message": "token expired"}`) or an HTTP `403`
+  carrying an authentication-failure message (such as `"Token expired"` or
+  `"invalid token"`) that differed from Anonymous's denial, BFLA, RBAC,
+  Visitor BOPLA, non-object BOLA and object-level BOLA with a valid
+  own-resource baseline could report `SECURE`, allowing an expired role token
+  to make a previously confirmed RBAC finding appear `RESOLVED` in
+  `granttrace diff --fail-on-new --fail-on-coverage-decrease`.
+  Authentication-failure patterns and authorization-denial patterns are now
+  separated: explicit credential rejections (HTTP `401`, JSON denial envelope
+  business/status code `401`, and authentication-failure messages such as
+  token missing/invalid/expired/revoked, invalid/expired credentials,
+  authentication required/failed, and unauthenticated/not authenticated) are
+  always reported as `INCONCLUSIVE` (`reason_category: missing_baseline`,
+  `decision_evidence.subject_denied_with_401: true`) regardless of any
+  own-resource baseline. The legacy flag name `subject_denied_with_401` is
+  retained for backward compatibility (and evidence-redaction allowlist
+  stability) and means "the credential was rejected", not exclusively HTTP
+  `401`. Genuine authorization denials (`403 Forbidden`, `200 {"code": 403}`,
+  `insufficient permissions`, `access denied`,
+  `not authorized to access this resource`) continue to conclude `SECURE`
+  (note that bare `"Not authorized"` remains `INCONCLUSIVE`, as in prior
+  versions).
+  - **Affected historical versions:** `2.8.0`–`2.8.1`.
+  - **Compatibility impact:**
+    - Scans against APIs returning non-401 credential-rejection envelopes or
+      authentication-failure `403` bodies now report `INCONCLUSIVE` instead of
+      `SECURE` for affected checks; when comparing against earlier baseline
+      reports with `granttrace diff`, conclusive coverage may decrease until
+      valid credentials are supplied.
+    - When `Anonymous` receives one of the newly recognized
+      authentication-failure phrases (such as `"Unauthenticated"` or
+      `"Token has been revoked"`), some `BROKEN_AUTH` and `BOLA` checks (where
+      a valid Visitor receives a distinct authorization denial) move from
+      `INCONCLUSIVE` (or `LOW_SUSPICION`) to `SECURE` (`SECURE_ENFORCED` for
+      object BOLA).
+    - On `2xx` business responses, if an envelope-level field (`status`,
+      `message`, `reason`, `detail`, `description`, `msg`, or `error` at top
+      level or under a wrapper such as `data`/`result`) has an exact full-value
+      match to a newly added phrase (such as `"unauthenticated"`,
+      `"expired credentials"`, or `"token revoked"`), GrantTrace classifies it
+      as a denial rather than valid business data, which can downgrade a real
+      unauthorized exposure from `CONFIRMED` to `INCONCLUSIVE` (a known
+      pre-existing envelope-matching limitation widened by the new vocabulary,
+      tracked for `3.0.1`; it never reports `SECURE`).
+  - **Remaining limits:** If an API rejects an expired or invalid credential
+    with a response treated as an authorization denial (such as empty `403`,
+    `403 {}`, `Forbidden`, `Unauthorized`, `Access denied`, or `未授权`) that
+    differs from Anonymous's denial or occurs with a valid own-resource
+    baseline, it can still be treated as an authorization denial and may
+    conclude `SECURE`. Unrecognized `403` messages outside the denial
+    vocabulary remain `INCONCLUSIVE`.
 
 ### Upgrade notes
 
