@@ -126,13 +126,16 @@ class ReleaseEvidenceTests(unittest.TestCase):
         self.assertNotIn("123456789012", html)
         self.assertIn(REDACTED, html)
 
-    def test_actual_auditor_preserves_explicit_sensitive_opt_in(self):
+    def test_actual_auditor_opt_in_keeps_response_evidence_but_not_configured_cookies(self):
+        # The opt-in keeps response evidence, but never the session cookies the scanner itself
+        # sends (issue #125): sid and csrftoken are configured Cookie components.
         auditor = self.make_auditor(include_sensitive=True)
-        body = {"debug": "COOKIE_A_42", "other": "CSRF_A_42", "count": 3}
+        body = {"debug": "COOKIE_A_42", "other": "CSRF_A_42", "count": 3, "email": "owner@example.test"}
         evidence = {"owner": auditor._safe_body(HTTPResult(200, json.dumps(body)))}
         result = auditor._record_result({"method": "GET", "path": "/items/{id}"}, "BOLA",
                                         Verdict.SUSPICIOUS, "Offline boundary regression", evidence)
-        self.assertEqual(json.loads(result["evidence"]["owner"]["body"]), body)
+        self.assertEqual(json.loads(result["evidence"]["owner"]["body"]),
+                         {"debug": REDACTED, "other": REDACTED, "count": 3, "email": "owner@example.test"})
 
     def test_reserved_request_cookie_names_are_protected_at_actual_boundaries(self):
         auditor = self.make_auditor(owner_cookie="sid=COOKIE_A_42; path=PATH_AUTH_SECRET; domain=DOMAIN_AUTH_SECRET")

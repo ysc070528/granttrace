@@ -1,0 +1,372 @@
+"""Issue #125: the scanner's own credentials never reach a report, with or without the opt-in.
+
+``--include-sensitive-evidence`` keeps the business evidence a user asks to retain (response
+values, personal data, ordinary query values). It does not disclose the credentials GrantTrace
+itself was configured to send: tokens, HTTP Basic credentials, authentication headers (API key
+schemes and ``auth_header_names``), session cookies, credential-named parameters, and values read
+from environment references. A server may echo them in any shape, so every common encoding
+(URL, form, JSON escape, base64, decoded HTTP Basic, JSON number) is checked in every output of
+a real CLI scan: the HTML, JSON and SARIF reports, the console, and the outputs of ``granttrace
+diff``. Every value here is a synthetic marker sent only to a loopback server started by the test.
+"""
+
+from __future__ import annotations
+
+import base64
+import io
+import json
+import os
+import tempfile
+import threading
+import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
+from urllib.parse import parse_qs, quote, quote_plus, urlsplit
+
+from granttrace import cli
+from granttrace.auditor import APISentinelAuditor
+from granttrace.evidence import REDACTED, sanitize_body, sanitize_evidence, sanitize_text, sanitize_url
+from granttrace.models import HTTPResult, Verdict
+
+ENV_TICKET = "GRANTTRACE_TEST_VISITOR_TICKET"
+BASIC_USER, BASIC_PASSWORD = "visitor-user", "SYNTHETIC-basic-pass-3c7a9e1f"
+OWNER_TOKEN = "Bearer SYNTHETIC-owner+bearer/9f3e1a7c55d2="
+VISITOR_TOKEN = "Basic " + base64.b64encode(f"{BASIC_USER}:{BASIC_PASSWORD}".encode()).decode()
+ADMIN_TOKEN = "Bearer SYNTHETIC-admin+bearer/7c1f9e3b2d48="
+OWNER_KEY = "73190455128844213977"  # numeric: the API echoes it as a JSON number
+VISITOR_KEY = "SYNTHETIC-visitor-apikey+0d3a/6b1c8e5"
+ADMIN_KEY = "SYNTHETIC-admin-apikey+5e2b/1a9d7c3"
+COOKIES = {"owner": "SYNTHETIC-owner-session-03e9a0d6", "visitor": "SYNTHETIC-visitor-session-13e9a0d6",
+           "admin": "SYNTHETIC-admin-session-23e9a0d6"}
+TICKETS = {"owner": "SYNTHETIC-owner-ticket-55aa77bb", "visitor": "SYNTHETIC-visitor-ticket-11dd33ee",
+           "admin": "SYNTHETIC-admin-ticket-66bb88cc"}
+QUERY_TOKEN = "SYNTHETIC-query-api-token-0b4f7a2c"
+TOKENS = {"owner": OWNER_TOKEN, "visitor": VISITOR_TOKEN, "admin": ADMIN_TOKEN}
+KEYS = {"owner": OWNER_KEY, "visitor": VISITOR_KEY, "admin": ADMIN_KEY}
+
+# Business evidence the opt-in exists to keep (negative controls).
+BUSINESS = ("TAXPRIVATE-7001-business", "business-note-7001-keep", "tenant-acme-eu-01",
+            "business-export-row-keep", "alice.owner@example.test")
+
+
+def scheme_less(value: str) -> str:
+    return value.split(" ", 1)[1] if value.startswith(("Bearer ", "Basic ")) else value
+
+
+CREDENTIALS = {
+    **{f"{name} token": value for name, value in TOKENS.items()},
+    **{f"{name} token without scheme": scheme_less(value) for name, value in TOKENS.items()},
+    **{f"{name} API key": value for name, value in KEYS.items()},
+    **{f"{name} session cookie": value for name, value in COOKIES.items()},
+    **{f"{name} ticket header": value for name, value in TICKETS.items()},
+    "credential-named query parameter": QUERY_TOKEN,
+    "decoded HTTP Basic credentials": f"{BASIC_USER}:{BASIC_PASSWORD}",
+    "decoded HTTP Basic password": BASIC_PASSWORD,
+}
+
+
+def encoded_forms(value: str) -> dict[str, str]:
+    raw = value.encode("utf-8")
+    return {"raw": value, "url": quote(value, safe=""), "form": quote_plus(value, safe=""),
+            "json": json.dumps(value)[1:-1], "base64": base64.b64encode(raw).decode(),
+            "base64url": base64.urlsafe_b64encode(raw).decode(),
+            "base64 unpadded": base64.b64encode(raw).decode().rstrip("=")}
+
+
+def credential_leaks(outputs: dict[str, str]) -> list[str]:
+    return sorted({f"{output}: {label} ({form})"
+                   for output, text in outputs.items()
+                   for label, value in CREDENTIALS.items()
+                   for form, encoded in encoded_forms(value).items() if encoded in text})
+
+
+SPEC = {
+    "openapi": "3.0.3", "info": {"title": "credential echo", "version": "1"},
+    "components": {"securitySchemes": {
+        "Bearer": {"type": "http", "scheme": "bearer"}, "Basic": {"type": "http", "scheme": "basic"},
+        "Key": {"type": "apiKey", "in": "header", "name": "X-Api-Key"},
+        "Session": {"type": "apiKey", "in": "cookie", "name": "session"}}},
+    "security": [{"Bearer": [], "Key": [], "Session": []}, {"Basic": [], "Key": [], "Session": []}],
+    "paths": {
+        "/users/{id}": {"get": {"operationId": "getUser", "responses": {"200": {"description": "OK"}}, "parameters": [
+            {"name": "id", "in": "path", "required": True, "schema": {"type": "string"}},
+            {"name": "api_token", "in": "query", "required": True, "schema": {"type": "string"}},
+            {"name": "tenant", "in": "query", "required": True, "schema": {"type": "string"}}]}},
+        "/admin/export": {"get": {"operationId": "getAdminExport", "responses": {"200": {"description": "OK"}}}},
+    },
+}
+
+
+def identity(name: str, ticket: str, **extra):
+    entry = {"token": TOKENS[name], "headers": {"X-Api-Key": KEYS[name], "Cookie": f"session={COOKIES[name]}",
+                                                "X-Session-Ticket": ticket}}
+    entry.update(extra)
+    return entry
+
+
+CONFIG = {
+    "identities": {
+        "owner": identity("owner", TICKETS["owner"], id="7001", parameters={"id": "7001"},
+                          auth_header_names=["X-Session-Ticket"]),
+        # The visitor's ticket comes from an environment reference, resolved when the configuration loads.
+        "visitor": identity("visitor", "${" + ENV_TICKET + "}", id="7002", parameters={"id": "7002"},
+                            auth_header_names=["X-Session-Ticket"]),
+        "anonymous": {},
+        "roles": {"admin": identity("admin", TICKETS["admin"], role="administrator")},
+    },
+    "bola": {
+        "GET /users/{id}": {"resource_id_paths": ["id"], "private_data_paths": ["tax_id"]},
+        "GET /admin/export": {"required_role": "administrator", "owner_role": "administrator", "visitor_role": "user"},
+    },
+    "parameter_values": {"GET /users/{id}": {"common": {"api_token": QUERY_TOKEN, "tenant": "tenant-acme-eu-01"}}},
+}
+
+
+class EchoingAPI:
+    """A loopback API that echoes the caller's credentials in many shapes (worst case for redaction)."""
+
+    def __init__(self):
+        outer = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self):  # noqa: N802 (http.server API)
+                status, body, content_type = outer.answer(self.path, self.headers)
+                raw = body if isinstance(body, bytes) else json.dumps(body).encode()
+                self.send_response(status)
+                self.send_header("Content-Type", content_type)
+                self.send_header("Content-Length", str(len(raw)))
+                self.end_headers()
+                self.wfile.write(raw)
+
+            def log_message(self, *args):
+                return
+
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self.thread.start()
+        self.target = f"http://127.0.0.1:{self.server.server_port}"
+
+    def close(self):
+        self.server.shutdown()
+        self.server.server_close()
+        self.thread.join(5)
+
+    @staticmethod
+    def answer(raw_path, headers):
+        parts = urlsplit(raw_path)
+        auth, key, cookie = headers.get("Authorization"), headers.get("X-Api-Key"), headers.get("Cookie")
+        caller = next((name for name in TOKENS if auth == TOKENS[name] and key == KEYS[name]), None)
+        if caller is None:
+            return 401, {"error": "Unauthorized"}, "application/json"
+        bare = scheme_less(auth)
+        echo = {
+            "line": f"Authorization: {auth}; X-Api-Key: {key}; Cookie: {cookie}; "
+                    f"X-Session-Ticket: {headers.get('X-Session-Ticket')}",
+            "nested": {"level1": [{"level2": {"value": bare}}, {"cookie": cookie.partition("=")[2]}]},
+            "url": quote(bare, safe=""), "form": quote_plus(key, safe=""),
+            "b64": base64.b64encode(bare.encode()).decode(), "b64url": base64.urlsafe_b64encode(key.encode()).decode(),
+            "query": "api_token=" + ",".join(parse_qs(parts.query).get("api_token", [])),
+            "authorization_header": auth,
+        }
+        if auth.startswith("Basic "):
+            echo["decoded_basic"] = base64.b64decode(bare).decode()
+            echo["pw_echo"] = echo["decoded_basic"].partition(":")[2]
+        if key.isdigit():
+            echo["numeric_key"] = int(key)
+        if parts.path in ("/users/7001", "/users/7002"):
+            uid = parts.path.rsplit("/", 1)[1]
+            # Object-level flaw on purpose: the Visitor reads the Owner's record.
+            return 200, {"id": uid, "tax_id": f"TAXPRIVATE-{uid}-business", "note": f"business-note-{uid}-keep",
+                         "contact": "alice.owner@example.test", "debug": echo}, "application/json"
+        if parts.path == "/admin/export":
+            text = (f"caller={auth}\nkey={key}\ncookie={cookie}\n"
+                    f"b64={base64.b64encode(bare.encode()).decode()}\nrow business-export-row-keep\n")
+            if caller in ("owner", "admin"):
+                return 200, text.encode(), "text/plain"
+            return 403, ("forbidden for " + text).encode(), "text/plain"
+        return 404, {"error": "Not found"}, "application/json"
+
+
+class CliCredentialBoundaryTests(unittest.TestCase):
+    """Real CLI scans against the echoing API, default and opt-in."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.runs = {}
+        temporary = tempfile.TemporaryDirectory(prefix="granttrace-issue-125-")
+        cls.addClassCleanup(temporary.cleanup)
+        cls.folder = Path(temporary.name)
+        (cls.folder / "spec.json").write_text(json.dumps(SPEC), encoding="utf-8")
+        (cls.folder / "config.json").write_text(json.dumps(CONFIG), encoding="utf-8")
+        for mode, extra in (("default", []), ("opt-in", ["--include-sensitive-evidence"])):
+            out = cls.folder / mode
+            out.mkdir()
+            outputs, codes = {}, []
+            for scan in ("first", "second"):
+                api = EchoingAPI()
+                try:
+                    code, console = cls.call(["--spec", str(cls.folder / "spec.json"),
+                                              "--config", str(cls.folder / "config.json"),
+                                              "--target", api.target, "--delay", "0",
+                                              "--output", str(out / f"{scan}.html"),
+                                              "--export-json", str(out / f"{scan}.json"),
+                                              "--export-sarif", str(out / f"{scan}.sarif"), *extra])
+                finally:
+                    api.close()
+                codes.append(code)
+                outputs[f"{scan} console"] = console
+            summary, gh_output = out / "summary.md", out / "github-output.txt"
+            with patch.dict(os.environ, {"GITHUB_STEP_SUMMARY": str(summary), "GITHUB_OUTPUT": str(gh_output)}):
+                diff_code, diff_console = cls.call(["diff", str(out / "first.json"), str(out / "second.json"),
+                                                    "--export-json", str(out / "comparison.json"), "--github-actions"])
+            outputs["diff console"] = diff_console
+            for path in sorted(out.iterdir()):
+                outputs[path.name] = path.read_text(encoding="utf-8")
+            cls.runs[mode] = SimpleNamespace(codes=codes, diff_code=diff_code, outputs=outputs,
+                                             report=json.loads((out / "first.json").read_text(encoding="utf-8")))
+
+    @classmethod
+    def call(cls, arguments):
+        stdout, stderr = io.StringIO(), io.StringIO()
+        with patch.dict(os.environ, {ENV_TICKET: TICKETS["visitor"]}), redirect_stdout(stdout), redirect_stderr(stderr):
+            code = cli.main(arguments)
+        return code, stdout.getvalue() + stderr.getvalue()
+
+    def test_scans_complete_and_exercise_every_output(self):
+        for mode, run in self.runs.items():
+            with self.subTest(mode=mode):
+                self.assertEqual(run.codes, [0, 0], run.outputs["first console"])
+                self.assertEqual(run.diff_code, 0, run.outputs["diff console"])
+                for name in ("first.html", "first.json", "first.sarif", "comparison.json", "summary.md"):
+                    self.assertIn(name, run.outputs)
+                # The object-level flaw was found, so evidence bodies with every echo are in the reports.
+                self.assertIn(("BOLA", "GET /users/{id}", "CONFIRMED"),
+                              {(r["check"], r["endpoint"], r["verdict"]) for r in run.report["results"]})
+
+    def test_default_reports_disclose_no_configured_credential_in_any_encoding(self):
+        self.assertEqual(credential_leaks(self.runs["default"].outputs), [])
+
+    def test_opt_in_reports_disclose_no_configured_credential_in_any_encoding(self):
+        self.assertEqual(credential_leaks(self.runs["opt-in"].outputs), [])
+
+    def test_opt_in_still_keeps_business_evidence(self):
+        reports = self.runs["opt-in"].outputs["first.json"] + self.runs["opt-in"].outputs["first.html"]
+        for value in BUSINESS:
+            with self.subTest(value=value):
+                self.assertIn(value, reports)
+
+    def test_opt_in_keeps_the_query_and_response_around_a_redacted_credential(self):
+        report = self.runs["opt-in"].report
+        bola = next(r for r in report["results"] if r["check"] == "BOLA" and r["endpoint"] == "GET /users/{id}")
+        url = bola["evidence"]["target_url"]
+        self.assertIn("tenant=tenant-acme-eu-01", url)
+        self.assertIn("api_token=" + quote(REDACTED, safe=""), url)
+        body = json.loads(bola["evidence"]["owner"]["body"])
+        self.assertEqual(body["tax_id"], "TAXPRIVATE-7001-business")
+        self.assertEqual(body["debug"]["numeric_key"], REDACTED)
+        self.assertEqual(body["debug"]["nested"]["level1"][0]["level2"]["value"], REDACTED)
+
+    def test_default_and_opt_in_reach_the_same_verdicts(self):
+        verdicts = {mode: sorted((r["check"], r["endpoint"], r["verdict"]) for r in run.report["results"])
+                    for mode, run in self.runs.items()}
+        self.assertEqual(verdicts["default"], verdicts["opt-in"])
+
+
+class EvidenceBoundaryTests(unittest.TestCase):
+    """The sanitizer contract behind the reports."""
+
+    def test_base64_echoes_of_a_credential_are_redacted_by_default(self):
+        bare = "SYNTHETIC-b64+token/value="
+        raw = bare.encode()
+        body = {"b64": base64.b64encode(raw).decode(), "b64url": base64.urlsafe_b64encode(raw).decode(),
+                "unpadded": base64.b64encode(raw).decode().rstrip("="), "count": 3}
+        safe = json.loads(sanitize_body(json.dumps(body), secret_values=["Bearer " + bare]))
+        self.assertEqual(safe, {"b64": REDACTED, "b64url": REDACTED, "unpadded": REDACTED, "count": 3})
+
+    def test_decoded_basic_credentials_are_redacted_by_default(self):
+        # Neutral keys: the value itself must be recognised, not a sensitive-looking key name.
+        safe = sanitize_evidence({"pair": f"{BASIC_USER}:{BASIC_PASSWORD}", "pw_echo": BASIC_PASSWORD,
+                                  "user": BASIC_USER}, secret_values=[VISITOR_TOKEN])
+        self.assertEqual(safe, {"pair": REDACTED, "pw_echo": REDACTED, "user": BASIC_USER})
+
+    def test_derived_forms_need_eight_characters(self):
+        # A short configured value is still redacted as configured; its base64 form and a short
+        # Basic password are not matched, so ordinary text that happens to equal them survives.
+        short_basic = "Basic " + base64.b64encode(b"svc:pw12").decode()
+        safe = sanitize_evidence({"configured": "abcdef", "b64_of_short": "YWJjZGVm", "short_value": "pw12"},
+                                 secret_values=["abcdef", short_basic])
+        self.assertEqual(safe, {"configured": REDACTED, "b64_of_short": "YWJjZGVm", "short_value": "pw12"})
+
+    def test_opt_in_redacts_credentials_and_keeps_everything_else(self):
+        credential = "SYNTHETIC-opt-in+credential/42="
+        number = "123456789012345"
+        body = {"echo": credential, "url": quote(credential, safe=""), "form": quote_plus(credential, safe=""),
+                "b64": base64.b64encode(credential.encode()).decode(), "nested": [{"deep": {"v": credential}}],
+                "number": int(number), "email": "alice@example.test", "token": "business-token-label",
+                "secret_note": "business value under a sensitive-looking key", "count": 3}
+        safe = json.loads(sanitize_body(json.dumps(body), include_sensitive=True,
+                                        secret_values=["alice@example.test"], credential_values=[credential, number]))
+        self.assertEqual(safe, {**body, "echo": REDACTED, "url": REDACTED, "form": REDACTED, "b64": REDACTED,
+                                "nested": [{"deep": {"v": REDACTED}}], "number": REDACTED})
+
+    def test_opt_in_redacts_credentials_in_text_bodies_and_json_strings(self):
+        credential = "SYNTHETIC-text+credential/43="
+        text = f"caller={credential}\nrow business-row-keep\n"
+        self.assertEqual(sanitize_body(text, include_sensitive=True, credential_values=[credential]),
+                         f"caller={REDACTED}\nrow business-row-keep\n")
+        self.assertEqual(sanitize_body(json.dumps("Bearer " + credential), include_sensitive=True,
+                                       credential_values=["Bearer " + credential]), json.dumps(REDACTED))
+        self.assertEqual(sanitize_text(f"see https://api.test/x?k={quote(credential, safe='')}&page=2",
+                                       include_sensitive=True, credential_values=[credential]),
+                         f"see https://api.test/x?k={quote(REDACTED, safe='')}&page=2")
+
+    def test_opt_in_url_keeps_ordinary_query_values_and_redacts_credentials(self):
+        credential = "SYNTHETIC-url+credential/44="
+        url = f"https://api.test/v1/{quote(credential, safe='')}/items?api_token={quote_plus(credential)}&page=2&q=a+b"
+        safe = sanitize_url(url, include_sensitive=True, credential_values=[credential])
+        self.assertEqual(safe, f"https://api.test/v1/{REDACTED}/items?api_token={quote(REDACTED, safe='')}&page=2&q=a+b")
+        self.assertEqual(sanitize_url("https://api.test/v1/items?page=2&q=a+b", include_sensitive=True,
+                                      credential_values=[credential]), "https://api.test/v1/items?page=2&q=a+b")
+
+    def test_opt_in_without_credentials_keeps_its_earlier_contract(self):
+        body = {"echo": "known-business-secret-value", "count": 3}
+        self.assertEqual(json.loads(sanitize_body(json.dumps(body), include_sensitive=True,
+                                                  secret_values=["known-business-secret-value"])), body)
+
+
+class ReportWriterGuardTests(unittest.TestCase):
+    """The report writer removes configured credentials even from a record that kept one."""
+
+    def test_report_writer_redacts_a_configured_credential_left_in_a_record(self):
+        spec = Path(__file__).resolve().parents[1] / "examples" / "mock-server" / "openapi.json"
+        auditor = APISentinelAuditor(
+            spec_path=str(spec), target_base_url="http://127.0.0.1:8080", request_delay=0,
+            include_sensitive_evidence=True,
+            identities_config={"owner": {"id": "1001", "token": OWNER_TOKEN, "parameters": {"user_id": "1001"}},
+                               "visitor": {"id": "1002", "token": ADMIN_TOKEN, "parameters": {"user_id": "1002"}},
+                               "anonymous": {"id": None, "parameters": {}}})
+        auditor._record_result({"method": "GET", "path": "/items/{id}"}, "BOLA", Verdict.SUSPICIOUS,
+                               "Offline guard regression",
+                               {"owner": auditor._safe_body(HTTPResult(200, json.dumps({"count": 3})))})
+        # A future evidence path that forgot the credential boundary would leave a record like this.
+        auditor.results[0]["evidence"]["late_note"] = "echo " + scheme_less(OWNER_TOKEN) + " business-kept"
+        with tempfile.TemporaryDirectory() as directory:
+            folder = Path(directory)
+            args = SimpleNamespace(output=str(folder / "r.html"), export_json=str(folder / "r.json"),
+                                   export_sarif=None, report_lang="en", insecure=False,
+                                   target="http://127.0.0.1:8080")
+            with redirect_stdout(io.StringIO()):
+                cli._export_reports(args, auditor, str(spec), 0.0)
+            outputs = {name: (folder / name).read_text(encoding="utf-8") for name in ("r.html", "r.json")}
+        for name, text in outputs.items():
+            with self.subTest(output=name):
+                self.assertNotIn(scheme_less(OWNER_TOKEN), text)
+                self.assertNotIn(json.dumps(scheme_less(OWNER_TOKEN))[1:-1], text)
+                self.assertIn("business-kept", text)
+
+
+if __name__ == "__main__":
+    unittest.main()
