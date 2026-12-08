@@ -12,7 +12,7 @@ python scripts/verify_examples.py --update-examples
 
 该脚本会先验证针对内置 mock 靶场的只读与主动模式 JSON/YAML CLI 扫描，随后运行一次全新的 `granttrace demo` 并将生成的报告复制到本目录。若仓库中已提交的示例报告与最新 `granttrace demo` 输出不一致，`tests/test_committed_examples.py` 会直接报错拦截。
 
-当前这两份示例报告由 2.8.1 内置 demo 生成，报告内声明版本号为 `2.8.1`；自 2.8.0 以来的变更详见 [CHANGELOG.md](../CHANGELOG.md)。生成时未设置 `GRANTTRACE_COMPARISON_KEY`，因此 JSON 报告中不含 `comparison_context`。演示检查项按完成先后顺序写入，不同运行间的排列顺序可能略有差异；JSON 中记录了生成的 UTC 时间，且回环端口由系统当次动态分配，因此目标地址并非固定端口。
+当前这两份示例报告由 2.8.2 内置 demo 生成，报告内声明版本号为 `2.8.2`；自 2.8.1 以来的变更详见 [CHANGELOG.md](../CHANGELOG.md)。生成时未设置 `GRANTTRACE_COMPARISON_KEY`，因此 JSON 报告中不含 `comparison_context`。演示检查项按完成先后顺序写入，不同运行间的排列顺序可能略有差异；JSON 中记录了生成的 UTC 时间，且回环端口由系统当次动态分配，因此目标地址并非固定端口。
 
 预期的汇总指标如下：
 

@@ -1,8 +1,8 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "$id": "urn:granttrace:schema:config:2.8.1",
+  "$id": "urn:granttrace:schema:config:2.8.2",
   "title": "GrantTrace Configuration Schema",
-  "description": "JSON Schema specification for GrantTrace 2.8.1 read-only authorization, identity isolation, BOPLA and mass-assignment auditing configuration.",
+  "description": "JSON Schema specification for GrantTrace 2.8.2 read-only authorization, identity isolation, BOPLA and mass-assignment auditing configuration.",
   "type": "object",
   "additionalProperties": false,
   "properties": {

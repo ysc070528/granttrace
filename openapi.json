@@ -3,7 +3,7 @@
   "info": {
     "title": "Enterprise Cloud Core Platform API",
     "description": "工业级生产环境微服务 API 架构契约规范，包含多级嵌套与 $ref 结构引用",
-    "version": "2.8.1"
+    "version": "2.8.2"
   },
   "servers": [
     {"url": "http://127.0.0.1:8080", "description": "Local Testing Service"}

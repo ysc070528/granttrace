@@ -1,5 +1,81 @@
 # Changelog
 
+## 2.8.2 - TBD
+
+Security maintenance release for the `2.8.x` line. It backports two security
+fixes of `3.0.0` and changes nothing else; see the
+[2.8.x security maintenance policy](SECURITY.md#28x-security-maintenance).
+
+### Security
+
+- **Non-401 credential-rejection signals no longer conclude `SECURE`.**
+  Previously, only HTTP `401` or a denial identical to Anonymous's was treated
+  as an unaccepted credential. When a target API rejected an expired, revoked
+  or invalid Visitor or role credential with an HTTP `200` JSON envelope
+  carrying business code `401` (for example
+  `{"code": 401, "message": "token expired"}`) or an HTTP `403` carrying an
+  authentication-failure message (such as `"Token expired"` or
+  `"invalid token"`) that differed from Anonymous's denial, BFLA, RBAC,
+  Visitor BOPLA, non-object BOLA and object-level BOLA with a valid
+  own-resource baseline could report `SECURE`, and an expired role token
+  could make a previously confirmed RBAC finding appear `RESOLVED` in
+  `granttrace diff`. Explicit credential rejections (HTTP `401`, JSON denial
+  envelope business/status code `401`, and authentication-failure messages
+  such as token missing/invalid/expired/revoked, invalid/expired credentials,
+  authentication required/failed, and unauthenticated/not authenticated) are
+  now always reported as `INCONCLUSIVE` (`reason_category: missing_baseline`,
+  `decision_evidence.subject_denied_with_401: true`). The flag keeps its name
+  for compatibility and means "the credential was rejected". Genuine
+  authorization denials (`403 Forbidden`, `200 {"code": 403}`,
+  `insufficient permissions`, `access denied`,
+  `not authorized to access this resource`) still conclude `SECURE`.
+  - **Affected versions:** `2.8.0` and `2.8.1`.
+  - **Compatibility impact:** affected checks against such APIs report
+    `INCONCLUSIVE` instead of `SECURE`, so conclusive coverage in
+    `granttrace diff` may decrease until valid credentials are supplied. When
+    Anonymous receives one of the newly recognized authentication-failure
+    phrases, some `BROKEN_AUTH` and `BOLA` checks can move from
+    `INCONCLUSIVE` to `SECURE`. A `2xx` business response whose envelope field
+    equals one of the new phrases exactly is treated as a denial, which can
+    turn a `CONFIRMED` exposure into `INCONCLUSIVE` (never `SECURE`).
+  - **Remaining limits:** a credential rejection that looks like an
+    authorization denial (such as an empty `403`, `Forbidden`,
+    `Unauthorized` or `Access denied`) and differs from Anonymous's denial can
+    still conclude `SECURE`.
+- **The scanner's own credentials no longer reach reports, with or without
+  `--include-sensitive-evidence` ([#125](https://github.com/ysc070528/granttrace/issues/125)).**
+  Previously, with `--include-sensitive-evidence`, the HTML and JSON reports
+  kept the credentials GrantTrace was configured to send wherever they
+  appeared: echoed by the server in response bodies (raw, URL- or
+  form-encoded, JSON-escaped, base64, nested, as a JSON number or in a
+  non-JSON body) and in evidence URLs when a credential-named parameter (for
+  example `api_token`) was sent in the query. Without the option, base64
+  echoes of a credential and the decoded `user:password` (and password) of an
+  HTTP Basic credential were also kept. Tokens (any scheme), authentication
+  headers (credential-like names, `apiKey` header schemes,
+  `auth_header_names`, every role header), session cookies and
+  credential-named parameter and body values are now redacted in both modes
+  in all of these forms, at the evidence boundary and once more by the report
+  writer; the option still keeps response bodies, personal data,
+  sensitive-looking fields and ordinary query values. The option's `--help`
+  and [docs/advanced.md](docs/advanced.md#报告隐私与---include-sensitive-evidence)
+  now say what it keeps and how to store such reports.
+  - **Affected versions:** `2.7.1`, `2.8.0` and `2.8.1` were measured
+    (published PyPI wheels and tagged sources); earlier releases with the
+    option are expected to behave the same, are not tested and get no fix.
+  - **Compatibility impact:** reports written with the option show
+    `[REDACTED]` where a configured credential was echoed, and
+    `api_token=%5BREDACTED%5D` style values in evidence URLs. Verdicts are
+    unchanged. The sanitizer functions in `core.evidence` accept a
+    `credential_values` keyword, and `redact_credentials()` is new.
+  - **Remaining limits:** base64 forms and the parts of an HTTP Basic
+    credential are matched from 8 characters on; a credential the server
+    hashes, encrypts, truncates or embeds in a larger encoded block is not
+    recognised; a configured value whose name does not identify a credential
+    (such as `tenant` or `signature`) is business data and is kept with the
+    option. Reports written with the option by earlier releases can contain
+    credentials in clear text: delete them or rotate those credentials.
+
 ## 2.8.1 - 2026-12-02
 
 ### Added

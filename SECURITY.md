@@ -6,8 +6,30 @@
 
 | Version | Supported |
 |---|---|
-| `2.8.x` | Supported |
+| `3.0.x` | Supported |
+| `2.8.x` | Security fixes only, until 2027-06-30 |
 | `< 2.8` | Unsupported |
+
+### 2.8.x security maintenance
+
+- **Scope.** A `2.8.y` patch release fixes only security defects of GrantTrace
+  itself that affect a published `2.8.x` release: a result that can conclude
+  `SECURE` (or `RESOLVED` in `granttrace diff`) without authorization evidence,
+  a configured credential or redacted evidence written to a report or the
+  console, or a request the read-only request policy should have refused.
+  Each fix is the smallest backport of the `3.x` fix with its regression
+  tests. No features, commands, configuration keys, package layout changes or
+  other `3.x` behaviour changes are backported, and other bugs are fixed in
+  `3.x` only.
+- **Release.** A `2.8.y` release is published like any release (Git tag,
+  GitHub Release with the Windows portable ZIP, PyPI), with a changelog entry
+  naming the affected versions.
+- **End of support.** After 2027-06-30 no further `2.8.x` release is made,
+  and reports about `2.8.x` are answered with the `3.x` fix. The date can be
+  extended, not brought forward. Upgrade to `3.0.x`
+  ([upgrade notes](https://github.com/ysc070528/granttrace/blob/main/docs/advanced.md#upgrading-from-2x-to-30)); until then,
+  use the latest `2.8.y`.
+- Releases before `2.8.0` get no fixes: upgrade.
 
 ## Reporting a Vulnerability
 
@@ -111,8 +133,14 @@ test credentials are not forwarded to untrusted local proxies unless
 
 Reports contain minimized and redacted evidence by default, and HTML reports
 embed a strict offline `Content-Security-Policy` (`default-src 'none'`). The
-`--include-sensitive-evidence` option should be used only when the report will
-be stored with access controls appropriate for the target data.
+`--include-sensitive-evidence` option keeps response bodies, personal data and
+query values in the HTML and JSON reports; use it only when the reports will be
+stored with access controls appropriate for the target data, since they are
+written with the process's default file permissions. The credentials GrantTrace
+itself sends (tokens, authentication headers, session cookies and credential
+parameters), and their URL, JSON, base64 and decoded HTTP Basic forms, are
+redacted from every report with or without the option (since 2.8.2); see
+[report privacy](docs/advanced.md#报告隐私与---include-sensitive-evidence).
 
 Non-JSON/broken bodies are omitted by default and represented by hashes. URL
 query values, known credentials and common secret fields are sanitized at result
