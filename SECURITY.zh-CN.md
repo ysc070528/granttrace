@@ -48,6 +48,6 @@ GET 与 HEAD 仅在文档化操作的 `operationId` 携带读取证据（以读�
 
 TLS 证书校验默认开启；仅在受控隔离测试环境中才可使用 `--insecure`。明文 HTTP 仅对本机回环目标自动放行，其他 HTTP 目标必须显式传入 `--allow-http`。默认忽略环境变量中的 `HTTP_PROXY` / `HTTPS_PROXY`，避免测试凭据意外经由本机代理转发，仅在显式传入 `--trust-env-proxy` 时才读取环境代理。
 
-报告默认输出最小化并脱敏后的证据，HTML 报告内嵌严格的离线 `Content-Security-Policy`（`default-src 'none'`）。`--include-sensitive-evidence` 会在 HTML 和 JSON 报告中保留响应正文、个人数据和查询值；报告以进程默认的文件权限写入，因此仅当报告存储位置具备与目标业务数据相匹配的访问控制时才应使用该选项。GrantTrace 自身发送的凭据（令牌、认证头、会话 Cookie、凭据参数和 `${NAME}` 取值）及其 URL、JSON、base64 和 HTTP Basic 解码形式，无论是否开启该选项都会从所有报告中脱敏，见[报告隐私](docs/advanced.zh-CN.md#报告隐私与---include-sensitive-evidence)。
+报告默认输出最小化并脱敏后的证据，HTML 报告内嵌严格的离线 `Content-Security-Policy`（`default-src 'none'`）。`--include-sensitive-evidence` 会在 HTML 和 JSON 报告中保留响应正文、个人数据和查询值；报告以进程默认的文件权限写入，因此仅当报告存储位置具备与目标业务数据相匹配的访问控制时才应使用该选项。GrantTrace 自身发送的凭据（令牌、认证头、会话 Cookie、凭据参数和 `${NAME}` 取值）及其 URL、JSON、base64 和 HTTP Basic 解码形式，无论是否开启该选项都会从所有报告中脱敏，报告中也不会出现它们或回显它们的响应的摘要，见[报告隐私](docs/advanced.zh-CN.md#报告隐私与---include-sensitive-evidence)。
 
 非 JSON 或损坏的响应体默认省略原文并仅保留哈希摘要。URL 查询参数值、已知认证凭据与常见敏感字段会在结果边界自动脱敏；但这并非通用 PII 识别器——任意自由文本、路径标识符或未命名的业务私有字段仍可能保留在证据摘要中，因此请同样妥善保管脱敏后的报告。
