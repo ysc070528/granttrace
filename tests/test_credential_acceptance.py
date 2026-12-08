@@ -23,6 +23,7 @@ import copy
 import io
 import json
 import os
+import shutil
 import tempfile
 import threading
 import unittest
@@ -147,6 +148,7 @@ class CredentialScan(unittest.TestCase):
 
     def setUp(self) -> None:
         self.folder = Path(tempfile.mkdtemp(prefix="gt-credential-"))
+        self.addCleanup(shutil.rmtree, self.folder, ignore_errors=True)
         self.anonymous_answer: Tuple[int, Dict[str, Any]] = UNAUTHORIZED
         self.forbidden_answer: Tuple[int, Dict[str, Any]] = FORBIDDEN
         # Identities whose credential the server no longer accepts, and its answer to them.
@@ -256,6 +258,14 @@ class RejectedCredentialTests(CredentialScan):
                 UNAUTHORIZED,
                 (200, {"code": 401, "message": "token expired"}),
             ),
+            "200 bare code 401 (anon 401)": (
+                UNAUTHORIZED,
+                (200, {"code": 401}),
+            ),
+            "200 code 401 with authz message (anon 401)": (
+                UNAUTHORIZED,
+                (200, {"code": 401, "message": "Access denied"}),
+            ),
             "200 envelope code 401 token missing vs expired": (
                 (200, {"code": 401, "message": "token missing"}),
                 (200, {"code": 401, "message": "token expired"}),
@@ -286,6 +296,8 @@ class RejectedCredentialTests(CredentialScan):
     def test_non_401_credential_rejection_records_flag_and_missing_baseline(self) -> None:
         cases = {
             "200 code 401": (UNAUTHORIZED, (200, {"code": 401, "message": "token expired"})),
+            "200 bare code 401": (UNAUTHORIZED, (200, {"code": 401})),
+            "200 code 401 Access denied": (UNAUTHORIZED, (200, {"code": 401, "message": "Access denied"})),
             "403 token expired": (UNAUTHORIZED, (403, {"error": "Token expired"})),
             "403 invalid token": (DRF_NOT_AUTHENTICATED, (403, {"message": "invalid token"})),
             "403 token revoked": (UNAUTHORIZED, (403, {"error": "Token has been revoked"})),
@@ -408,6 +420,8 @@ class AcceptedCredentialTests(CredentialScan):
         # response (JSON envelope code 401 or authentication-failure text on 403) must conclude INCONCLUSIVE.
         cases = {
             "200 code 401 token expired": (200, {"code": 401, "message": "token expired"}),
+            "200 bare code 401": (200, {"code": 401}),
+            "200 code 401 Access denied": (200, {"code": 401, "message": "Access denied"}),
             "403 invalid token": (403, {"message": "invalid token"}),
             "403 Token expired": (403, {"error": "Token expired"}),
             "403 DRF credentials not provided": DRF_NOT_AUTHENTICATED,
@@ -706,7 +720,14 @@ class SameDenialTests(unittest.TestCase):
         }
         for label, (subject, anonymous) in cases.items():
             with self.subTest(case=label):
+                self.assertFalse(AuthorizationEvidence.same_denial(subject, anonymous))
                 self.assertIsNone(AuthorizationEvidence.unaccepted_credential(subject, anonymous))
+        # Direct same_denial() check on the original unswapped DRF pair (where unaccepted_credential
+        # returns subject_denied_with_401 because the subject message itself signals credential rejection).
+        self.assertFalse(AuthorizationEvidence.same_denial(
+            self.result(403, {"detail": "Authentication credentials were not provided.", "request_id": "req-1"}),
+            self.result(403, {"detail": "You do not have permission to access this resource.", "request_id": "req-2"}),
+        ))
         self.assertIsNone(AuthorizationEvidence.unaccepted_credential(self.result(403, {"error": "Forbidden"}), None))
 
     def test_without_tracing_removes_only_tracing_values(self) -> None:
@@ -872,6 +893,20 @@ class EvaluatorTests(unittest.TestCase):
                 self.assertEqual(uncontrolled["verdict"], Verdict.INCONCLUSIVE)
                 self.assertFalse(uncontrolled["evidence"]["comparison_valid"])
                 self.assertIn("accepted_credential_baseline", uncontrolled["evidence"]["missing_evidence"])
+                for rejected_label, rejected_answer in (
+                    ("403 Token expired", (403, {"error": "Token expired"})),
+                    ("200 bare code 401", (200, {"code": 401})),
+                    ("200 code 401 token expired", (200, {"code": 401, "message": "token expired"})),
+                ):
+                    with self.subTest(rejected=rejected_label):
+                        cred_rejected = BOPLAEvidence.evaluate(
+                            owner, self.result(rejected_answer), policy=policy, field=field, identity="visitor",
+                            visitor_self=None, anonymous=bad_anon,
+                        )
+                        self.assertEqual(cred_rejected["verdict"], Verdict.INCONCLUSIVE, cred_rejected["reason"])
+                        self.assertIs(cred_rejected["evidence"].get("subject_denied_with_401"), True)
+                        self.assertTrue(cred_rejected["evidence"]["comparison_valid"])
+                        self.assertIn("accepted_credential_baseline", cred_rejected["evidence"]["missing_evidence"])
                 with_self = BOPLAEvidence.evaluate(
                     owner, self.result(FORBIDDEN), policy=policy, field=field, identity="visitor",
                     visitor_self=own, anonymous=bad_anon,
