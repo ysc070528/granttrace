@@ -12,15 +12,20 @@ This candidate is based on `v2.8.1` (`1709c279800292e90ac26a6de967260c940fa21a`)
 It backports two `3.0.0` security fixes and changes nothing else:
 
 - non-401 credential rejections no longer conclude `SECURE`;
-- the scanner's own credentials, and digests of responses that echo them, no
-  longer reach reports, with or without `--include-sensitive-evidence`
-  ([#125](https://github.com/ysc070528/granttrace/issues/125)).
+- reports and the digests they record leave out the scanner's own credentials
+  in the echo forms that the report privacy section of
+  [docs/advanced.md](docs/advanced.md#报告隐私与---include-sensitive-evidence)
+  lists, with or without `--include-sensitive-evidence`, within the limits
+  listed there ([#125](https://github.com/ysc070528/granttrace/issues/125)).
+  Reports remain sensitive.
 
 See [CHANGELOG.md](CHANGELOG.md) and the
 [2.8.x security maintenance policy](SECURITY.md#28x-security-maintenance).
 
-The results below are for `aaf4d62dce81bf7bd66a9065cb6fae59dd2c15ce`. The
-commit that adds this record changes only this file.
+The results below are for `a9ba07ff322ba3019009b39b47a1d2a801dc6adb` unless a
+row names another commit. The next commit, `8e0c3d04b29ab456a5360cfc4ea983230dc98531`,
+changes only the wording of the #125 entry in `CHANGELOG.md`, and the commit
+that adds this record changes only this file.
 
 Status legend:
 
@@ -32,17 +37,17 @@ Status legend:
 | Check | Status | Result |
 |---|---|---|
 | Affected published versions | Verified | The same probes were run against tags `v2.8.0` and `v2.8.1` and against the wheels downloaded from PyPI. Non-401 credential rejections: 10 of 23 invariants hold; 8 of 12 credential-rejection signals conclude `SECURE`. Issue #125: configured credentials are written 48 times by default and 244 times with `--include-sensitive-evidence`, plus 56 digests of credential-echoing responses in each mode |
-| Full regression suite, local | Verified | Fresh clones on Linux, CPython 3.9.25, 3.12.3 and 3.14.6, matching the `test.yml` matrix of this line. On each: `unittest` 2,070 tests OK; `pytest` 2,070 passed (25,522 subtests on 3.12 and 3.14; the pytest available for 3.9 does not count subtests); 0 failed; 0 skipped |
-| Test coverage | Verified | `coverage.py` over `unittest` (`branch = true`; required minimum 80%): combined statement+branch **92.18%** on 3.9 and **92.32%** on 3.12 and 3.14; statements **93.75–93.86%**; branches only **89.00–89.21%** (of 6,210) |
-| Static analysis and dependency audit | Verified | `ruff check .` (ruff 0.17.6): 0 issues. `mypy` (2.4.1): 0 issues in 37 source files. `pip-audit --strict` (2.10.1): 0 known vulnerabilities (`pyyaml` 6.0.4) |
-| Acceptance scripts | Verified | On every interpreter, these exited 0: `verify_pr42_adversarial.py`; `verify_pr43_integration.py`; `verify_authorization_coverage.py` (authoritative and `--generic-http`); `verify_business_scenarios.py`; `verify_examples.py`; `verify_ci_gate.py`; the `granttrace diff` gate. `verify_install.py` exited 0 with the standalone CPython 3.9. It builds with the interpreter's own setuptools, so on Debian's system 3.12 (setuptools 68.1.2, which cannot read the PEP 639 `license` field) and on the standalone 3.14 (no setuptools) it stopped before its checks. It exited 0 when rerun from the 3.12 job's virtual environment, and with a private copy of the 3.14 interpreter with setuptools installed |
-| Regression tests first | Verified | Each fix's tests were committed before the fix and failed on the code without it. Credential rejections: 2 tests and 227 subtests failed. Credential forms: 9 tests and 2 subtests failed; 18 controls passed. Digests: 5 failed. All pass after the fixes |
-| End-to-end probes on `aaf4d62` | Verified | Non-401 credential rejections: 23 of 23 invariants hold. Issue #125: 0 credentials and 0 credential-dependent digests in 11 outputs, in both modes; business evidence kept with the option; the same verdicts in both modes; 9 of 9 invariants hold |
-| Wheel, `sdist` and release checks | Verified | Built from a fresh clone with `python -m build`; `twine check --strict` passed; a local replay of the release workflow's name, version (`2.8.2` in `pyproject.toml` and `core/__init__.py`) and metadata checks passed |
-| Documentation and workflows | Verified | 43 Markdown files; 201 relative links and anchors; 0 broken. All GitHub Actions pinned to 40-character commit SHAs |
-| CodeQL, local | Verified; 2 new results need maintainer review | CodeQL CLI 2.27.6, `codeql/python-queries` 1.9.2, default suite. Compared with `v2.8.1` (no results), two `py/weak-sensitive-data-hashing` results are new, both assessed as false positives as in 3.0.0. `core/evidence.py:148` is reached only through `_Sanitizer.digest`, after every configured credential form is replaced. The other is a test helper |
-| Remote CI, CodeQL and Windows portable runs on this branch | Pending | Maintainer, after pushing the branch: run `test.yml`, `codeql.yml` and `windows-package.yml` with `workflow_dispatch` |
-| Windows x64 portable ZIP on a clean Windows host | Pending | Maintainer, on the final 2.8.2 commit |
+| Full regression suite, local | Verified | Fresh clones of `a9ba07f` on Linux, CPython 3.9.25, 3.12.3 and 3.14.6, matching the `test.yml` matrix of this line, in a working directory whose path does not contain `granttrace`. On each: `unittest` 2,077 tests OK; `pytest` 2,077 passed (25,544 subtests on 3.12 and 3.14; the pytest available for 3.9 does not count subtests); 0 failed; 0 skipped. A first run in a working directory under a path containing `granttrace` failed one test on each interpreter: `tests/test_onboarding_cli.py` takes every stderr line containing `granttrace` for a command, and the temporary path appears in an error message. `b205252` fails the same way there; the test is unchanged |
+| Test coverage | Verified | `coverage.py` over `unittest` (`branch = true`; required minimum 80%): combined statement+branch **92.21%** on 3.9, **92.34%** on 3.12 and **92.35%** on 3.14; statements **93.78–93.88%** (11,833 of 12,618 on 3.9; 11,846–11,848 of 12,620); branches only **89.02–89.23%** (5,537–5,550 of 6,220) |
+| Static analysis and dependency audit | Verified | On `a9ba07f`: `ruff check .` (ruff 0.17.6): 0 issues. `mypy` (2.4.1): 0 issues in 37 source files. `pip-audit --strict` (2.10.1): 0 known vulnerabilities (`pyyaml` 6.0.4) |
+| Acceptance scripts | Verified | On every interpreter, these exited 0: `verify_pr42_adversarial.py`; `verify_pr43_integration.py`; `verify_authorization_coverage.py` (authoritative and `--generic-http`); `verify_business_scenarios.py`; `verify_examples.py`; `verify_ci_gate.py`; the `granttrace diff` gate. `verify_install.py` exited 0 with the standalone CPython 3.9. It builds with the interpreter's own setuptools, so on Debian's system 3.12 (setuptools 68.1.2, which cannot read the PEP 639 `license` field) and on the standalone 3.14 (no setuptools) it stopped before its checks; rerun from each job's virtual environment (setuptools 84.2.1), it exited 0 |
+| Regression tests first | Verified | Each fix's tests were committed before the fix and failed on the code without it. Credential rejections: 2 tests and 227 subtests failed. Credential forms: 9 tests and 2 subtests failed; 18 controls passed. Digests: 5 failed. All pass after the fixes. The follow-up for tokens of other authentication schemes, lower-case percent-encoding and JSON escapes was committed in `557fbbc`, before its fix `b318fa2`: on `b205252`, 15 subtests in 5 of the 28 tests in `tests/test_sensitive_evidence_credentials.py` failed; on `a9ba07f` all 28 pass |
+| End-to-end probes on `aaf4d62` and `a9ba07f` | Verified | Non-401 credential rejections: 23 of 23 invariants hold. Issue #125: 0 credentials and 0 credential-dependent digests in 11 outputs, in both modes; business evidence kept with the option; the same verdicts in both modes; 9 of 9 invariants hold. A further probe covers tokens of other authentication schemes echoed without the scheme word (ApiKey, DPoP, MAC), lower-case percent-encoding and JSON escapes: on `b205252`, 75 of 156 unit invariants and 7 of 11 end-to-end invariants hold; on `a9ba07f`, 156 of 156 and 11 of 11, with the same verdicts, exit codes and requests. These probes cover the forms they list, not every transformation a server can apply |
+| Wheel, `sdist` and release checks | Verified | Built from a fresh clone of `a9ba07f` with `python -m build`; `twine check --strict` passed; a local replay of the release workflow's name, version (`2.8.2` in `pyproject.toml` and `core/__init__.py`) and metadata checks passed |
+| Documentation and workflows | Verified | 43 Markdown files; 203 relative links and anchors; 0 broken. All GitHub Actions pinned to 40-character commit SHAs |
+| CodeQL, local | Verified; 2 new results need maintainer review | CodeQL CLI 2.27.6, `codeql/python-queries` 1.9.2, default suite. Compared with `v2.8.1` (no results), two `py/weak-sensitive-data-hashing` results are new, both assessed as false positives as in 3.0.0. `core/evidence.py:152` is reached only through `_Sanitizer.digest`, after the configured credential forms it knows are replaced. The other, `tests/test_sensitive_evidence_credentials.py:91`, is a test helper. Compared with `b205252`, `a9ba07f` has the same two results with the same fingerprints, moved from lines 148 and 90 |
+| Remote CI, CodeQL and Windows portable runs on this branch | Pending | Maintainer, after pushing the branch: run `test.yml`, `codeql.yml` and `windows-package.yml` with `workflow_dispatch`, then review each open CodeQL alert against its path and record how it was handled. A successful CodeQL run does not show that alerts were handled |
+| Windows x64 portable ZIP on a clean Windows host | Pending | Pending on the frozen release commit; recorded externally; archived here after release. Maintainer: download `GrantTrace-v2.8.2-Windows-x64.zip` from the Windows portable run of the commit to be tagged, verify its SHA-256, extract it and run `Start-Demo.bat` and the CLI checks per [docs/release-checklist.md](docs/release-checklist.md). The result is recorded outside the repository with that commit, the run ID and the ZIP's SHA-256, since any later commit would not be the one checked, and is added to this file after release by a documentation-only change |
 | Release date in `CHANGELOG.md` and this record | Pending | Maintainer |
 | Tag, GitHub Release (not marked latest), PyPI and post-release checks | Not applicable | Nothing is pushed, tagged or published. These need the maintainer's approval |
 
