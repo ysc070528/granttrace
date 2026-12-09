@@ -70,6 +70,10 @@ _PRIVATE_KEY_BLOCK = re.compile(
     r"-----BEGIN (?:[A-Z ]+ )?PRIVATE KEY-----.*?(?:-----END (?:[A-Z ]+ )?PRIVATE KEY-----|$)", re.DOTALL,
 )
 _AUTH_SCHEME_VALUE = re.compile(r"(?i)\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]+")
+# A credential of an Authorization header: an auth-scheme token, then its value (RFC 9110 section 11.4).
+_AUTH_SCHEME_CREDENTIAL = re.compile(r"[!#$%&'*+\-.^_`|~0-9A-Za-z]+[ \t]+(\S.*)", re.DOTALL)
+# Percent-encoding hex digits are case-insensitive (RFC 3986 section 2.1).
+_PERCENT_ESCAPE = re.compile(r"%[0-9A-F]{2}")
 _JWT = re.compile(r"\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b")
 _EMAIL = re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")
 _CN_MOBILE = re.compile(r"(?<!\d)(?:\+?86[- ]?)?1[3-9]\d{9}(?!\d)")
@@ -175,6 +179,24 @@ def _as_values(values: Iterable[str]) -> tuple[str, ...]:
     return (values,) if isinstance(values, str) else tuple(values)
 
 
+def _credential_forms(credential_values: Iterable[str]) -> tuple[str, ...]:
+    """The scanner's own credentials, each also without the Authorization scheme word it starts with.
+
+    _secret_variants strips Bearer, Basic and Token from every configured value. A
+    token can name another scheme (ApiKey, DPoP, ...) and a server can echo just its
+    value. Only credentials are split this way, and only when that value has
+    MIN_DERIVED_SECRET_LENGTH characters: a configured business value such as a name
+    must not have its last words redacted everywhere.
+    """
+    values = tuple(str(value) for value in _as_values(credential_values) if value)
+    without_scheme = []
+    for value in values:
+        match = _AUTH_SCHEME_CREDENTIAL.fullmatch(value.strip())
+        if match and len(match.group(1).strip()) >= MIN_DERIVED_SECRET_LENGTH:
+            without_scheme.append(match.group(1).strip())
+    return values + tuple(without_scheme)
+
+
 def _secret_variants(secret_values: Iterable[str]) -> tuple[str, ...]:
     # A generator must be consumed once, not once per leaf. Cover common encoded
     # echoes and tokens echoed without their Authorization scheme as well.
@@ -211,9 +233,12 @@ def _secret_variants(secret_values: Iterable[str]) -> tuple[str, ...]:
             values.update(_base64_forms(value))
     variants: set[str] = set()
     for value in values:
-        variants.update((value, quote(value, safe=""), quote_plus(value, safe=""),
+        url_forms = (quote(value, safe=""), quote_plus(value, safe=""))
+        variants.update((value, *url_forms,
                          json.dumps(value, ensure_ascii=True)[1:-1],
                          json.dumps(value, ensure_ascii=False)[1:-1]))
+        # Servers that encode an echo again may write lower-case hex digits.
+        variants.update(_PERCENT_ESCAPE.sub(lambda match: match.group().lower(), form) for form in url_forms)
     return tuple(sorted(variants, key=len, reverse=True))
 
 
@@ -229,8 +254,8 @@ class _Sanitizer:
     def __init__(self, include_sensitive: bool, secret_values: Iterable[str], min_secret_length: int = 0,
                  credential_values: Iterable[str] = ()):
         self.include_sensitive = include_sensitive
-        known = (_as_values(credential_values) if include_sensitive
-                 else _as_values(secret_values) + _as_values(credential_values))
+        credentials = _credential_forms(credential_values)
+        known = credentials if include_sensitive else _as_values(secret_values) + credentials
         self.secrets = tuple(secret for secret in _secret_variants(known) if len(secret) >= min_secret_length)
         self.numeric_secrets = set()
         for secret in self.secrets:
@@ -260,9 +285,22 @@ class _Sanitizer:
         """SHA-256 of ``text`` after the values this boundary redacts are replaced.
 
         An unsalted digest of a body that echoes a credential lets a reader test
-        guesses of that credential offline, so it is never taken over them.
+        guesses of that credential offline, so it is never taken over them. URLs
+        are matched decoded, as in opt-in text. A JSON body whose escapes (such as
+        \\u002f or \\/) still spell such a value is digested in its redacted,
+        canonical JSON form instead.
         """
-        return body_sha256(self._replace_known_secrets(text))
+        scrubbed = self._credential_free_text(text)
+        if self.secrets:
+            try:
+                canonical = json.dumps(json.loads(scrubbed), ensure_ascii=False, sort_keys=True)
+            except (ValueError, RecursionError):
+                canonical = None
+            if canonical is not None:
+                redacted = self._credential_free_text(canonical)
+                if redacted != canonical:
+                    return body_sha256(redacted)
+        return body_sha256(scrubbed)
 
     def _scrub_inline(self, text: str) -> str:
         text = self._replace_known_secrets(text)
@@ -554,7 +592,8 @@ def redact_credentials(value: Any, credential_values: Iterable[str]) -> Any:
     MIN_DERIVED_SECRET_LENGTH characters, which the evidence boundary has already
     redacted in full; shorter ones could corrupt report labels.
     """
-    variants = tuple(secret for secret in _secret_variants(credential_values) if len(secret) >= MIN_DERIVED_SECRET_LENGTH)
+    variants = tuple(secret for secret in _secret_variants(_credential_forms(credential_values))
+                     if len(secret) >= MIN_DERIVED_SECRET_LENGTH)
     if not variants:
         return value
     numeric = set()
