@@ -30,7 +30,7 @@
 | `--min-coverage 80` | 确定性端点覆盖率低于指定百分比时返回退出码 2 |
 | `--dry-run` | 只展示本地计划，不向目标发送请求；可用 `--export-json` 导出 |
 | `--export-sarif PATH` | 导出 SARIF 2.1.0，仅包含 CONFIRMED 漏洞；不能与 dry-run 同用 |
-| `--include-sensitive-evidence` | 在 HTML 和 JSON 报告中保留敏感响应证据（业务和个人数据、查询值）；GrantTrace 自身的凭据始终脱敏；默认关闭，见[报告隐私](#报告隐私与---include-sensitive-evidence) |
+| `--include-sensitive-evidence` | 在 HTML 和 JSON 报告中保留敏感响应证据（业务和个人数据、查询值）；GrantTrace 自身的凭据按报告隐私一节所列的回显形式脱敏，并受其中的限制约束；默认关闭，见[报告隐私](#报告隐私与---include-sensitive-evidence) |
 
 ## 首次接入与终端引导
 
@@ -264,7 +264,7 @@ HTML 和 JSON 报告默认只保留最小化、已脱敏的证据：非 JSON 响
 
 `--include-sensitive-evidence`（默认关闭）为调查保留这些证据：完整响应正文（包括非 JSON 正文）、看起来敏感的字段、个人数据和 URL 查询值。
 
-自 2.8.2 起，它不再保留 GrantTrace 自己发送的凭据。无论是否开启该选项，HTML、JSON、SARIF 报告、控制台输出和 `granttrace diff` 的输出都不包含：
+自 2.8.2 起，它不再保留 GrantTrace 自己发送的凭据。无论是否开启该选项，HTML、JSON、SARIF 报告、控制台输出和 `granttrace diff` 的输出都会按下文所列的回显形式、在下方限制范围内去除：
 
 - 每个身份和角色的 `token`（Bearer、Basic、Token 或其他方案，带或不带方案名；其他方案名后较短取值的情况见下方限制）；
 - 认证头：名称看起来像凭据的头、`apiKey` `in: header` 安全方案声明的头、`auth_header_names` 列出的头，以及所有角色头；
