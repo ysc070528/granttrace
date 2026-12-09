@@ -67,8 +67,9 @@ the raw file and open it in a browser.
   `--dry-run` shows what would be requested while sending nothing.
 - **Reports people can act on.** Each result explains what was compared; each
   confirmed finding comes with remediation, retest steps, a cURL template and
-  minimized evidence. The credentials GrantTrace sends are always redacted;
-  `--include-sensitive-evidence` keeps only other sensitive evidence. JSON
+  minimized evidence. The credentials GrantTrace sends are redacted in the echo
+  forms, and within the limits, that the documentation's report privacy section
+  lists; `--include-sensitive-evidence` keeps only other sensitive evidence. JSON
   serves automation and SARIF serves code scanning.
 - **Honest coverage.** Reports show attempted and conclusive coverage
   separately. No confirmed findings does not mean an API is secure.
