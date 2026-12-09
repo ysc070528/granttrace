@@ -6,7 +6,7 @@
 
 | Version | Supported |
 |---|---|
-| `3.0.x` | Supported |
+| `3.0.x` | Supported from the `3.0.0` release on ([releases](https://github.com/ysc070528/granttrace/releases)) |
 | `2.8.x` | Security fixes only, until 2027-06-30 |
 | `< 2.8` | Unsupported |
 
@@ -26,7 +26,7 @@
   naming the affected versions.
 - **End of support.** After 2027-06-30 no further `2.8.x` release is made,
   and reports about `2.8.x` are answered with the `3.x` fix. The date can be
-  extended, not brought forward. Upgrade to `3.0.x`
+  extended, not brought forward. Upgrade to `3.0.x` once it is published
   ([upgrade notes](https://github.com/ysc070528/granttrace/blob/main/docs/advanced.md#upgrading-from-2x-to-30)); until then,
   use the latest `2.8.y`.
 - Releases before `2.8.0` get no fixes: upgrade.
@@ -139,9 +139,12 @@ stored with access controls appropriate for the target data, since they are
 written with the process's default file permissions. The credentials GrantTrace
 itself sends (tokens, authentication headers, session cookies and credential
 parameters), and their URL, JSON, base64 and decoded HTTP Basic forms, are
-redacted from every report with or without the option, and no report holds a
-digest of them or of a response that echoed them (since 2.8.2); see
-[report privacy](docs/advanced.md#报告隐私与---include-sensitive-evidence).
+redacted from every report with or without the option, and since 2.8.2 the
+digests a report records are taken after those forms are replaced. This covers
+the echo shapes listed in
+[report privacy](docs/advanced.md#报告隐私与---include-sensitive-evidence),
+not every transformation a server can apply; read its limits and treat every
+report as sensitive.
 
 Non-JSON/broken bodies are omitted by default and represented by hashes. URL
 query values, known credentials and common secret fields are sanitized at result
