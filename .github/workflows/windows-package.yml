@@ -2,9 +2,9 @@ name: GrantTrace Windows portable
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, "maint/**"]
   push:
-    branches: [main]
+    branches: [main, "maint/**"]
   workflow_dispatch:
 
 permissions:

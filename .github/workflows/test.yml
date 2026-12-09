@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - main
+      - "maint/**"
   pull_request:
   workflow_dispatch:
 
@@ -137,6 +138,34 @@ jobs:
             dist/install-verification.json
             dist/mock-validation/
             dist/demo-validation/
+
+  platforms:
+    name: Tests on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Setup Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: python -m pip install . "pytest>=8"
+      - name: Run full pytest suite
+        run: python -m pytest
+      - name: Run the built-in demo from the installed package
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/demo" && cd "$RUNNER_TEMP/demo"
+          granttrace demo --output-dir .
 
   types:
     name: Mypy
