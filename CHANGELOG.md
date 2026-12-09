@@ -42,8 +42,9 @@ fixes developed for `3.0.0` and changes nothing else; see the
     authorization denial (such as an empty `403`, `Forbidden`,
     `Unauthorized` or `Access denied`) and differs from Anonymous's denial can
     still conclude `SECURE`.
-- **The scanner's own credentials no longer reach reports, with or without
-  `--include-sensitive-evidence` ([#125](https://github.com/ysc070528/granttrace/issues/125)).**
+- **The scanner's own credentials are redacted from reports and their digests in
+  the listed echo forms, with or without `--include-sensitive-evidence`
+  ([#125](https://github.com/ysc070528/granttrace/issues/125)).**
   Previously, with `--include-sensitive-evidence`, the HTML and JSON reports
   kept the credentials GrantTrace was configured to send wherever they
   appeared: echoed by the server in response bodies (raw, URL- or
@@ -96,8 +97,10 @@ fixes developed for `3.0.0` and changes nothing else; see the
     configured value whose name does not identify a credential (such as
     `tenant` or `signature`) is business data and is kept with the option.
     Reports are written with the process's default file permissions.
-    Reports written with the option by earlier releases can contain
-    credentials in clear text: delete them or rotate those credentials.
+    Reports written by earlier releases can contain these credentials: in
+    clear text with the option, and as base64 or decoded HTTP Basic echoes
+    without it; in both modes they can hold digests of responses that echoed
+    them. Delete such reports or rotate those credentials.
 
 ## 2.8.1 - 2026-12-02
 
