@@ -5,6 +5,54 @@ Detailed historical release verification records are archived in
 
 ## v3.0.0 release acceptance - TBD
 
+Status: **release candidate in preparation; not tagged, not published and not
+approved for release.** Release date TBD.
+
+The 3.0.0 scope, including the non-401 credential-rejection fix, is on `main`
+at `f849f7dcd0aa0ffa6bae9e1178aab5dbf0cf442f`. That commit is the merge of
+[#124](https://github.com/ysc070528/granttrace/pull/124), on 2026-12-08.
+
+The [#125](https://github.com/ysc070528/granttrace/issues/125) remediation is
+based on that commit and has not been merged yet. With it, the scanner's own
+credentials never reach a report, and neither does a digest of a response that
+echoed one, with or without `--include-sensitive-evidence`.
+
+The results below are for the remediation head
+`4fdc13802119d3bdac5ea233acfa84ac154aaae0`. The commit that adds this record
+changes only this file. See [CHANGELOG.md](CHANGELOG.md) for the 3.0.0 scope.
+
+Status legend:
+
+- **Verified**: done, with the result shown.
+- **Pending**: not done yet; the row says who does it.
+- **Not applicable**: does not apply to this record.
+- **Blocked**: could not be checked by whoever made this record, for the reason given.
+
+| Check | Status | Result |
+|---|---|---|
+| CI on `main` after merging #124 (`f849f7d`) | Verified | GrantTrace CI [run 48094927349](https://github.com/ysc070528/granttrace/actions/runs/48094927349) (Ruff; Mypy; runtime dependency audit; tests on Python 3.10–3.14 on Linux; tests on Windows and macOS), CodeQL [run 48094927428](https://github.com/ysc070528/granttrace/actions/runs/48094927428) and Windows x64 portable [run 48094927332](https://github.com/ysc070528/granttrace/actions/runs/48094927332): all passed |
+| Remote CI on `4fdc138` (`workflow_dispatch`) | Verified | GrantTrace CI [run 48189891987](https://github.com/ysc070528/granttrace/actions/runs/48189891987) passed all 10 jobs. Linux, Python 3.10–3.14: `unittest` 2,113 tests OK and `pytest` 2,113 passed (25,593 subtests); coverage report 92.18%; all CI scripts, including `verify_install.py`, passed. Windows: 2,112 passed, 1 skipped (the POSIX `os.mkfifo` check). macOS: 2,113 passed. CodeQL [run 48190833769](https://github.com/ysc070528/granttrace/actions/runs/48190833769) and Windows x64 portable [run 48189895747](https://github.com/ysc070528/granttrace/actions/runs/48189895747) also passed |
+| Full regression suite, local | Verified | Fresh clones of `4fdc138` on Linux, CPython 3.10.20, 3.11.18, 3.12.3, 3.13.18 and 3.14.6. On each: `unittest` 2,113 tests OK; `pytest` 2,113 passed (25,593 subtests); 0 failed; 0 skipped |
+| Test coverage | Verified | `coverage.py` over `unittest` (`branch = true`; required minimum `fail_under = 80`): combined statement+branch **92.17–92.19%** (by interpreter); statements **93.67–93.70%** (12,097–12,101 of 12,914); branches only **89.09–89.11%** (5,643–5,644 of 6,334). The remote coverage reports show 92.18% on each interpreter |
+| Static analysis and dependency audit | Verified | `ruff check .` (ruff 0.17.6): 0 issues. `mypy` (2.4.1): 0 issues in 39 source files. `pip-audit --strict` (2.10.1): 0 known vulnerabilities in the runtime dependencies (`pyyaml` 6.0.4) |
+| Acceptance scripts | Verified | On every local interpreter, these exited 0: `verify_pr42_adversarial.py`; `verify_pr43_integration.py`; `verify_authorization_coverage.py` (authoritative and `--generic-http`); `verify_business_scenarios.py`; `verify_examples.py`; `verify_ci_gate.py`; the `granttrace diff` gate. `verify_install.py` exited 0 with the standalone CPython 3.10. It builds without isolation, using the interpreter's own setuptools, so elsewhere it stopped before its checks. Debian's system 3.11, 3.12 and 3.13 have setuptools 68.1.2, which cannot read the PEP 639 `license` field. The standalone 3.14 has no setuptools. It exited 0 when rerun from each Debian job's virtual environment (setuptools 79–84), and with a private copy of the 3.14 interpreter with setuptools installed, as CI's interpreter has. Remote CI ran it successfully on every interpreter |
+| Issue #125: tests first | Verified | Each fix's regression tests were committed before the fix and failed on the code without it. Credential forms: 9 tests and 2 subtests failed; 18 controls passed. Digests: 5 failed. All pass after the fixes, including the negative controls: business evidence kept with the option; the digest of a credential-free response kept; short values not treated as credentials; the same verdicts in both modes |
+| Issue #125: end-to-end probe | Verified | Real CLI; 5 identities; 24 credential forms (Bearer, Basic, Cookie, API-key and custom authentication headers, query credential); 11 outputs (HTML, JSON and SARIF reports, scan console, `diff` JSON and console, GitHub step summary). `v2.7.1`, `v2.8.0`, `v2.8.1` (also their PyPI wheels) and `main` `f849f7d` write configured credentials 48 times by default and 244 times with `--include-sensitive-evidence`, plus 56 digests of credential-echoing responses in each mode. `4fdc138` writes none in either mode and passes all 9 invariants |
+| Non-401 credential rejections | Verified | Probe of 23 invariants on `4fdc138`: 23 of 23 hold. That covers 12 credential-rejection signals, none concluding `SECURE`; 7 authorization denials, all still `SECURE`; 3 `diff` gate cases. `v2.8.0` and `v2.8.1`: 10 of 23 |
+| Wheel, `sdist` and release checks | Verified | Built from a fresh clone with `python -m build`; `twine check --strict` passed; a local replay of the release workflow's name, version and metadata checks passed |
+| Documentation and workflows | Verified | 52 Markdown files; 301 relative links and anchors; 0 broken. All GitHub Actions pinned to 40-character commit SHAs |
+| CodeQL, local | Verified; 2 new results need maintainer review | CodeQL CLI 2.27.6, `codeql/python-queries` 1.9.2, default suite, `build-mode: none`, compared with `f849f7d`. Two `py/clear-text-storage-sensitive-data` results are unchanged (`granttrace/demo.py:246`, `granttrace/reporter.py:860`). Two `py/weak-sensitive-data-hashing` results are new, and both were assessed as false positives. `granttrace/evidence.py:148` is reached only through `_Sanitizer.digest`, which hashes after every configured credential form has been replaced, and its source is a synthetic test constant. `tests/test_sensitive_evidence_credentials.py:88` is a test helper that checks reports hold no such digest |
+| CodeQL alerts in the repository | Blocked; Pending maintainer | The code-scanning API was not accessible to the integration that made this record (HTTP 403). After merging, the maintainer reviews the new alerts and confirms `0` open alerts before tagging |
+| Windows x64 portable ZIP on a clean Windows host | Pending | Maintainer, on the final release-candidate commit: download `GrantTrace-v3.0.0-Windows-x64.zip` from that commit's Windows portable run, verify its SHA-256, extract it and run `Start-Demo.bat` and the CLI checks per [docs/release-checklist.md](docs/release-checklist.md). The CI run on `windows-2025` does not replace this |
+| Release date in `CHANGELOG.md` and this record | Pending | Maintainer |
+| Tag, GitHub Release, PyPI and post-release checks | Not applicable | Nothing is tagged or published. These need the maintainer's approval and are recorded after release |
+
+### PR #124 candidate record
+
+The record below was made for the #124 candidate before the merge, and is kept
+unchanged. Its **PENDING** rows show the state at that time; the table above
+gives the current state.
+
 Status: **pre-release candidate on `fix/credential-rejection-3.0.0`** (branched from `0fb0cd756fc8c6b464cef54ba296815c36f5a83c`; `v3.0.0` is not yet tagged or published; release date TBD; see [CHANGELOG.md](CHANGELOG.md) for the full 3.0.0 scope and the non-401 credential-rejection security fix).
 
 | Check | Result |
