@@ -32,7 +32,8 @@ from urllib.parse import parse_qs, quote, quote_plus, urlsplit
 
 import api_sentinel as cli
 from core.auditor import APISentinelAuditor
-from core.evidence import REDACTED, body_sha256, sanitize_body, sanitize_evidence, sanitize_text, sanitize_url
+from core.evidence import (REDACTED, body_sha256, evidence_body_sha256, redact_credentials, sanitize_body,
+                           sanitize_evidence, sanitize_text, sanitize_url)
 from core.models import HTTPResult, Verdict
 
 BASIC_USER, BASIC_PASSWORD = "visitor-user", "SYNTHETIC-basic-pass-3c7a9e1f"
@@ -396,13 +397,107 @@ class EvidenceBoundaryTests(unittest.TestCase):
                                                   secret_values=["known-business-secret-value"])), body)
 
 
-def offline_auditor(include_sensitive_evidence: bool) -> APISentinelAuditor:
+class CredentialFormCoverageTests(unittest.TestCase):
+    """Echo shapes beyond the common ones: other Authorization schemes, lower-case hex, JSON escapes."""
+
+    CUSTOM = "ApiKey SYNTHETIC-custom-scheme-7d41c9e2"
+    ENCODED = "SYNTHETIC+lower/hex=1234"
+
+    def test_a_token_of_another_scheme_is_redacted_without_its_scheme_word(self):
+        for token in (self.CUSTOM, "DPoP SYNTHETIC-dpop-proof-5b2e8a10", "apikey SYNTHETIC-lower-scheme-1a2b"):
+            value = token.split(" ", 1)[1]
+            for include_sensitive in (False, True):
+                with self.subTest(token=token.split()[0], include_sensitive=include_sensitive):
+                    safe = json.loads(sanitize_body(json.dumps({"echo": value, "full": token, "count": 3}),
+                                                    include_sensitive=include_sensitive, credential_values=[token]))
+                    self.assertEqual(safe, {"echo": REDACTED, "full": REDACTED, "count": 3})
+                    url = sanitize_url(f"https://api.test/x?k={quote(value, safe='')}&page=2",
+                                       include_sensitive=include_sensitive, credential_values=[token])
+                    self.assertNotIn(quote(value, safe=""), url)
+                    self.assertIn("page=", url)
+            self.assertEqual(redact_credentials({"echo": value, "row": "business-row-keep"}, [token]),
+                             {"echo": REDACTED, "row": "business-row-keep"})
+        text = f"caller={self.CUSTOM.split(' ', 1)[1]}\nrow business-row-keep\n"
+        self.assertEqual(sanitize_body(text, include_sensitive=True, credential_values=[self.CUSTOM]),
+                         f"caller={REDACTED}\nrow business-row-keep\n")
+        self.assertEqual(evidence_body_sha256(text, credential_values=[self.CUSTOM]),
+                         sha256_hex(f"caller={REDACTED}\nrow business-row-keep\n"))
+
+    def test_only_credentials_lose_a_scheme_word_and_only_from_eight_characters(self):
+        # The scheme word alone and ordinary text are kept.
+        body = json.dumps({"doc": "Send the ApiKey header", "count": 3})
+        self.assertEqual(json.loads(sanitize_body(body, include_sensitive=True, credential_values=[self.CUSTOM])),
+                         {"doc": "Send the ApiKey header", "count": 3})
+        # A short value after another scheme is matched only with its scheme word.
+        short = json.loads(sanitize_body(json.dumps({"full": "ApiKey sk-1234", "bare": "sk-1234"}),
+                                         include_sensitive=True, credential_values=["ApiKey sk-1234"]))
+        self.assertEqual(short, {"full": REDACTED, "bare": "sk-1234"})
+        # A configured business value is never split at a space.
+        safe = json.loads(sanitize_body(json.dumps({"region_label": "Northwest-Europe-01"}),
+                                        secret_values=["Region Northwest-Europe-01"]))
+        self.assertEqual(safe, {"region_label": "Northwest-Europe-01"})
+
+    def test_lower_case_percent_encoded_echoes_are_redacted(self):
+        lower = quote(self.ENCODED, safe="").lower().replace("synthetic", "SYNTHETIC")
+        self.assertNotEqual(lower, quote(self.ENCODED, safe=""))
+        lower_plus = quote_plus(self.ENCODED, safe="").lower().replace("synthetic", "SYNTHETIC")
+        for include_sensitive in (False, True):
+            with self.subTest(include_sensitive=include_sensitive):
+                safe = json.loads(sanitize_body(json.dumps({"echo": lower, "form": lower_plus, "count": 3}),
+                                                include_sensitive=include_sensitive,
+                                                credential_values=[self.ENCODED]))
+                self.assertEqual(safe, {"echo": REDACTED, "form": REDACTED, "count": 3})
+        text = f"echo={lower}\nrow business-row-keep\n"
+        self.assertEqual(sanitize_body(text, include_sensitive=True, credential_values=[self.ENCODED]),
+                         f"echo={REDACTED}\nrow business-row-keep\n")
+        self.assertEqual(sanitize_body(text, credential_values=[self.ENCODED]),
+                         "[UNPARSEABLE BODY OMITTED; sha256="
+                         + sha256_hex(f"echo={REDACTED}\nrow business-row-keep\n") + "]")
+
+    def test_digest_of_a_url_echo_is_taken_with_the_url_decoded(self):
+        # A URL inside a text body can encode a credential in a way no listed form spells.
+        partly = quote(self.ENCODED)  # '/' left as is
+        text = f"redirect https://cb.test/r?api_token={partly}&page=2\n"
+        for include_sensitive in (False, True):
+            with self.subTest(include_sensitive=include_sensitive):
+                digest = evidence_body_sha256(text, include_sensitive, credential_values=[self.ENCODED])
+                self.assertEqual(digest, sha256_hex(f"redirect https://cb.test/r?api_token={quote(REDACTED, safe='')}"
+                                                    "&page=2\n"))
+
+    def test_digest_of_a_json_body_that_escapes_a_credential_is_credential_free(self):
+        escaped = self.ENCODED.replace("/", "\\u002f").replace("+", "\\u002b")
+        bodies = ('{"echo": "' + escaped + '", "note": "business-note-keep"}',
+                  '{"echo": "' + self.ENCODED.replace("/", "\\/") + '", "note": "business-note-keep"}')
+        expected = sha256_hex(json.dumps({"echo": REDACTED, "note": "business-note-keep"}, ensure_ascii=False,
+                                         sort_keys=True))
+        for body in bodies:
+            for include_sensitive in (False, True):
+                with self.subTest(body=body, include_sensitive=include_sensitive):
+                    self.assertEqual(evidence_body_sha256(body, include_sensitive, credential_values=[self.ENCODED]),
+                                     expected)
+                    self.assertNotIn(self.ENCODED, sanitize_body(body, include_sensitive=include_sensitive,
+                                                                 credential_values=[self.ENCODED]))
+        # A JSON string body made only of the escaped credential.
+        self.assertEqual(sanitize_body('"' + escaped + '"', credential_values=[self.ENCODED]),
+                         "[UNSTRUCTURED JSON STRING OMITTED; sha256=" + sha256_hex(json.dumps(REDACTED)) + "]")
+
+    def test_digests_without_credentials_stay_the_digest_of_the_bytes(self):
+        for body in ('{"note": "\\u0041\\u002f business-note-keep"}', "plain row business-row-keep\n",
+                     "see https://cb.test/r?page=2&q=a%2fb\n"):
+            for include_sensitive in (False, True):
+                with self.subTest(body=body, include_sensitive=include_sensitive):
+                    self.assertEqual(evidence_body_sha256(body, include_sensitive,
+                                                          credential_values=[self.ENCODED, self.CUSTOM]),
+                                     sha256_hex(body))
+
+
+def offline_auditor(include_sensitive_evidence: bool, visitor_token: str = ADMIN_TOKEN) -> APISentinelAuditor:
     spec = Path(__file__).resolve().parents[1] / "openapi.json"
     return APISentinelAuditor(
         spec_path=str(spec), target_base_url="http://127.0.0.1:8080", request_delay=0,
         include_sensitive_evidence=include_sensitive_evidence,
         identities_config={"owner": {"id": "1001", "token": OWNER_TOKEN, "parameters": {"user_id": "1001"}},
-                           "visitor": {"id": "1002", "token": ADMIN_TOKEN, "parameters": {"user_id": "1002"}},
+                           "visitor": {"id": "1002", "token": visitor_token, "parameters": {"user_id": "1002"}},
                            "anonymous": {"id": None, "parameters": {}}})
 
 
@@ -416,6 +511,15 @@ class EvidenceDigestTests(unittest.TestCase):
                 record = offline_auditor(include_sensitive)._safe_body(HTTPResult(200, raw))
                 self.assertEqual(record["sha256"], sha256_hex(json.dumps({"echo": REDACTED, "count": 3})))
                 self.assertNotEqual(record["sha256"], sha256_hex(raw))
+
+    def test_observation_of_a_token_of_another_scheme_keeps_neither_value_nor_digest(self):
+        token = "DPoP SYNTHETIC-dpop-proof-5b2e8a10"
+        raw = json.dumps({"echo": token.split(" ", 1)[1], "count": 3})
+        for include_sensitive in (False, True):
+            with self.subTest(include_sensitive=include_sensitive):
+                record = offline_auditor(include_sensitive, visitor_token=token)._safe_body(HTTPResult(200, raw))
+                self.assertNotIn(token.split(" ", 1)[1], json.dumps(record))
+                self.assertEqual(record["sha256"], sha256_hex(json.dumps({"echo": REDACTED, "count": 3})))
 
     def test_observation_digest_without_credentials_is_the_digest_of_the_body(self):
         raw = json.dumps({"note": "business-note-keep", "count": 3})
