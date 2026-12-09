@@ -3,7 +3,7 @@
 ## 2.8.2 - TBD
 
 Security maintenance release for the `2.8.x` line. It backports two security
-fixes of `3.0.0` and changes nothing else; see the
+fixes developed for `3.0.0` and changes nothing else; see the
 [2.8.x security maintenance policy](SECURITY.md#28x-security-maintenance).
 
 ### Security
@@ -61,9 +61,13 @@ fixes of `3.0.0` and changes nothing else; see the
   `auth_header_names`, every role header), session cookies and
   credential-named parameter and body values are now redacted in both modes
   in all of these forms, at the evidence boundary and once more by the report
-  writer, and both digests are taken after they are replaced; the option
-  still keeps response bodies, personal data, sensitive-looking fields and
-  ordinary query values. The option's `--help`
+  writer, and both digests are taken after they are replaced. A token of a
+  scheme other than Bearer, Basic and Token is also matched without its
+  scheme word, URL and form encodings also with lower-case hex digits, and a
+  JSON response whose `\uXXXX` or `\/` escapes spell a credential is
+  digested in its redacted, canonical JSON form. The option still keeps
+  response bodies, personal data, sensitive-looking fields and ordinary query
+  values. The option's `--help`
   and [docs/advanced.md](docs/advanced.md#报告隐私与---include-sensitive-evidence)
   now say what it keeps and how to store such reports.
   - **Affected versions:** `2.7.1`, `2.8.0` and `2.8.1` were measured
@@ -75,17 +79,24 @@ fixes of `3.0.0` and changes nothing else; see the
     `api_token=%5BREDACTED%5D` style values in evidence URLs. The `sha256`
     of a response that echoed a configured credential, and the digest of such
     an omitted body, is now the digest of the redacted text: it no longer
-    matches the bytes received or earlier reports. A response without
-    credentials keeps the digest of the bytes received. Verdicts are
-    unchanged. The sanitizer functions in `core.evidence` accept a
+    matches the bytes received or earlier reports; for a JSON response whose
+    escapes spelled a credential it is the digest of the redacted JSON
+    re-serialized with sorted keys. A response without credentials keeps the
+    digest of the bytes received. Verdicts are unchanged. The sanitizer
+    functions in `core.evidence` accept a
     `credential_values` keyword, and `redact_credentials()` and
     `evidence_body_sha256()` are new.
   - **Remaining limits:** base64 forms and the parts of an HTTP Basic
-    credential are matched from 8 characters on; a credential the server
-    hashes, encrypts, truncates or embeds in a larger encoded block is not
-    recognised; a configured value whose name does not identify a credential
-    (such as `tenant` or `signature`) is business data and is kept with the
-    option. Reports written with the option by earlier releases can contain
+    credential are matched from 8 characters on, and so is a token's value
+    after a scheme word other than Bearer, Basic and Token; percent-encoding
+    that mixes upper- and lower-case hex digits within one value is
+    recognised only inside a URL; `\uXXXX` and `\/` escapes are decoded only
+    where a body is parsed as JSON; a credential the server hashes, encrypts,
+    truncates or embeds in a larger encoded block is not recognised; a
+    configured value whose name does not identify a credential (such as
+    `tenant` or `signature`) is business data and is kept with the option.
+    Reports are written with the process's default file permissions.
+    Reports written with the option by earlier releases can contain
     credentials in clear text: delete them or rotate those credentials.
 
 ## 2.8.1 - 2026-12-02
