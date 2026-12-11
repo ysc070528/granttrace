@@ -115,12 +115,12 @@ granttrace --spec openapi.yaml --config config.local.json \
 - **HTML**（`-o report.html`，默认 `granttrace_report.html`）：汇总、覆盖率、每项检查一行、每个确认漏洞一张卡片。默认英文界面，可通过 `--report-lang zh-CN` 生成简体中文报告。
 - **JSON**（`--export-json`）：所有结果及证据，供自动化使用。
 - **SARIF 2.1.0**（`--export-sarif`）：只包含确认漏洞，供 GitHub 代码扫描使用。
-  详见 [SARIF 导出](https://github.com/ysc070528/granttrace/blob/main/docs/advanced.md#sarif-导出)。
+  详见 [SARIF 导出](docs/advanced.md#sarif-导出)。
 - **结果对比**（`granttrace diff BASELINE.json CURRENT.json`）：离线比较两份 JSON 报告，
   把确认漏洞分为新增、持续存在、已不再复现和无法比较；跳过或不确定的结果不会被当作已修复。
   只有能证明两次扫描使用相同目标、测试账号和配置时才给出结论（两次扫描设置同一个
   `GRANTTRACE_COMPARISON_KEY`），否则需要你明确声明。
-  详见 [对比两次扫描](https://github.com/ysc070528/granttrace/blob/main/docs/advanced.md#对比两次扫描granttrace-diff)。
+  详见 [对比两次扫描](docs/advanced.md#对比两次扫描granttrace-diff)。
 - **CI 安全门禁**（`granttrace diff ... --fail-on-new --fail-on-coverage-decrease`）：在出现新增确认漏洞、
   确定性覆盖率下降，或（可选）无法比较的漏洞时阻断流水线。退出码 `1` 表示发现回归，`3` 表示无法核实；
   不可比较的结果不会通过，依赖假设的结果默认也不会通过（仅在显式传入 `--gate-allow-assumptions` 时才允许参与门禁并标注未独立验证）。
