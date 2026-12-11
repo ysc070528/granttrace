@@ -1,6 +1,6 @@
 # Changelog
 
-## 2.8.2 - TBD
+## 2.8.2 - 2026-12-11
 
 Security maintenance release for the `2.8.x` line. It backports two security
 fixes developed for `3.0.0` and changes nothing else; see the
