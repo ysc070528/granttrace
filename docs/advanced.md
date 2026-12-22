@@ -48,7 +48,7 @@ any of them is `scan`. New scripts should use the commands.
 | `--fail-on-error` | Exit code 2 on errors, inconclusive results or no conclusive check (takes precedence over exit code 1) |
 | `--fail-on-suspicious` | Exit code 2 when a result is suspicious |
 | `--min-coverage 80` | Exit code 2 when conclusive endpoint coverage is below the percentage |
-| `--include-sensitive-evidence` | Keeps sensitive response evidence (bodies, personal data, query values) in the HTML and JSON reports; off by default. The scanner's own credentials stay redacted ([report privacy](#report-privacy-and---include-sensitive-evidence)) |
+| `--include-sensitive-evidence` | Keeps sensitive response evidence (bodies, personal data, query values) in the HTML and JSON reports; off by default. The scanner's own credentials stay redacted in the echo forms, and within the limits, that [report privacy](#report-privacy-and---include-sensitive-evidence) lists |
 
 Write-test options (`--allow-write-tests`, `--write-endpoint "PATCH /path"`)
 are still accepted by `plan` and `scan` but are no longer listed in `--help`.
@@ -562,12 +562,14 @@ every known secret value is removed.
 evidence for an investigation: complete response bodies, non-JSON ones
 included, sensitive-looking fields, personal data and URL query values.
 
-It never keeps the credentials GrantTrace itself sends. With or without the
+It does not keep the credentials GrantTrace itself sends. With or without the
 option, the HTML, JSON and SARIF reports, the console and the outputs of
-`granttrace diff` leave out:
+`granttrace diff` leave them out, in the echo forms described here and within
+the limits below:
 
-- every identity's and role's `token` (Bearer, Basic or another scheme, with
-  or without the scheme word);
+- every identity's and role's `token` (Bearer, Basic, Token or another scheme,
+  with or without the scheme word; see the limits for short values after
+  another scheme word);
 - authentication headers: names that look like a credential, headers declared
   by an `apiKey` `in: header` security scheme or listed in
   `auth_header_names`, and every role header;
@@ -579,14 +581,17 @@ option, the HTML, JSON and SARIF reports, the console and the outputs of
 - values read from `${NAME}` environment references in these places.
 
 A server can echo a credential in another shape. Echoes that are URL- or
-form-encoded, JSON-escaped or base64-encoded (standard or URL-safe, with or
-without padding), the decoded `user:password` of an HTTP Basic credential and
-its password, values nested anywhere in a JSON body, a JSON number equal to a
-numeric credential, and credentials inside text bodies and URLs are replaced
-by `[REDACTED]`; the rest of the response is kept. The SHA-256 recorded with
-each response (`sha256`) and the digest that stands in for an omitted body are
-taken after these values are replaced, so a report never holds the digest of a
-credential or of a response that contained one; a response without them keeps
+form-encoded (with upper- or lower-case hex digits), JSON-escaped or
+base64-encoded (standard or URL-safe, with or without padding), the decoded
+`user:password` of an HTTP Basic credential and its password, values nested
+anywhere in a JSON body (also when they are written with `\uXXXX` or `\/`
+escapes), a JSON number equal to a numeric credential, and credentials inside
+text bodies and URLs are replaced by `[REDACTED]`; the rest of the response is
+kept. The SHA-256 recorded with each response (`sha256`) and the digest that
+stands in for an omitted body are taken after these values are replaced; when
+a JSON response spells one with escapes, the digest is that of its redacted,
+canonical JSON form. A report therefore holds no digest of a credential, nor
+of a response that contains one in these forms; a response without them keeps
 the digest of the bytes received. The report writer checks every result,
 finding and role matrix entry once more before it writes a report.
 
@@ -594,6 +599,15 @@ Limits:
 
 - Base64 forms and the parts of an HTTP Basic credential are matched from 8
   characters on; a credential as configured is matched whatever its length.
+- The value of a token after a scheme word other than `Bearer`, `Basic` and
+  `Token` (such as `ApiKey` or `DPoP`) is matched on its own from 8 characters
+  on; a shorter one is matched only together with its scheme word.
+- Percent-encoding is matched with all hex digits in upper case or all in
+  lower case. An echo that mixes both within one value is recognised only
+  inside a URL.
+- `\uXXXX` and `\/` escapes are decoded only where a body is parsed as JSON.
+  Other text (a JavaScript or HTML body, or JSON inside a JSON string) is
+  matched as it is written.
 - A credential that the server transforms (hashes, encrypts, truncates, or
   encodes inside a larger base64 or compressed block) is not recognised.
 - A configured value that GrantTrace cannot recognise as a credential, such as

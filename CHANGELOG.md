@@ -69,8 +69,9 @@ credential-rejection handling below.
     baseline, it can still be treated as an authorization denial and may
     conclude `SECURE`. Unrecognized `403` messages outside the denial
     vocabulary remain `INCONCLUSIVE`.
-- **The scanner's own credentials no longer reach reports, with or without
-  `--include-sensitive-evidence` ([#125](https://github.com/ysc070528/granttrace/issues/125)).**
+- **The scanner's own credentials are redacted from reports and their digests in
+  the listed echo forms, with or without `--include-sensitive-evidence`
+  ([#125](https://github.com/ysc070528/granttrace/issues/125)).**
   Previously, with `--include-sensitive-evidence`, the HTML and JSON reports
   kept the credentials GrantTrace was configured to send wherever they
   appeared: echoed by the server in response bodies (raw, URL- or
@@ -89,10 +90,14 @@ credential-rejection handling below.
   `auth_header_names`, every role header), session cookies, credential-named
   parameter and body values and `${NAME}` values are now redacted in both
   modes in all of these forms, at the evidence boundary and once more by the
-  report writer, and both digests are taken after they are replaced; the
-  option still keeps response bodies, personal data, sensitive-looking
-  fields and ordinary query values. SARIF output and cURL
-  templates were already free of credentials. The option's `--help` and
+  report writer, and both digests are taken after they are replaced. A token
+  of a scheme other than Bearer, Basic and Token is also matched without its
+  scheme word, URL and form encodings also with lower-case hex digits, and a
+  JSON response whose `\uXXXX` or `\/` escapes spell a credential is digested
+  in its redacted, canonical JSON form. The option still keeps response
+  bodies, personal data, sensitive-looking fields and ordinary query values.
+  SARIF output and cURL templates were already free of credentials. The
+  option's `--help` and
   [docs/advanced.md](docs/advanced.md#report-privacy-and---include-sensitive-evidence)
   now say what it keeps and how to store such reports.
   - **Affected historical versions:** `2.7.1`, `2.8.0` and `2.8.1` were
@@ -104,20 +109,27 @@ credential-rejection handling below.
     `api_token=%5BREDACTED%5D` style values in evidence URLs. The `sha256`
     of a response that echoed a configured credential, and the digest of such
     an omitted body, is now the digest of the redacted text: it no longer
-    matches the bytes received or earlier reports. A response without
-    credentials keeps the digest of the bytes received. Verdicts are
-    unchanged. The sanitizer functions in `granttrace.evidence` accept a
-    `credential_values` keyword (values redacted even with
-    `include_sensitive=True`), and `redact_credentials()` and
-    `evidence_body_sha256()` are new.
+    matches the bytes received or earlier reports; for a JSON response whose
+    escapes spelled a credential it is the digest of the redacted JSON
+    re-serialized with sorted keys. A response without credentials keeps the
+    digest of the bytes received. Verdicts are unchanged. The sanitizer
+    functions in `granttrace.evidence` accept a `credential_values` keyword
+    (values redacted even with `include_sensitive=True`), and
+    `redact_credentials()` and `evidence_body_sha256()` are new.
   - **Remaining limits:** base64 forms and the parts of an HTTP Basic
-    credential are matched from 8 characters on; a credential the server
-    hashes, encrypts, truncates or embeds in a larger encoded block is not
-    recognised; a configured value whose name does not identify a credential
-    (such as `tenant` or `signature`) is business data and is kept with the
-    option. Reports are written with the process's default file permissions.
-    Reports written with the option by earlier releases can contain
-    credentials in clear text: delete them or rotate those credentials.
+    credential are matched from 8 characters on, and so is a token's value
+    after a scheme word other than Bearer, Basic and Token; percent-encoding
+    that mixes upper- and lower-case hex digits within one value is recognised
+    only inside a URL; `\uXXXX` and `\/` escapes are decoded only where a body
+    is parsed as JSON; a credential the server hashes, encrypts, truncates or
+    embeds in a larger encoded block is not recognised; a configured value
+    whose name does not identify a credential (such as `tenant` or
+    `signature`) is business data and is kept with the option. Reports are
+    written with the process's default file permissions. Reports written by
+    earlier releases can contain these credentials: in clear text with the
+    option, and as base64 or decoded HTTP Basic echoes without it; in both
+    modes they can hold digests of responses that echoed them. Delete such
+    reports or rotate those credentials.
 
 ### Upgrade notes
 

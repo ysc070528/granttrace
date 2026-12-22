@@ -43,7 +43,7 @@
 | `--min-coverage 80` | 确定性端点覆盖率低于指定百分比时返回退出码 2 |
 | `--export-json PATH` | 导出机器可读的 JSON 报告（`plan` 导出计划 JSON） |
 | `--export-sarif PATH` | 导出 SARIF 2.1.0，仅包含 CONFIRMED 漏洞；仅 `scan` 可用 |
-| `--include-sensitive-evidence` | 在 HTML 和 JSON 报告中保留敏感响应证据（响应正文、个人数据、查询值）；默认关闭。扫描器自身的凭据始终脱敏（见[报告隐私](#报告隐私与---include-sensitive-evidence)） |
+| `--include-sensitive-evidence` | 在 HTML 和 JSON 报告中保留敏感响应证据（响应正文、个人数据、查询值）；默认关闭。扫描器自身的凭据按[报告隐私](#报告隐私与---include-sensitive-evidence)一节所列的回显形式脱敏，并受其中的限制约束 |
 
 写入测试选项（`--allow-write-tests`、`--write-endpoint "PATCH /path"`）仍可用于 `plan` 和 `scan`，但不再显示在 `--help` 中。对命令行指定的外部目标，工具无法核验权威资源状态，主动 PATCH / PUT 检查在任何写入前停止并记为 `INCONCLUSIVE`（`unverified_state_authority`）；完整写入流程只在内置 demo 中运行。`--write-endpoint` 将主动检查限制到指定 PATCH 操作，可重复使用。
 
@@ -282,19 +282,22 @@ HTML 和 JSON 报告默认只保留最小化、已脱敏的证据：非 JSON 响
 
 `--include-sensitive-evidence`（仅 `scan`，默认关闭）为调查保留这些证据：完整响应正文（包括非 JSON 正文）、看起来敏感的字段、个人数据和 URL 查询值。
 
-它从不保留 GrantTrace 自己发送的凭据。无论是否开启该选项，HTML、JSON、SARIF 报告、控制台输出和 `granttrace diff` 的输出都不包含：
+它不保留 GrantTrace 自己发送的凭据。无论是否开启该选项，HTML、JSON、SARIF 报告、控制台输出和 `granttrace diff` 的输出都会按下文所列的回显形式、在下方限制范围内去除：
 
-- 每个身份和角色的 `token`（Bearer、Basic 或其他方案，带或不带方案名）；
+- 每个身份和角色的 `token`（Bearer、Basic、Token 或其他方案，带或不带方案名；其他方案名后较短取值的情况见下方限制）；
 - 认证头：名称看起来像凭据的头、`apiKey` `in: header` 安全方案声明的头、`auth_header_names` 列出的头，以及所有角色头；
 - 会话 Cookie：`Cookie` 头中的每个取值，以及 `apiKey` `in: cookie` 参数；
 - 名称表明是凭据的已配置参数和请求体取值（例如 `api_token`、`client_secret`、`password`），包括放在请求 URL 中发送的情况；
 - 上述位置中通过 `${NAME}` 读取的环境变量取值。
 
-服务器可能以其他形式回显凭据。URL 编码、表单编码、JSON 转义、base64 编码（标准或 URL 安全字母表，带或不带填充）的回显，HTTP Basic 凭据解码后的 `user:password` 及其中的密码，嵌套在 JSON 正文任意位置的取值，等于数字凭据的 JSON 数字，以及文本正文和 URL 中的凭据，都会替换为 `[REDACTED]`，响应的其余部分保留。每个响应记录的 SHA-256（`sha256`）以及代替被省略正文的摘要，都在这些取值替换之后计算，因此报告中不会出现凭据本身或包含凭据的响应的摘要；不含这些取值的响应仍记录所收到字节的摘要。报告写入前，还会对每条结果、发现和角色矩阵条目再检查一次。
+服务器可能以其他形式回显凭据。URL 编码、表单编码（十六进制数字为大写或小写）、JSON 转义、base64 编码（标准或 URL 安全字母表，带或不带填充）的回显，HTTP Basic 凭据解码后的 `user:password` 及其中的密码，嵌套在 JSON 正文任意位置的取值（包括以 `\uXXXX` 或 `\/` 转义书写的情况），等于数字凭据的 JSON 数字，以及文本正文和 URL 中的凭据，都会替换为 `[REDACTED]`，响应的其余部分保留。每个响应记录的 SHA-256（`sha256`）以及代替被省略正文的摘要，都在这些取值替换之后计算；若 JSON 响应通过转义写出了这些取值，则对其脱敏后的规范化 JSON 形式计算摘要。因此报告中不包含凭据本身的摘要，也不包含以上述形式含有凭据的响应的摘要；不含这些取值的响应仍记录所收到字节的摘要。报告写入前，还会对每条结果、发现和角色矩阵条目再检查一次。
 
 限制：
 
 - base64 形式和 HTTP Basic 凭据的组成部分从 8 个字符起匹配；按配置原样出现的凭据不论长短都会匹配。
+- `Bearer`、`Basic`、`Token` 以外的方案名（如 `ApiKey`、`DPoP`）之后的令牌取值，从 8 个字符起才会单独匹配；更短的取值只在与方案名一起出现时匹配。
+- 百分号编码按全大写或全小写的十六进制数字匹配；同一取值中大小写混用的回显只在 URL 中能被识别。
+- `\uXXXX` 和 `\/` 转义只在按 JSON 解析的正文中解码；未按 JSON 解析的文本（如 JavaScript 或 HTML 正文，或嵌套在 JSON 字符串中的 JSON）按原样匹配。
 - 服务器变换过的凭据（哈希、加密、截断，或编码在更大的 base64 或压缩数据块中）无法识别。
 - GrantTrace 无法识别为凭据的配置值（例如名为 `tenant` 或 `signature` 的查询参数）属于业务数据：默认脱敏，开启该选项时保留。
 - 报告以进程默认的文件权限写入（例如 umask 为 `022` 时为 `0644`）。开启该选项时，请写入只有有权查看目标数据的人才能读取的目录，不要放入其他人可下载的 CI 制品，不再需要时及时删除。
