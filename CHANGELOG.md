@@ -130,6 +130,15 @@ credential-rejection handling below.
     option, and as base64 or decoded HTTP Basic echoes without it; in both
     modes they can hold digests of responses that echoed them. Delete such
     reports or rotate those credentials.
+- **Default reports redact values that touch Chinese or other non-ASCII text.**
+  An e-mail address, a JWT, a `Bearer` or `Basic` value, a `password=` style
+  assignment or a URL directly next to such a character, as in
+  `我的邮箱是alice@example.com` or `默认password=...`, was kept: the patterns
+  counted the character as part of the word. They now end a word at every
+  non-ASCII character, and an assignment may use a full-width `：` or `＝`.
+  Known credentials do not depend on these patterns. `2.7.1`, `2.8.0` and
+  `2.8.1` were measured and are affected: their default reports of such APIs
+  can contain these values.
 
 ### Upgrade notes
 
@@ -216,6 +225,13 @@ credential-rejection handling below.
   lookup of the bound address, which a loopback server does not need.
 - The README is shorter: the safety section links to the read-only request
   policy for the exact rules.
+
+### Fixed
+
+- A response that contains a long text without a break, such as percent-encoded
+  text or a run of `/`, no longer stalls the scan. Redacting it took quadratic
+  time, an estimated ten minutes to an hour for 1 MiB (the default response
+  limit), and now takes less than a second.
 
 ## 2.8.1 - 2026-12-02
 
