@@ -611,6 +611,10 @@ Limits:
 - The value of a token after a scheme word other than `Bearer`, `Basic` and
   `Token` (such as `ApiKey` or `DPoP`) is matched on its own from 8 characters
   on; a shorter one is matched only together with its scheme word.
+- The report's own field names, and the operation names in it, are changed
+  only by values of 8 characters or more, so that a test account called
+  `owner` does not rename the evidence of the Owner. In the path of an
+  operation, a shorter value is replaced where it makes up a complete segment.
 - `\uXXXX` and `\/` escapes are decoded only where a body is parsed as JSON.
   Other text (a JavaScript or HTML body, or JSON inside a JSON string) is
   matched as it is written.
