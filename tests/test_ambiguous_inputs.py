@@ -215,7 +215,11 @@ class ConfigurationFileTests(InputTestCase):
     def test_excessive_nesting_is_reported_without_a_traceback(self) -> None:
         spec = self.spec({"/a": operation("getA")})
         config = self.write("config.json", '{"a":' * 100_000 + "1" + "}" * 100_000)
-        self.assert_every_command_rejects(spec, config, "[ERROR]", "the JSON is nested too deeply")
+        # How deep json can go depends on the interpreter and its stack. Where it can read this file, the
+        # validator refuses the nesting.
+        self.assert_every_command_rejects(spec, config, "[ERROR]", " nest")
+        with patch("granttrace.cli.unique_json_loads", side_effect=RecursionError):
+            self.assert_every_command_rejects(spec, config, "[ERROR]", "the JSON is nested too deeply")
 
 
 if __name__ == "__main__":
