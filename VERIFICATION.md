@@ -12,14 +12,26 @@ The 3.0.0 scope, including the non-401 credential-rejection fix, is on `main`
 at `f849f7dcd0aa0ffa6bae9e1178aab5dbf0cf442f`. That commit is the merge of
 [#124](https://github.com/ysc070528/granttrace/pull/124), on 2026-12-08.
 
-The [#125](https://github.com/ysc070528/granttrace/issues/125) remediation is
-based on that commit and has not been merged yet. With it, the scanner's own
-credentials never reach a report, and neither does a digest of a response that
-echoed one, with or without `--include-sensitive-evidence`.
+The branch `claude/ecstatic-cray-0h414g` is based on that commit and has not
+been merged yet. It holds:
 
-The results below are for the remediation head
-`4fdc13802119d3bdac5ea233acfa84ac154aaae0`. The commit that adds this record
-changes only this file. See [CHANGELOG.md](CHANGELOG.md) for the 3.0.0 scope.
+- the [#125](https://github.com/ysc070528/granttrace/issues/125) remediation
+  with its record, up to `9d352498e6c11da28ee7e6c81cc16128dcb32b0f`;
+- the follow-up to that remediation from the 2.8.2 candidate (`557fbbc`,
+  `b318fa2` and the reviewed wording), which the 3.0 line lacked;
+- redaction patterns that work next to Chinese text and in linear time,
+  errors for ambiguous and unusable input, corrections of the documentation,
+  and the CodeQL action update.
+
+With it, reports and the digests they record leave out the scanner's own
+credentials in the echo forms that
+[docs/advanced.md](docs/advanced.md#report-privacy-and---include-sensitive-evidence)
+lists, with or without `--include-sensitive-evidence`, within the limits listed
+there. Reports remain sensitive.
+
+The results below are for `95e0d18dffd4575a294a596fc4f2f6007f6f9a72`,
+recorded on 2026-12-22. The commit that adds this record changes only this
+file. See [CHANGELOG.md](CHANGELOG.md) for the 3.0.0 scope.
 
 Status legend:
 
@@ -27,6 +39,29 @@ Status legend:
 - **Pending**: not done yet; the row says who does it.
 - **Not applicable**: does not apply to this record.
 - **Blocked**: could not be checked by whoever made this record, for the reason given.
+
+| Check | Status | Result |
+|---|---|---|
+| Remote CI on `95e0d18` (`workflow_dispatch`) | Verified | GrantTrace CI [run 50969308152](https://github.com/ysc070528/granttrace/actions/runs/50969308152) passed all 10 jobs. Linux, CPython 3.10.22, 3.11.18, 3.12.16, 3.13.18 and 3.14.11: `unittest` 2,141 tests OK and `pytest` 2,141 passed (25,733 subtests); coverage report 92.38–92.39%; all CI scripts, including `verify_install.py`, passed. Windows: 2,140 passed, 1 skipped (the POSIX `os.mkfifo` check). macOS: 2,141 passed. CodeQL [run 50969311186](https://github.com/ysc070528/granttrace/actions/runs/50969311186) (both steps at 4.39.7) and Windows x64 portable [run 50969314274](https://github.com/ysc070528/granttrace/actions/runs/50969314274) also passed. The first run, on `133320e` ([run 50966988074](https://github.com/ysc070528/granttrace/actions/runs/50966988074)), failed one new test on 3.14 only: the test expected the JSON parser to give up at a nesting depth that this interpreter can read. `95e0d18` corrects the test and changes nothing else |
+| Full regression suite, local | Verified | Fresh clone of `95e0d18` on Linux x86_64, CPython 3.10.20, 3.13.18 and 3.14.6. On each: `pytest` 2,141 passed (25,733 subtests); 0 failed; 0 skipped. The test files ran in four parallel processes, each file once |
+| Test coverage | Verified | `coverage.py` 7.18.0 over `pytest` on 3.13.18 (`branch = true`; required minimum `fail_under = 80`): combined statement+branch **92.38%**; statements **93.85%** (12,203 of 13,003); branches only **89.39%** (5,687 of 6,362) |
+| Static analysis and dependency audit | Verified | `ruff check .` (ruff 0.17.8): 0 issues. `mypy` (2.5.0): 0 issues in 39 source files. `pip-audit --strict` (2.10.1): 0 known vulnerabilities (`pyyaml` 6.0.5) |
+| Acceptance scripts | Verified | On 3.13.18, all 8 runs exited 0: `verify_pr42_adversarial.py`; `verify_pr43_integration.py`; `verify_authorization_coverage.py` (authoritative and `--generic-http`); `verify_business_scenarios.py`; `verify_examples.py`; `verify_ci_gate.py`; `verify_install.py` |
+| New tests on the earlier code | Verified | 28 tests are new since `9d35249`. Run against the package of `9d35249` (with a placeholder for the new `unique_json_loads`, which keeps the last value as before), 23 of them fail; the other 5 are controls that must pass on both. In `tests/test_sensitive_evidence_credentials.py` the same 5 of 28 tests fail as recorded for 2.8.2 |
+| Redaction patterns | Verified | About 16 million random texts (ASCII and mixed with Chinese) sanitized with the patterns before and after the change: they differ only next to non-ASCII characters, at a full-width `：` or `＝`, and for addresses joined without a break. `v2.7.1`, `v2.8.0`, `v2.8.1` and the 2.8.2 candidate each keep 7 of 7 probe values that touch Chinese text in a default report; `95e0d18` keeps none. For one unbroken value of 1 MiB, the time extrapolated from shorter texts was 44 minutes (slashes) and 12 minutes (percent-encoded) before the change; measured after it: 0.41 s and 0.36 s. 70 scans of a loopback server that answers with awkward bodies of about 0.9 MB (35 shapes, both modes) took less than 3 s each, without a traceback |
+| Wheel and `sdist` | Verified | Built from a clean copy with `python -m build` (1.6.1); `twine check --strict` (7.0.0) passed for both. The suite from the unpacked `sdist`: 2,139 passed, 2 skipped (`repository checkout only`), 0 failed |
+| Documentation and workflows | Verified | 52 Markdown files; 305 relative links and anchors, and 80 links to files on `main`; 0 broken. All GitHub Actions pinned to 40-character commit SHAs |
+| CodeQL alerts in the repository | Blocked; Pending maintainer | The code-scanning API was not accessible to the integration that made this record (HTTP 403), so the results of the CodeQL run above are not recorded here. The local analysis of `4fdc138` below expects two new `py/weak-sensitive-data-hashing` results, assessed as false positives. After merging, the maintainer reviews the new alerts and confirms `0` open alerts before tagging |
+| Windows x64 portable ZIP on a clean Windows host | Pending | Maintainer, on the final release-candidate commit: download `GrantTrace-v3.0.0-Windows-x64.zip` from that commit's Windows portable run, verify its SHA-256, extract it and run `Start-Demo.bat` and the CLI checks per [docs/release-checklist.md](docs/release-checklist.md). The CI run on `windows-2025` does not replace this |
+| Release date in `CHANGELOG.md` and this record | Pending | Maintainer |
+| Tag, GitHub Release, PyPI and post-release checks | Not applicable | Nothing is tagged or published. These need the maintainer's approval and are recorded after release |
+
+### Issue #125 remediation record
+
+The record below was made for the remediation head
+`4fdc13802119d3bdac5ea233acfa84ac154aaae0`, before the changes listed above,
+and is kept unchanged. Its **Pending** rows show the state at that time; the
+table above gives the current state.
 
 | Check | Status | Result |
 |---|---|---|
@@ -50,7 +85,7 @@ Status legend:
 ### PR #124 candidate record
 
 The record below was made for the #124 candidate before the merge, and is kept
-unchanged. Its **PENDING** rows show the state at that time; the table above
+unchanged. Its **PENDING** rows show the state at that time; the first table
 gives the current state.
 
 Status: **pre-release candidate on `fix/credential-rejection-3.0.0`** (branched from `0fb0cd756fc8c6b464cef54ba296815c36f5a83c`; `v3.0.0` is not yet tagged or published; release date TBD; see [CHANGELOG.md](CHANGELOG.md) for the full 3.0.0 scope and the non-401 credential-rejection security fix).
