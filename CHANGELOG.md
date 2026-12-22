@@ -47,60 +47,69 @@ fixes developed for `3.0.0` and changes nothing else; see the
   ([#125](https://github.com/ysc070528/granttrace/issues/125)).**
   Previously, with `--include-sensitive-evidence`, the HTML and JSON reports
   kept the credentials GrantTrace was configured to send wherever they
-  appeared: echoed by the server in response bodies (raw, URL- or
-  form-encoded, JSON-escaped, base64, nested, as a JSON number or in a
-  non-JSON body) and in evidence URLs when a credential-named parameter (for
-  example `api_token`) was sent in the query. Without the option, base64
-  echoes of a credential and the decoded `user:password` (and password) of an
-  HTTP Basic credential were also kept. In both modes, the SHA-256 recorded
-  with each response (`sha256`) and the digest that replaced an omitted body
-  were taken over the raw response, so a report kept an unsalted digest of
-  every response that echoed a credential; for a short or predictable
-  response, such as one that echoes an HTTP Basic password, that digest lets a
-  low-entropy credential be confirmed offline. Tokens (any scheme),
-  authentication headers (credential-like names, `apiKey` header schemes,
-  `auth_header_names`, every role header), session cookies and
-  credential-named parameter and body values are now redacted in both modes
-  in all of these forms, at the evidence boundary and once more by the report
+  appeared: echoed by the server in response bodies (raw, URL- or form-encoded,
+  JSON-escaped, base64, nested, as a JSON number or in a non-JSON body) and in
+  evidence URLs when a credential-named parameter (for example `api_token`) was
+  sent in the query. Without the option, base64 echoes of a credential and the
+  decoded `user:password` (and password) of an HTTP Basic credential were also
+  kept. In both modes, the SHA-256 recorded with each response (`sha256`) and
+  the digest that replaced an omitted body were taken over the raw response, so
+  a report kept an unsalted digest of every response that echoed a credential;
+  for a short or predictable response, such as one that echoes an HTTP Basic
+  password, that digest lets a low-entropy credential be confirmed offline.
+  Tokens (any scheme), authentication headers (credential-like names, `apiKey`
+  header schemes, `auth_header_names`, every role header), session cookies and
+  credential-named parameter and body values are now redacted in both modes in
+  all of these forms, at the evidence boundary and once more by the report
   writer, and both digests are taken after they are replaced. A token of a
-  scheme other than Bearer, Basic and Token is also matched without its
-  scheme word, URL and form encodings also with lower-case hex digits, and a
-  JSON response whose `\uXXXX` or `\/` escapes spell a credential is
-  digested in its redacted, canonical JSON form. The option still keeps
-  response bodies, personal data, sensitive-looking fields and ordinary query
-  values. The option's `--help`
-  and [docs/advanced.md](docs/advanced.md#报告隐私与---include-sensitive-evidence)
-  now say what it keeps and how to store such reports.
+  scheme other than Bearer, Basic and Token is also matched without its scheme
+  word, and a JSON response whose `\uXXXX` or `\/` escapes spell a credential
+  is digested in its redacted, canonical JSON form. Percent-encoded echoes are
+  recognised whichever characters the server's encoder escapes: JavaScript,
+  Java, PHP, .NET, Go and Python differ in `!*'()~` and `/`, so a password such
+  as `Spring@2026!` was kept in the form that `encodeURIComponent` gives it. A
+  cookie that is sent percent-encoded, such as the `s%3A...` session of
+  Express, is also recognised where the server echoes what it decodes to;
+  default reports kept that in clear text. The option still keeps response
+  bodies, personal data, sensitive-looking fields and ordinary query values.
+  The option's `--help` and
+  [docs/advanced.md](docs/advanced.md#报告隐私与---include-sensitive-evidence) now
+  say what it keeps and how to store such reports.
   - **Affected versions:** `2.7.1`, `2.8.0` and `2.8.1` were measured
     (published PyPI wheels and tagged sources), for the clear-text forms and
-    for the digests; earlier releases with the option are expected to behave
-    the same, are not tested and get no fix.
-  - **Compatibility impact:** reports written with the option show
-    `[REDACTED]` where a configured credential was echoed, and
-    `api_token=%5BREDACTED%5D` style values in evidence URLs. The `sha256`
-    of a response that echoed a configured credential, and the digest of such
-    an omitted body, is now the digest of the redacted text: it no longer
-    matches the bytes received or earlier reports; for a JSON response whose
-    escapes spelled a credential it is the digest of the redacted JSON
-    re-serialized with sorted keys. A response without credentials keeps the
-    digest of the bytes received. Verdicts are unchanged. The sanitizer
-    functions in `core.evidence` accept a
-    `credential_values` keyword, and `redact_credentials()` and
-    `evidence_body_sha256()` are new.
-  - **Remaining limits:** base64 forms and the parts of an HTTP Basic
-    credential are matched from 8 characters on, and so is a token's value
-    after a scheme word other than Bearer, Basic and Token; percent-encoding
-    that mixes upper- and lower-case hex digits within one value is
-    recognised only inside a URL; `\uXXXX` and `\/` escapes are decoded only
+    for the digests, and from their tagged sources for the percent-encoded
+    echoes and the decoded cookie; earlier releases with the option are
+    expected to behave the same, are not tested and get no fix.
+  - **Compatibility impact:** reports written with the option show `[REDACTED]`
+    where a configured credential was echoed, and `api_token=%5BREDACTED%5D`
+    style values in evidence URLs. The `sha256` of a response that echoed a
+    configured credential, and the digest of such an omitted body, is now the
+    digest of the redacted text: it no longer matches the bytes received or
+    earlier reports; for a JSON response whose escapes spelled a credential it
+    is the digest of the redacted JSON re-serialized with sorted keys. A
+    response without credentials keeps the digest of the bytes received.
+    Verdicts are unchanged. A configured value no longer spreads over the rest
+    of a report: a setting in a `Cookie` header copied from a browser, such as
+    `lang=en` or `v=1`, does not replace every `en` and `1`, which default
+    reports of `2.8.1` did; and values shorter than 8 characters do not change
+    the report's own field names, so the evidence of accounts called `owner`
+    and `visitor` is not merged. The sanitizer functions in `core.evidence`
+    accept a `credential_values` keyword, and `redact_credentials()`,
+    `evidence_body_sha256()` and `sanitize_record()` are new.
+  - **Remaining limits:** base64 forms, the parts of an HTTP Basic credential
+    and what a percent-encoded cookie decodes to are matched from 8 characters
+    on, and so are a token's value after a scheme word other than Bearer, Basic
+    and Token and the value of one cookie of a `Cookie` header (from 4 when its
+    name identifies a credential); `\uXXXX` and `\/` escapes are decoded only
     where a body is parsed as JSON; a credential the server hashes, encrypts,
     truncates or embeds in a larger encoded block is not recognised; a
     configured value whose name does not identify a credential (such as
     `tenant` or `signature`) is business data and is kept with the option.
-    Reports are written with the process's default file permissions.
-    Reports written by earlier releases can contain these credentials: in
-    clear text with the option, and as base64 or decoded HTTP Basic echoes
-    without it; in both modes they can hold digests of responses that echoed
-    them. Delete such reports or rotate those credentials.
+    Reports are written with the process's default file permissions. Reports
+    written by earlier releases can contain these credentials: in clear text
+    with the option, and as base64, percent-encoded or decoded echoes without
+    it; in both modes they can hold digests of responses that echoed them.
+    Delete such reports or rotate those credentials.
 - **Default reports redact values that touch Chinese or other non-ASCII text.**
   An e-mail address, a JWT, a `Bearer` or `Basic` value, a `password=` style
   assignment or a URL directly next to such a character, as in
