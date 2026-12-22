@@ -10,3 +10,9 @@ updates:
       interval: "weekly"
     exclude-paths:
       - ".github/workflows/release.yml"
+    groups:
+      # CodeQL rejects a run whose init and analyze steps have different versions,
+      # so one pull request has to update them together.
+      codeql-action:
+        patterns:
+          - "github/codeql-action*"
