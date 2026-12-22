@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+import copy
 import hashlib
 import json
 import math
@@ -485,7 +486,9 @@ class _Sanitizer:
         rendered = json.dumps(self.payload(parsed, depth + 1, True), ensure_ascii=False, sort_keys=True)
         return self._limit_text(rendered, max_chars)
 
-    def payload(self, value: Any, depth: int = 0, business_payload: bool = False, field_paths: bool = False) -> Any:
+    def payload(self, value: Any, depth: int = 0, business_payload: bool = False, field_paths: bool = False,
+                record_keys: _Sanitizer | None = None) -> Any:
+        """``value`` without what this boundary redacts; ``record_keys`` is for sanitize_record."""
         if depth > MAX_DEPTH:
             return "[DEPTH_LIMIT]"
         if self.nodes_remaining <= 0:
@@ -498,7 +501,7 @@ class _Sanitizer:
                     dict_result["_truncated_entries"] = len(value) - index
                     break
                 normalized = _normalized_key(str(key))
-                safe_key = self.text(str(key), depth)
+                safe_key = (record_keys or self).text(str(key), depth)
                 if not self.include_sensitive and (_is_sensitive_key(str(key)) or
                         (business_payload and normalized in BUSINESS_CONTENT_KEYS)):
                     self.nodes_remaining -= 1
@@ -510,8 +513,10 @@ class _Sanitizer:
                     self.nodes_remaining -= 1
                     dict_result[safe_key] = self._limit_text(self.url(item))
                 else:
-                    dict_result[safe_key] = self.payload(item, depth + 1, business_payload or normalized in PAYLOAD_KEYS,
-                                                        normalized in FIELD_PATH_KEYS and not business_payload)
+                    is_payload = business_payload or normalized in PAYLOAD_KEYS
+                    dict_result[safe_key] = self.payload(item, depth + 1, is_payload,
+                                                        normalized in FIELD_PATH_KEYS and not business_payload,
+                                                        None if is_payload else record_keys)
             return dict_result
         if isinstance(value, (list, tuple)):
             list_result: list[object] = []
@@ -519,7 +524,7 @@ class _Sanitizer:
                 if index >= MAX_CONTAINER_ITEMS or self.nodes_remaining <= 0:
                     list_result.append("[ITEM_LIMIT]")
                     break
-                list_result.append(self.payload(item, depth + 1, business_payload, field_paths))
+                list_result.append(self.payload(item, depth + 1, business_payload, field_paths, record_keys))
             return list_result
         if isinstance(value, str):
             return self.text(value, depth, business_payload, field_paths)
@@ -651,6 +656,21 @@ def evidence_body_sha256(body: str, include_sensitive: bool = False, secret_valu
 def sanitize_evidence(value: Any, include_sensitive: bool = False,
                       secret_values: Iterable[str] = (), credential_values: Iterable[str] = ()) -> Any:
     return _Sanitizer(include_sensitive, secret_values, credential_values=credential_values).payload(value)
+
+
+def sanitize_record(record: dict[str, Any], include_sensitive: bool = False,
+                    secret_values: Iterable[str] = (), credential_values: Iterable[str] = ()) -> dict[str, Any]:
+    """One record of a report or a plan as sanitize_evidence returns it, except that it keeps its own keys.
+
+    They are the report's words and names from the configuration, not data. With test accounts called "owner" and
+    "visitor", the evidence of both would be stored as "[REDACTED]", and one of the two would be lost. Values of at
+    least MIN_EMBEDDED_SECRET_LENGTH characters are still replaced in them. The keys of a payload or a body are data.
+    """
+    sanitizer = _Sanitizer(include_sensitive, secret_values, credential_values=credential_values)
+    keys = copy.copy(sanitizer)
+    keys.secrets = tuple(secret for secret in sanitizer.secrets if len(secret) >= MIN_EMBEDDED_SECRET_LENGTH)
+    safe: dict[str, Any] = sanitizer.payload(record, record_keys=keys)
+    return safe
 
 
 def redact_credentials(value: Any, credential_values: Iterable[str]) -> Any:
