@@ -257,6 +257,7 @@ credential-rejection handling below.
   text or a run of `/`, no longer stalls the scan. Redacting it took quadratic
   time, an estimated ten minutes to an hour for 1 MiB (the default response
   limit), and now takes less than a second.
+- The commands in the remote reference guide lacked the `--target` a scan needs.
 
 ## 2.8.1 - 2026-12-02
 

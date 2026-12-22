@@ -820,8 +820,8 @@ distribution):
    - symmetric collision checks between `ignore_readback_paths` and the write
      and readback paths;
    - identity credentials and the consistency of custom authentication header
-     extraction, with suggestions for unknown or misspelled members (Levenshtein
-     distance).
+     extraction, with the closest known name suggested for an unknown or
+     misspelled member.
 
    ```bash
    # Check the configuration and the specification (exit code 0: the checks passed)

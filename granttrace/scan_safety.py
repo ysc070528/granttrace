@@ -454,7 +454,7 @@ _VERSION_WORD = re.compile(r"v?\d+")
 
 
 def _trailing_action(words: str) -> bool:
-    """True when a two- or three-word piece is a noun followed by an action: session logout, cache purge."""
+    """True when a piece is one or two words followed by an action: session logout, cache purge, session log out."""
     parts = words.split()
     if not 2 <= len(parts) <= 4:
         return False
@@ -1460,7 +1460,7 @@ _CONSISTENT_READ_VERBS = tuple(verb for verb in _POST_READ_INTENTS if verb in _R
 _LEADING_CONSISTENT_READ = re.compile(r"^(?:" + _alternation(_word_forms(_CONSISTENT_READ_VERBS)) + r"|look\s+up\b)",
                                       re.IGNORECASE)
 # operationId namespaces: repos/get (GitHub), BillingService.refundPayment, Orders_GetById.
-_OPERATION_PATH_SEPARATOR = re.compile(r"[/\\\\]")
+_OPERATION_PATH_SEPARATOR = re.compile(r"[/\\]")
 _UNKNOWN_READ_REASON = ("Read-only safety policy blocked an operation without consistent read evidence (UNKNOWN); "
                         "authorize it explicitly with read_authorizations or --authorize-unverified-reads; "
                         "no request was sent")

@@ -438,8 +438,8 @@ the tool version and generation time are printed only when well formed. The
 JSON file is ASCII only; text from the reports is printed to the console as
 printable ASCII, everything else escaped, so report content cannot forge
 console output. CI runners execute workflow command markers in logs, so in the
-console output `##[` is written as `##[` and the first colon of a leading
-`::` as `:`; this is the only compatibility exception, it affects only
+console output `##[` is written as `##\u005b` and the first colon of a leading
+`::` as `\u003a`; this is the only compatibility exception, it affects only
 text containing those markers, and the JSON keeps the original value (see
 [the CI security gate](ci-gate.md#github-actions)).
 
