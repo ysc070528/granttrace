@@ -17,7 +17,7 @@ from decimal import Decimal, InvalidOperation
 from http.cookies import CookieError, SimpleCookie
 from functools import lru_cache
 from typing import Any, Callable, Iterable
-from urllib.parse import quote, quote_plus, unquote, unquote_plus, urlencode, urlsplit, urlunsplit
+from urllib.parse import quote, unquote, unquote_plus, urlencode, urlsplit, urlunsplit
 
 from core.models import parse_operation_key
 
@@ -77,8 +77,6 @@ _PRIVATE_KEY_BLOCK = re.compile(
 _AUTH_SCHEME_VALUE = re.compile(r"(?i)(?<![A-Za-z0-9_])(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]+")
 # A credential of an Authorization header: an auth-scheme token, then its value (RFC 9110 section 11.4).
 _AUTH_SCHEME_CREDENTIAL = re.compile(r"[!#$%&'*+\-.^_`|~0-9A-Za-z]+[ \t]+(\S.*)", re.DOTALL)
-# Percent-encoding hex digits are case-insensitive (RFC 3986 section 2.1).
-_PERCENT_ESCAPE = re.compile(r"%[0-9A-F]{2}")
 _JWT = re.compile(r"(?a)\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b")
 _EMAIL = re.compile(r"(?a)\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")
 _CN_MOBILE = re.compile(r"(?<!\d)(?:\+?86[- ]?)?1[3-9]\d{9}(?!\d)")
@@ -241,7 +239,12 @@ def _secret_variants(secret_values: Iterable[str]) -> tuple[str, ...]:
                     component = cookie["credential"].value
                 if component:
                     values.add(component)
-    # A server can also echo what an HTTP Basic credential encodes, or a credential in base64.
+    # A server can also echo what a percent-encoded cookie decodes to, what an HTTP Basic credential encodes,
+    # or a credential in base64.
+    for value in tuple(values):
+        decoded = unquote(value)
+        if len(decoded) >= MIN_DERIVED_SECRET_LENGTH:
+            values.add(decoded)
     for value in tuple(values):
         values.update(_decoded_basic_credentials(value))
     for value in tuple(values):
@@ -249,13 +252,46 @@ def _secret_variants(secret_values: Iterable[str]) -> tuple[str, ...]:
             values.update(_base64_forms(value))
     variants: set[str] = set()
     for value in values:
-        url_forms = (quote(value, safe=""), quote_plus(value, safe=""))
-        variants.update((value, *url_forms,
-                         json.dumps(value, ensure_ascii=True)[1:-1],
+        # _replace_values also finds each of these percent-encoded.
+        variants.update((value, json.dumps(value, ensure_ascii=True)[1:-1],
                          json.dumps(value, ensure_ascii=False)[1:-1]))
-        # Servers that encode an echo again may write lower-case hex digits.
-        variants.update(_PERCENT_ESCAPE.sub(lambda match: match.group().lower(), form) for form in url_forms)
     return tuple(sorted(variants, key=len, reverse=True))
+
+
+def _percent_decoded(text: str) -> set[str]:
+    """``text`` and what it decodes to as a URL or a form, also where it is encoded up to three times."""
+    readings = new = {text}
+    for _ in range(3):
+        new = {decode(reading) for reading in new for decode in (unquote, unquote_plus)} - readings
+        readings = readings | new
+    return readings
+
+
+def _percent_encoded(value: str) -> re.Pattern[str]:
+    """``value`` with each character as it is or percent-encoded, and a space also as "+"."""
+    def encoded(char: str) -> str:  # "%2F", and "%252F" where it is encoded again
+        return "(?i:" + "".join(f"%(?:25)*{byte:02X}" for byte in char.encode("utf-8", errors="surrogatepass")) + ")"
+
+    def spellings(char: str) -> str:
+        return f"(?:{encoded(char)}|{re.escape(char)}{'|[+]|' + encoded('+') if char == ' ' else ''})"
+
+    return re.compile("".join(spellings(char) for char in value))
+
+
+def _replace_values(text: str, values: Iterable[str]) -> str:
+    """``text`` without ``values`` (longest first), also where it has them percent-encoded.
+
+    Encoders differ in the characters that they leave as they are: encodeURIComponent keeps "!*'()", HTML forms
+    and Java keep "*" but encode "~", Python keeps "/". So the values are looked for in the decoded text.
+    """
+    readings = _percent_decoded(text)
+    plain = len(readings) == 1  # Nothing in it is percent-encoded.
+    for value in values:
+        if plain:
+            text = text.replace(value, REDACTED)
+        elif any(value in reading for reading in readings):
+            text = _percent_encoded(value).sub(REDACTED, text)
+    return text
 
 
 class _Sanitizer:
@@ -293,9 +329,7 @@ class _Sanitizer:
         return result + ("...[TRUNCATED]" if len(text) > limit else "")
 
     def _replace_known_secrets(self, text: str) -> str:
-        for secret in self.secrets:
-            text = text.replace(secret, REDACTED)
-        return text
+        return _replace_values(text, self.secrets)
 
     def digest(self, text: str) -> str:
         """SHA-256 of ``text`` after the values this boundary redacts are replaced.
@@ -501,6 +535,11 @@ def _short_secret_variants(secret_values: Iterable[str]) -> frozenset[str]:
     return frozenset(secret for secret in _secret_variants(secret_values) if len(secret) < MIN_EMBEDDED_SECRET_LENGTH)
 
 
+def _is_one_of(text: str, values: frozenset[str]) -> bool:
+    """Whether the whole ``text`` is one of ``values``, as it is or percent-encoded."""
+    return not values.isdisjoint(_percent_decoded(text))
+
+
 def sanitize_operation_key(value: Any, secret_values: Iterable[str] = ()) -> Any:
     """Sanitize an OpenAPI '<METHOD> /<path>' template without corrupting HTTP verbs or placeholders.
 
@@ -523,7 +562,7 @@ def sanitize_operation_key(value: Any, secret_values: Iterable[str] = ()) -> Any
     def mask_placeholder(match: re.Match[str]) -> str:
         raw_token = match.group(0)
         inner = raw_token[1:-1]
-        safe_inner = REDACTED if inner in short else embedded.text(inner)
+        safe_inner = REDACTED if _is_one_of(inner, short) else embedded.text(inner)
         raw_matched = any(secret == raw_token for secret in secrets)
         restored = (
             "{[REDACTED]}"
@@ -546,8 +585,8 @@ def sanitize_operation_key(value: Any, secret_values: Iterable[str] = ()) -> Any
         except ValueError:
             safe_path = "/[REDACTED]"
     if short:
-        safe_path = "/".join(quote(REDACTED, safe="[]") if segment in short or unquote(segment) in short
-                             else segment for segment in safe_path.split("/"))
+        safe_path = "/".join(quote(REDACTED, safe="[]") if _is_one_of(segment, short) else segment
+                             for segment in safe_path.split("/"))
     for marker, restored in placeholders:
         safe_path = safe_path.replace(marker, restored)
     if not safe_path.startswith("/"):
@@ -565,7 +604,7 @@ def sanitize_operation_id(value: Any, secret_values: Iterable[str] = ()) -> Any:
     secrets = tuple(str(item) for item in secret_values if isinstance(item, str) and item)
     if not isinstance(value, str):
         return _Sanitizer(False, secrets).payload(value)
-    if value in _short_secret_variants(secrets):
+    if _is_one_of(value, _short_secret_variants(secrets)):
         return REDACTED
     return _Sanitizer(False, secrets, MIN_EMBEDDED_SECRET_LENGTH).text(value)
 
@@ -622,9 +661,7 @@ def redact_credentials(value: Any, credential_values: Iterable[str]) -> Any:
 
     def clean(node: Any) -> Any:
         if isinstance(node, str):
-            for secret in variants:
-                node = node.replace(secret, REDACTED)
-            return node
+            return _replace_values(node, variants)
         if isinstance(node, dict):
             return {clean(key): clean(item) for key, item in node.items()}
         if isinstance(node, (list, tuple)):
