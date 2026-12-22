@@ -305,7 +305,7 @@ POST may only be stricter.
   while `checkout-sessions` and `login-sessions` are read. A path piece that is only such a noun-homograph word is named by the
   next piece: `/v1/checkout/sessions` is read, `/checkout` and
   `/checkout/{id}` are refused.
-* An action after a noun in a two- or three-word piece is refused
+* An action after a noun at the end of a two- to four-word piece is refused
   (`session-logout`, `cache-purge`, `user_delete`, `jobs_run`), unless a read
   word or a noun-making modifier comes first (`get-logout-url`, `dry-run`,
   `test-run`, `last-update`, `auto-update`), or the last word is a noun

@@ -25,12 +25,14 @@ Remote schema retrieval requires **two explicit, simultaneous conditions**:
 
 ```bash
 # Authorize a single external schema repository
-granttrace --spec openapi.yaml --config config.json \
+granttrace scan --spec openapi.yaml --config config.json \
+  --target https://authorized-test.example \
   --allow-remote-refs \
   --remote-ref-host schemas.example.com
 
 # Authorize multiple external hosts
-granttrace --spec openapi.yaml --config config.json \
+granttrace scan --spec openapi.yaml --config config.json \
+  --target https://authorized-test.example \
   --allow-remote-refs \
   --remote-ref-host schemas.example.com \
   --remote-ref-host cdn.models.example.org
@@ -119,7 +121,7 @@ If a remote `$ref` fails for any reason (network timeout, TLS validation failure
 
 Offline modes never fetch remote documents or resolve their hosts, **even when `--allow-remote-refs` is passed**:
 - `granttrace plan` (`--dry-run`): operations that depend on a remote `$ref` appear in the plan as `INCONCLUSIVE` (`unresolved_reference`) with a warning; the plan itself succeeds.
-- `granttrace validate` (`--validate-config`): an unresolved remote `$ref` is reported as a validation error ("cannot be validated offline") and the command exits with code 2. A specification that depends on remote references therefore cannot pass offline validation.
+- `granttrace validate` (`--validate-config`): an unresolved remote `$ref` is reported as a validation error ("cannot be fetched in offline validation mode") and the command exits with code 2. A specification that depends on remote references therefore cannot pass offline validation.
 - `granttrace init` (`--init-config`) cannot be combined with `--allow-remote-refs` or `--remote-ref-host`.
 
 Only a real scan resolves remote references, on demand and within the limits above; there is no proactive probing or pre-flight request to remote hosts.

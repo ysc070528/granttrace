@@ -25,12 +25,14 @@ GrantTrace 支持通过 HTTPS 解析远程 OpenAPI Schema 引用（`$ref`），�
 
 ```bash
 # 授权单个外部 Schema 仓库主机
-granttrace --spec openapi.yaml --config config.json \
+granttrace scan --spec openapi.yaml --config config.json \
+  --target https://authorized-test.example \
   --allow-remote-refs \
   --remote-ref-host schemas.example.com
 
 # 授权多个外部主机
-granttrace --spec openapi.yaml --config config.json \
+granttrace scan --spec openapi.yaml --config config.json \
+  --target https://authorized-test.example \
   --allow-remote-refs \
   --remote-ref-host schemas.example.com \
   --remote-ref-host cdn.models.example.org
@@ -111,7 +113,7 @@ granttrace --spec openapi.yaml --config config.json \
 
 即使命令行传入了 `--allow-remote-refs`，离线模式也**绝不发起任何远程下载或 DNS 解析**：
 - `granttrace plan`（`--dry-run`）：依赖远程 `$ref` 的操作在计划中记为 `INCONCLUSIVE`（`unresolved_reference`）并给出警告，计划本身正常生成。
-- `granttrace validate`（`--validate-config`）：未解析的远程 `$ref` 会报告离线校验错误（`"cannot be validated offline"`）并以退出码 `2` 结束。
+- `granttrace validate`（`--validate-config`）：未解析的远程 `$ref` 会报告离线校验错误（`"cannot be fetched in offline validation mode"`）并以退出码 `2` 结束。
 - `granttrace init`（`--init-config`）：不允许与 `--allow-remote-refs` 或 `--remote-ref-host` 同时传入。
 
 只有真实扫描才会在上述配额与安全边界内按需解析远程引用，不存在任何预探测请求。
