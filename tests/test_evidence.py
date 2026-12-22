@@ -195,7 +195,7 @@ class EvidenceSanitizationTests(unittest.TestCase):
         # The server chooses the text, up to --max-response-bytes. Patterns that were tried again at every
         # character of a long run needed minutes for one response of the default maximum size.
         credential = ["Bearer SYNTHETIC-credential-1234"]
-        for pump in ("/", "是/否", "a-", "%E4%BD%A0", "-eyJ", "eyJ-", "A"):
+        for pump in ("/", "是/否", "a-", "%E4%BD%A0", "%25", "-eyJ", "eyJ-", "A"):
             run = (pump * 100_000)[:100_000]
             for name, sanitize in {
                 "value": lambda run=run: sanitize_body(json.dumps({"note": run}), secret_values=credential),

@@ -92,18 +92,25 @@ credential-rejection handling below.
   modes in all of these forms, at the evidence boundary and once more by the
   report writer, and both digests are taken after they are replaced. A token
   of a scheme other than Bearer, Basic and Token is also matched without its
-  scheme word, URL and form encodings also with lower-case hex digits, and a
-  JSON response whose `\uXXXX` or `\/` escapes spell a credential is digested
-  in its redacted, canonical JSON form. The option still keeps response
-  bodies, personal data, sensitive-looking fields and ordinary query values.
+  scheme word, and a JSON response whose `\uXXXX` or `\/` escapes spell a
+  credential is digested in its redacted, canonical JSON form. Percent-encoded
+  echoes are recognised whichever characters the server's encoder escapes:
+  JavaScript, Java, PHP, .NET, Go and Python differ in `!*'()~` and `/`, so a
+  password such as `Spring@2026!` was kept in the form that
+  `encodeURIComponent` gives it. A cookie that is sent percent-encoded, such as
+  the `s%3A...` session of Express, is also recognised where the server echoes
+  what it decodes to; default reports kept that in clear text. The option still
+  keeps response bodies, personal data, sensitive-looking fields and ordinary
+  query values.
   SARIF output and cURL templates were already free of credentials. The
   option's `--help` and
   [docs/advanced.md](docs/advanced.md#report-privacy-and---include-sensitive-evidence)
   now say what it keeps and how to store such reports.
   - **Affected historical versions:** `2.7.1`, `2.8.0` and `2.8.1` were
     measured (published PyPI wheels and tagged sources), for the clear-text
-    forms and for the digests; earlier releases with the option are expected
-    to behave the same and were not tested.
+    forms and for the digests, and from their tagged sources for the
+    percent-encoded echoes and the decoded cookie; earlier releases with the
+    option are expected to behave the same and were not tested.
   - **Compatibility impact:** reports written with the option show
     `[REDACTED]` where a configured credential was echoed, and
     `api_token=%5BREDACTED%5D` style values in evidence URLs. The `sha256`
@@ -116,19 +123,18 @@ credential-rejection handling below.
     functions in `granttrace.evidence` accept a `credential_values` keyword
     (values redacted even with `include_sensitive=True`), and
     `redact_credentials()` and `evidence_body_sha256()` are new.
-  - **Remaining limits:** base64 forms and the parts of an HTTP Basic
-    credential are matched from 8 characters on, and so is a token's value
-    after a scheme word other than Bearer, Basic and Token; percent-encoding
-    that mixes upper- and lower-case hex digits within one value is recognised
-    only inside a URL; `\uXXXX` and `\/` escapes are decoded only where a body
-    is parsed as JSON; a credential the server hashes, encrypts, truncates or
+  - **Remaining limits:** base64 forms, the parts of an HTTP Basic
+    credential and what a percent-encoded cookie decodes to are matched from 8
+    characters on, and so is a token's value after a scheme word other than
+    Bearer, Basic and Token; `\uXXXX` and `\/` escapes are decoded only where a
+    body is parsed as JSON; a credential the server hashes, encrypts, truncates or
     embeds in a larger encoded block is not recognised; a configured value
     whose name does not identify a credential (such as `tenant` or
     `signature`) is business data and is kept with the option. Reports are
     written with the process's default file permissions. Reports written by
     earlier releases can contain these credentials: in clear text with the
-    option, and as base64 or decoded HTTP Basic echoes without it; in both
-    modes they can hold digests of responses that echoed them. Delete such
+    option, and as base64, percent-encoded or decoded echoes without it; in
+    both modes they can hold digests of responses that echoed them. Delete such
     reports or rotate those credentials.
 - **Default reports redact values that touch Chinese or other non-ASCII text.**
   An e-mail address, a JWT, a `Bearer` or `Basic` value, a `password=` style
@@ -256,7 +262,7 @@ credential-rejection handling below.
 - A response that contains a long text without a break, such as percent-encoded
   text or a run of `/`, no longer stalls the scan. Redacting it took quadratic
   time, an estimated ten minutes to an hour for 1 MiB (the default response
-  limit), and now takes less than a second.
+  limit), and now takes about a second or less.
 - The commands in the remote reference guide lacked the `--target` a scan needs.
 
 ## 2.8.1 - 2026-12-02
