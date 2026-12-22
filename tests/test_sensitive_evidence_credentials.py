@@ -72,8 +72,8 @@ CREDENTIALS = {
 
 def encoded_forms(value: str) -> dict[str, str]:
     raw = value.encode("utf-8")
-    return {"raw": value, "url": quote(value, safe=""), "form": quote_plus(value, safe=""),
-            "json": json.dumps(value)[1:-1], "base64": base64.b64encode(raw).decode(),
+    return {"raw": value, "url": quote(value, safe=""), "url with '/' kept": quote(value),
+            "form": quote_plus(value, safe=""), "json": json.dumps(value)[1:-1], "base64": base64.b64encode(raw).decode(),
             "base64url": base64.urlsafe_b64encode(raw).decode(),
             "base64 unpadded": base64.b64encode(raw).decode().rstrip("=")}
 
@@ -189,7 +189,7 @@ class EchoingAPI:
             "line": f"Authorization: {auth}; X-Api-Key: {key}; Cookie: {cookie}; "
                     f"X-Session-Ticket: {headers.get('X-Session-Ticket')}",
             "nested": {"level1": [{"level2": {"value": bare}}, {"cookie": cookie.partition("=")[2]}]},
-            "url": quote(bare, safe=""), "form": quote_plus(key, safe=""),
+            "url": quote(bare, safe=""), "url_path": quote(bare), "form": quote_plus(key, safe=""),
             "b64": base64.b64encode(bare.encode()).decode(), "b64url": base64.urlsafe_b64encode(key.encode()).decode(),
             "query": "api_token=" + ",".join(parse_qs(parts.query).get("api_token", [])),
             "authorization_header": auth,
@@ -452,6 +452,55 @@ class CredentialFormCoverageTests(unittest.TestCase):
         self.assertEqual(sanitize_body(text, credential_values=[self.ENCODED]),
                          "[UNPARSEABLE BODY OMITTED; sha256="
                          + sha256_hex(f"echo={REDACTED}\nrow business-row-keep\n") + "]")
+
+    # What URL encoders write for one password. They differ in the characters that they leave as they are.
+    PASSWORD = "it's (50%) *sale*! a~b/c+d&e"
+    PERCENT_ENCODED = {
+        "Python quote": "it%27s%20%2850%25%29%20%2Asale%2A%21%20a~b/c%2Bd%26e",
+        "Python quote_plus, Go QueryEscape, Ruby CGI.escape": "it%27s+%2850%25%29+%2Asale%2A%21+a~b%2Fc%2Bd%26e",
+        "PHP rawurlencode, Ruby url_encode": "it%27s%20%2850%25%29%20%2Asale%2A%21%20a~b%2Fc%2Bd%26e",
+        "PHP urlencode": "it%27s+%2850%25%29+%2Asale%2A%21+a%7Eb%2Fc%2Bd%26e",
+        "JavaScript encodeURIComponent": "it's%20(50%25)%20*sale*!%20a~b%2Fc%2Bd%26e",
+        "JavaScript encodeURI": "it's%20(50%25)%20*sale*!%20a~b/c+d&e",
+        "URLSearchParams, HTML form, Java URLEncoder": "it%27s+%2850%25%29+*sale*%21+a%7Eb%2Fc%2Bd%26e",
+        "Go PathEscape": "it%27s%20%2850%25%29%20%2Asale%2A%21%20a~b%2Fc+d&e",
+        ".NET WebUtility.UrlEncode": "it%27s+(50%25)+*sale*!+a%7Eb%2Fc%2Bd%26e",
+        ".NET HttpUtility.UrlEncode": "it%27s+(50%25)+*sale*!+a%7eb%2fc%2bd%26e",
+        "hex digits in mixed case": "it%27s%20%2850%25%29%20%2asale%2A%21%20a%7eb%2Fc%2bd%26e",
+        "encodeURIComponent twice": "it's%2520(50%2525)%2520*sale*!%2520a~b%252Fc%252Bd%2526e",
+        "HTML form, then encodeURIComponent": "it%2527s%2B%252850%2525%2529%2B*sale*%2521%2Ba%257Eb%252Fc%252Bd%2526e",
+    }
+
+    def test_percent_encoded_echoes_are_redacted_whichever_characters_are_escaped(self):
+        credential = "Basic " + base64.b64encode(f"visitor:{self.PASSWORD}".encode()).decode()
+        for encoder, echo in self.PERCENT_ENCODED.items():
+            record = {"note": f"100% of {echo} from client", "count": 3}
+            expected = {"note": f"100% of {REDACTED} from client", "count": 3}
+            text = f"100% of {echo}\nrow business-row-keep\n"
+            for include_sensitive in (False, True):
+                with self.subTest(encoder=encoder, include_sensitive=include_sensitive):
+                    self.assertEqual(json.loads(sanitize_body(json.dumps(record), include_sensitive=include_sensitive,
+                                                              credential_values=[credential])), expected)
+                    self.assertEqual(evidence_body_sha256(text, include_sensitive, credential_values=[credential]),
+                                     sha256_hex(f"100% of {REDACTED}\nrow business-row-keep\n"))
+            with self.subTest(encoder=encoder, layer="report writer"):
+                self.assertEqual(redact_credentials(record, [credential]), expected)
+
+    def test_a_cookie_configured_percent_encoded_is_redacted_where_it_is_echoed_decoded(self):
+        # Express signs a session as "s:<id>.<signature>" and sends it percent-encoded; req.cookies has it decoded.
+        cookie = "connect.sid=s%3ASYNTHETIC-session.SYNTHETIC%2Bsignature%2F9; theme=dark"
+        for echo in ("s%3ASYNTHETIC-session.SYNTHETIC%2Bsignature%2F9", "s:SYNTHETIC-session.SYNTHETIC+signature/9",
+                     "s%3aSYNTHETIC-session.SYNTHETIC%2bsignature/9",
+                     base64.b64encode(b"s:SYNTHETIC-session.SYNTHETIC+signature/9").decode()):
+            record = {"note": f"unknown session {echo}", "theme_name": "dark-blue"}
+            expected = {"note": f"unknown session {REDACTED}", "theme_name": "dark-blue"}
+            for include_sensitive in (False, True):
+                with self.subTest(echo=echo, include_sensitive=include_sensitive):
+                    safe = json.loads(sanitize_body(json.dumps(record), include_sensitive=include_sensitive,
+                                                    credential_values=[cookie]))
+                    self.assertEqual(safe["note"], expected["note"])
+            with self.subTest(echo=echo, layer="report writer"):
+                self.assertEqual(redact_credentials(record, [cookie]), expected)
 
     def test_digest_of_a_url_echo_is_taken_with_the_url_decoded(self):
         # A URL inside a text body can encode a credential in a way no listed form spells.
