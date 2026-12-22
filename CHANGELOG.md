@@ -121,8 +121,8 @@ credential-rejection handling below.
     response without credentials keeps the digest of the bytes received.
     Verdicts are unchanged. The sanitizer functions in `granttrace.evidence`
     accept a `credential_values` keyword (values redacted even with
-    `include_sensitive=True`), and `redact_credentials()` and
-    `evidence_body_sha256()` are new.
+    `include_sensitive=True`), and `redact_credentials()`,
+    `evidence_body_sha256()` and `sanitize_record()` are new.
   - **Remaining limits:** base64 forms, the parts of an HTTP Basic credential
     and what a percent-encoded cookie decodes to are matched from 8 characters
     on, and so are a token's value after a scheme word other than Bearer, Basic
@@ -265,6 +265,13 @@ credential-rejection handling below.
   time, an estimated ten minutes to an hour for 1 MiB (the default response
   limit), and now takes about a second or less.
 - The commands in the remote reference guide lacked the `--target` a scan needs.
+- Test accounts called `owner` and `visitor` no longer cost a report part of
+  its evidence. A configured credential or personal value was also replaced in
+  the report's own field names, so that `evidence.owner` and `evidence.visitor`
+  both became `evidence.[REDACTED]` and one of the two was lost, and `us`
+  turned `status` into `stat[REDACTED]`. Values shorter than 8 characters no
+  longer change the field names, nor the names of the operations in the plan
+  and the role matrix.
 - Cookie settings no longer blank out the evidence. A `Cookie` header copied
   from a browser often holds settings such as `lang=en; cookie_consent=1` next
   to the session. Each of their values was redacted wherever it occurred, so

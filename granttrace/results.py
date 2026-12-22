@@ -16,10 +16,10 @@ from typing import TYPE_CHECKING, Any, Dict, FrozenSet, Iterable, List, Mapping,
 from granttrace.bopla import resource_scope, validate_bopla_policy
 from granttrace.evidence import (
     PROPERTY_EVIDENCE_LOCK,
-    sanitize_evidence,
     sanitize_operation_id,
     sanitize_operation_key,
     sanitize_property_record,
+    sanitize_record,
 )
 from granttrace.models import HTTPResult, Verdict, strict_json_loads
 from granttrace.transactions import get_path, path_parts
@@ -268,11 +268,11 @@ class ResultRecorderMixin:
                     finding.setdefault("evidence", {})["property_privacy_pending"] = True
                     finding = self._property_safe_record(finding)
             else:
-                result = sanitize_evidence(result, self.include_sensitive_evidence, self._secret_values,
-                                           credential_values=config_secrets)
+                result = sanitize_record(result, self.include_sensitive_evidence, self._secret_values,
+                                         credential_values=config_secrets)
                 if finding:
-                    finding = sanitize_evidence(finding, self.include_sensitive_evidence, self._secret_values,
-                                                credential_values=config_secrets)
+                    finding = sanitize_record(finding, self.include_sensitive_evidence, self._secret_values,
+                                              credential_values=config_secrets)
             result["endpoint"] = safe_endpoint
             if has_op_id:
                 result["operation_id"] = safe_op_id

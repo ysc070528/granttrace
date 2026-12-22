@@ -30,9 +30,9 @@ from granttrace.diff import ResponseDiffEngine
 from granttrace.evidence import (
     evidence_body_sha256,
     sanitize_body,
-    sanitize_evidence,
     sanitize_operation_id,
     sanitize_operation_key,
+    sanitize_record,
 )
 from granttrace.transactions import PatchSnapshot, ensure_reversible_merge_patch, get_path, prepare_patch
 from granttrace.generator import SmartDataGenerator
@@ -405,8 +405,8 @@ class APISentinelAuditor(RequestBuilderMixin, ResultRecorderMixin):
                     for record in collection:
                         has_ep, keep_ep = "endpoint" in record, record.get("endpoint")
                         has_op_id, keep_op_id = "operation_id" in record, record.get("operation_id")
-                        safe = sanitize_evidence(record, self.include_sensitive_evidence, self._secret_values,
-                                                 credential_values=self._configured_secrets)
+                        safe = sanitize_record(record, self.include_sensitive_evidence, self._secret_values,
+                                               credential_values=self._configured_secrets)
                         if isinstance(safe, dict):
                             if has_ep:
                                 safe["endpoint"] = keep_ep
@@ -455,8 +455,8 @@ class APISentinelAuditor(RequestBuilderMixin, ResultRecorderMixin):
                                 if has_op_id
                                 else None
                             )
-                            safe = sanitize_evidence(record, self.include_sensitive_evidence, secrets,
-                                                     credential_values=configured_secrets)
+                            safe = sanitize_record(record, self.include_sensitive_evidence, secrets,
+                                                   credential_values=configured_secrets)
                             if isinstance(safe, dict):
                                 if has_ep:
                                     safe["endpoint"] = keep_ep
@@ -1047,7 +1047,7 @@ class APISentinelAuditor(RequestBuilderMixin, ResultRecorderMixin):
             body = re.sub(r"sha256=[0-9a-f]{64}", "digest omitted", body)
             return {"status": result.status, "body": body, "sha256": None,
                     "truncated": result.truncated, "error": "Transport failed" if result.error else None}
-        return sanitize_evidence({
+        return sanitize_record({
             "status": result.status,
             "body": sanitize_body(
                 result.body,
@@ -1561,8 +1561,8 @@ class APISentinelAuditor(RequestBuilderMixin, ResultRecorderMixin):
         """Return a sanitized copy of rbac_matrix for reporting."""
         with self._result_lock:
             matrix = copy.deepcopy(self.rbac_matrix)
-        return sanitize_evidence(matrix, include_sensitive=self.include_sensitive_evidence,
-                                 secret_values=self._secret_values, credential_values=self._configured_secrets)
+        return sanitize_record(matrix, include_sensitive=self.include_sensitive_evidence,
+                               secret_values=self._secret_values, credential_values=self._configured_secrets)
 
     def _audit_endpoint_bola(self, ep: Dict[str, Any]) -> None:
         method = str(ep.get("method", "")).upper()
@@ -2621,8 +2621,8 @@ class APISentinelAuditor(RequestBuilderMixin, ResultRecorderMixin):
         if warnings:
             # Only when there is one, so that the plan of an ordinary target keeps its exact shape.
             plan["target_warnings"] = warnings
-        sanitized = sanitize_evidence(plan, self.include_sensitive_evidence, self._secret_values,
-                                      credential_values=self._configured_secrets)
+        sanitized = sanitize_record(plan, self.include_sensitive_evidence, self._secret_values,
+                                    credential_values=self._configured_secrets)
         # The authorization records hold sanitized operation keys and fixed codes only; they are added
         # after the plan is sanitized, whose key-name rule reads "authorization" as a credential (RC-2, RC-3).
         for entry, fields in zip(sanitized.get("operations", []), authorization_fields):
