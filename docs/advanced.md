@@ -743,7 +743,9 @@ granttrace plan --spec openapi.json --config config.json --export-json plan.json
 - OpenAPI 3.1 schema `$ref` siblings are resolved by source and combined as
   an intersection of constraints; structural siblings in 3.0 / Swagger are
   refused, so rewrite them as `allOf`. A missing reference is no longer
-  silently turned into an empty schema.
+  silently turned into an empty schema, and since 3.0 a path item whose `$ref`
+  is circular or does not lead to an object is an error instead of being left
+  out.
 - Privileged `readOnly` fields are still attack candidates, but ordinary
   baselines do not contain `readOnly` fields. The generator validates samples
   recursively; a complex schema that cannot be synthesized fails explicitly
@@ -769,6 +771,8 @@ granttrace plan --spec openapi.json --config config.json --export-json plan.json
 | `import core.auditor`, `import api_sentinel` | `import granttrace` (`granttrace.GrantTraceAuditor`, `granttrace.ConfigValidator`, `granttrace.main`); modules live under `granttrace.*` |
 | `python mock_server/server.py` | `python -m granttrace.mock_server`, with `examples/mock-server/openapi.json` and `config.json` |
 | Credentials written in the configuration | Still supported; `${NAME}` references under `identities` read them from the environment |
+| A repeated key in the configuration or the specification: the last value counted, the others were ignored | An error with the line and column; nothing is sent |
+| A specification file without an `openapi` or `swagger` field was read as one without operations | An error; nothing is sent |
 | Python 3.9 | Python 3.10 or newer |
 
 The 2.x flags keep working, except that a scan now needs `--target`. See the

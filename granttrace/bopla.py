@@ -13,7 +13,7 @@ import re
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 from granttrace.authorization import GATEWAY_ANONYMOUS_DENIAL_REASON, AuthorizationEvidence
-from granttrace.models import HTTPResult, Verdict, json_values_equal
+from granttrace.models import HTTPResult, Verdict, json_values_equal, unique_json_loads
 from granttrace.transactions import get_path, path_parts, paths_collide
 
 
@@ -154,16 +154,8 @@ class BOPLAEvidence:
         if any(key.lower() == "content-range" for key in result.headers):
             assessment["complete"] = False
 
-        def unique_object(pairs):
-            document = {}
-            for key, value in pairs:
-                if key in document:
-                    raise ValueError("ambiguous JSON object")
-                document[key] = value
-            return document
-
         try:
-            json.loads(result.body, object_pairs_hook=unique_object)
+            unique_json_loads(result.body)
         except (TypeError, ValueError, RecursionError):
             assessment["complete"] = False
         return assessment

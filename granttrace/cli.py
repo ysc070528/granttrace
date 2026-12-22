@@ -20,7 +20,7 @@ from granttrace.evidence import (
     PROPERTY_EVIDENCE_LOCK, redact_credentials, safe_diagnostic_value, sanitize_log_text, sanitize_property_record,
     sanitize_text, sanitize_url,
 )
-from granttrace.models import parse_operation_key
+from granttrace.models import parse_operation_key, unique_json_loads
 from granttrace.onboarding import (
     builtin_identities_warning, display_path, init_guidance, missing_identities_refusal, plan_guidance,
     validation_failure_guidance, validation_guidance,
@@ -323,6 +323,16 @@ def _load_spec(path: str) -> Dict[str, Any]:
         raise ValueError(f"Cannot load specification '{path}': {exc}") from exc
 
 
+def _read_configuration(path: Path) -> Any:
+    """Parse a configuration file. A byte order mark is allowed, a repeated key is not."""
+    with path.open("r", encoding="utf-8-sig") as handle:
+        text = handle.read()
+    try:
+        return unique_json_loads(text, parse_constant=_reject_constant)
+    except RecursionError as exc:
+        raise ValueError("the JSON is nested too deeply") from exc
+
+
 def _reject_incomplete_draft(config: Any) -> None:
     if config_needs_input(config):
         raise ValueError(
@@ -341,8 +351,7 @@ def run_config_validation(config_path_str: str, spec_path: Optional[str] = None,
         _print_validation_failure(spec_path, config_path_str)
         return 2
     try:
-        with config_file.open("r", encoding="utf-8") as handle:
-            raw_data = json.load(handle, parse_constant=_reject_constant)
+        raw_data = _read_configuration(config_file)
     except UnicodeDecodeError as exc:
         safe_err = display_path(str(exc))
         print(f"[ERROR] Configuration file must be valid UTF-8: {safe_err}", file=sys.stderr)
@@ -428,11 +437,10 @@ def _load_config(path: Optional[str]) -> Dict[str, Any]:
     if not config_path.is_file():
         raise ValueError(f"configuration file does not exist: {path}. {_MISSING_FILE_GUIDANCE}")
     try:
-        with config_path.open("r", encoding="utf-8") as handle:
-            config = json.load(handle, parse_constant=_reject_constant)
+        config = _read_configuration(config_path)
     except UnicodeDecodeError as exc:
         raise ValueError(f"configuration file must be valid UTF-8: {exc}") from exc
-    except (OSError, json.JSONDecodeError, ValueError) as exc:
+    except (OSError, ValueError) as exc:
         raise ValueError(f"cannot read configuration '{path}': {exc}") from exc
     if not isinstance(config, dict):
         raise ValueError("configuration root must be a JSON object")
@@ -583,8 +591,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         )
         # Local $ref documents become inputs when endpoint schemas resolve.
         # Protect them before running the audit or writing an offline plan.
-        auditor.parser.get_endpoints()
+        endpoints = auditor.parser.get_endpoints()
         _validate_report_paths(args, auditor.parser.source_files)
+        if not endpoints:
+            print("[WARN] The specification declares no operation under 'paths', so there is nothing to test",
+                  file=sys.stderr)
         _print_target_warnings(args.target, args.allow_action_target_path)
         _print_read_authorizations(auditor)
         _warn_shared_gateway_headers(auditor)

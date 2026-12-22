@@ -107,8 +107,10 @@ Isolation and conformance rules:
   header objects or cookie parameters, and no new PATCH or PUT write path is
   enabled.
 - Not supported yet: parameter `content` encoding; nested or empty containers
-  (such as `[]` and `{}`); data that contains its own separator (such as a
-  comma in a header array item); every cookie array and object parameter;
+  (such as `[]` and `{}`); a path value without any text (`""`, `[""]` or
+  `{"": ""}`), because the request would go to the collection or a parent
+  resource; data that contains its own separator (such as a comma in a header
+  array item); every cookie array and object parameter;
   OpenAPI 3.2 `style: cookie`; `allowReserved: true`; Swagger 2.0 cookie
   parameters and non-body objects. Each records `INCONCLUSIVE` with the
   specific reason before the endpoint is requested: nothing is guessed,

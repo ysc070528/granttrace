@@ -20,6 +20,21 @@ def _has_control_chars(value: str) -> bool:
     return any(ord(c) < 32 or ord(c) == 127 for c in value)
 
 
+def _fits_in_header(value: str) -> bool:
+    """HTTP/1.1 header fields are sent as ISO-8859-1; a value with any other character is never sent."""
+    return all(ord(c) < 256 for c in value)
+
+
+def _unsendable_header_issue(path: str, subject: str) -> ConfigIssue:
+    return ConfigIssue(
+        path=path,
+        message=f"{subject} contains characters that an HTTP header cannot carry; requests with it would fail",
+        expected="ISO-8859-1 characters, normally plain ASCII",
+        actual="[VALUE REDACTED]",
+        suggestion="Look for a leftover placeholder, a full-width character or a typographic quote in the value",
+    )
+
+
 class IdentityChecks(ValidatorBase):
     """Owner, visitor and anonymous identities and their authentication material."""
 
@@ -215,6 +230,8 @@ class IdentityChecks(ValidatorBase):
                         actual="<token string with line breaks/control chars>",
                     )
                 )
+            elif not _fits_in_header(token):
+                issues.append(_unsendable_header_issue(f"identities.roles.{role_name}.token", "Role token"))
 
         # logical role override
         logical_role = role_info.get("role")
@@ -292,6 +309,9 @@ class IdentityChecks(ValidatorBase):
                                 actual=safe_diagnostic_value(h_key),
                             )
                         )
+                    elif not _fits_in_header(h_val):
+                        issues.append(_unsendable_header_issue(
+                            f"identities.roles.{role_name}.headers.{h_key}", "Role header value"))
                     elif method_override_risk(h_key, h_val):
                         issues.append(
                             ConfigIssue(
@@ -396,6 +416,8 @@ class IdentityChecks(ValidatorBase):
                         actual="<token string with line breaks/control chars>",
                     )
                 )
+            elif not _fits_in_header(token):
+                issues.append(_unsendable_header_issue(f"identities.{identity_name}.token", "Identity token"))
 
         # id
         ident_id = identity.get("id")
@@ -473,6 +495,9 @@ class IdentityChecks(ValidatorBase):
                                 actual=safe_diagnostic_value(h_key),
                             )
                         )
+                    elif not _fits_in_header(h_val):
+                        issues.append(_unsendable_header_issue(
+                            f"identities.{identity_name}.headers.{h_key}", "Identity header value"))
                     elif method_override_risk(h_key, h_val):
                         issues.append(
                             ConfigIssue(

@@ -32,6 +32,7 @@ from typing import Any, Dict, FrozenSet, List, Optional, Set, Tuple
 from urllib.parse import unquote, urljoin, urlsplit, urlunsplit
 
 from granttrace import __version__
+from granttrace.models import unique_json_loads
 from granttrace.yaml_safety import safe_load_yaml
 
 
@@ -865,7 +866,7 @@ class RemoteRefFetcher:
     def _parse_schema_content(text: str, source_url: str) -> Any:
         """Parse text as JSON or YAML."""
         try:
-            return json.loads(text)
+            return unique_json_loads(text)
         except json.JSONDecodeError:
             pass
         except RecursionError as exc:

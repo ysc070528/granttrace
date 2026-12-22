@@ -103,6 +103,13 @@ def _encoded(value: Any, *, label: bool = False) -> str:
     return encoded
 
 
+def _scalars(value: Any) -> List[Any]:
+    """The scalars a parameter value is serialized from; an object's property names are among them."""
+    if isinstance(value, dict):
+        return [*value.keys(), *value.values()]
+    return value if isinstance(value, list) else [value]
+
+
 def _kind(value: Any) -> str:
     if isinstance(value, list):
         if not value:
@@ -162,7 +169,9 @@ def _settings(metadata: Dict[str, Any], value: Any, swagger2: bool) -> Tuple[str
         if metadata["allowReserved"]:
             _fail("allowReserved=true parameter serialization is unsupported")
     kind = _kind(value)
-    if location == "path" and kind == "primitive" and _scalar(value) == "":
+    if location == "path" and not any(map(_scalar, _scalars(value))):
+        # Also an array or object of empty strings: it serializes to an empty segment or, in label
+        # style, to "." or "..".
         _fail("Empty path parameter values are unsupported because they can select a different resource")
     schema = metadata.get("schema", SmartDataGenerator.parameter_schema(metadata) if swagger2 else {})
     if isinstance(schema, dict):

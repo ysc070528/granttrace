@@ -360,7 +360,10 @@ identity; it does not replace the type of a parameter in `parameters`.
 
 ## Configuration structure
 
-`config.json` can hold:
+`config.json` is a JSON file in UTF-8, with or without a byte order mark. An
+object that repeats a member is an error that names the line and column:
+only the last value would count, so the file would not mean what a reviewer
+reads. It can hold:
 
 - `identities`: the ID, token, request headers and identity parameters of the
   Owner, Visitor and Anonymous. Strings here can read environment variables,
@@ -419,8 +422,11 @@ A short example:
 ```
 
 Credentials can also be API keys, cookies or custom authentication headers in
-`headers`. Keep real configuration files in a secret manager or in
-`.gitignore`, and never commit real credentials.
+`headers`. An HTTP header carries only ISO-8859-1 characters, so a token or
+header value with any other character, such as a full-width letter, a
+typographic quote or a leftover placeholder, fails validation instead of
+failing on every request. Keep real configuration files in a secret manager or
+in `.gitignore`, and never commit real credentials.
 
 ### Credentials from environment variables
 
