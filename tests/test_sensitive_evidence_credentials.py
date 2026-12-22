@@ -33,7 +33,7 @@ from urllib.parse import parse_qs, quote, quote_plus, urlsplit
 import api_sentinel as cli
 from core.auditor import APISentinelAuditor
 from core.evidence import (REDACTED, body_sha256, evidence_body_sha256, redact_credentials, sanitize_body,
-                           sanitize_evidence, sanitize_text, sanitize_url)
+                           sanitize_evidence, sanitize_record, sanitize_text, sanitize_url)
 from core.models import HTTPResult, Verdict
 
 BASIC_USER, BASIC_PASSWORD = "visitor-user", "SYNTHETIC-basic-pass-3c7a9e1f"
@@ -529,6 +529,25 @@ class CredentialFormCoverageTests(unittest.TestCase):
             with self.subTest(include_sensitive=include_sensitive):
                 self.assertEqual(sanitize_text("sid ab12 is open", include_sensitive=include_sensitive,
                                                credential_values=["lang=en; sid=ab12"]), f"sid {REDACTED} is open")
+
+    def test_short_values_do_not_rename_the_fields_of_a_record(self):
+        # Test accounts are often called "owner" and "visitor", with a password to match.
+        token = "SYNTHETIC-token-5b1d9e"
+        record = {"status": "ok", "evidence": {
+            "owner": {"status": 200, "body": '{"name": "owner", "status": "us"}', token: 1},
+            "visitor": {"status": 403, "body": '{"visitor": {"name": "Bob"}}'}}}
+        for include_sensitive in (False, True):
+            with self.subTest(include_sensitive=include_sensitive):
+                safe = sanitize_record(record, include_sensitive=include_sensitive,
+                                       credential_values=["owner", "visitor", "us", token])
+                self.assertEqual(list(safe), ["status", "evidence"])
+                evidence = safe["evidence"]
+                self.assertEqual(list(evidence), ["owner", "visitor"])
+                self.assertEqual((evidence["owner"]["status"], evidence["visitor"]["status"]), (200, 403))
+                self.assertEqual(list(evidence["owner"]), ["status", "body", REDACTED])
+                # The keys of a response are data like its values.
+                self.assertNotRegex(evidence["owner"]["body"], "owner|us")
+                self.assertEqual(list(json.loads(evidence["visitor"]["body"])), [REDACTED])
 
     def test_digest_of_a_url_echo_is_taken_with_the_url_decoded(self):
         # A URL inside a text body can encode a credential in a way no listed form spells.
