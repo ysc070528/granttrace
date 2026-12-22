@@ -555,8 +555,9 @@ test environments only:
 By default the HTML and JSON reports keep minimized, redacted evidence: a
 response body that is not JSON is replaced by a digest, URL query values by
 `[REDACTED]`, fields with sensitive names and common patterns (e-mail
-addresses, phone numbers, JWTs, `password=` assignments) are redacted, and
-every known secret value is removed.
+addresses, phone numbers, JWTs, `Bearer` and `Basic` values, `password=`
+assignments, also directly next to Chinese or other non-ASCII text) are
+redacted, and every known secret value is removed.
 
 `--include-sensitive-evidence` (`scan` only, off by default) keeps that
 evidence for an investigation: complete response bodies, non-JSON ones

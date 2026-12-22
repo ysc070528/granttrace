@@ -1,13 +1,16 @@
 """Regression checks for R09: evidence boundaries must not disclose credentials."""
 
 import json
+import time
 import unittest
 from urllib.parse import parse_qs, quote, urlsplit
 
 from granttrace.evidence import (
     MAX_TOTAL_TEXT_CHARS,
     body_sha256,
+    evidence_body_sha256,
     redact_payload,
+    safe_diagnostic_value,
     sanitize_body,
     sanitize_evidence,
     sanitize_text,
@@ -161,6 +164,49 @@ class EvidenceSanitizationTests(unittest.TestCase):
         safe = sanitize_body(json.dumps({"message": pem, "extra": json.dumps({"token": "INNER_TOKEN"})}))
         self.assertNoSecrets(safe, "PRIVATE_BYTES", "INNER_TOKEN")
         self.assertNotIn("TOKEN_VALUE", sanitize_text("Bearer TOKEN_VALUE"))
+
+    def test_values_that_touch_chinese_text_are_redacted(self):
+        # Chinese is written without spaces, and a Chinese character is a word character to \w and \b.
+        for text, expected in {
+            "我的邮箱是alice@example.com": "我的邮箱是[EMAIL REDACTED]",
+            "alice@example.com是我的邮箱": "[EMAIL REDACTED]是我的邮箱",
+            "令牌eyJhbGciOi.eyJzdWIi.c2lnbmF0dXJl已过期": "令牌[REDACTED]已过期",
+            "请使用Bearer abcdef1234567890": "请使用Bearer [REDACTED]",
+            "默认password=hunter2hunter2": "默认password=[REDACTED]",
+            "登录password：hunter2hunter2": "登录password=[REDACTED]",
+            "跳转到/callback?code=opaque1234": "跳转到/callback?code=%5BREDACTED%5D",
+            "访问https://alice:hunter2@example.test/a": "访问https://example.test/a",
+        }.items():
+            with self.subTest(text=text):
+                self.assertEqual(sanitize_text(text), expected)
+                self.assertEqual(json.loads(sanitize_body(json.dumps({"note": text}))), {"note": expected})
+        self.assertNotIn("abcdef1234567890", safe_diagnostic_value("请使用Token abcdef1234567890"))
+
+    def test_patterns_still_need_a_boundary_in_ascii_text(self):
+        for text in ("notpassword=1", "a_token=1", "xBearer abc", "a@b.c", "alice@example.com2", "x_eyJa.b.c",
+                     "eyJa.b", "a/b?c=1", "xhttps://", "--@example.com", "1/2 or 3?"):
+            with self.subTest(text=text):
+                self.assertEqual(sanitize_text(text), text)
+        self.assertEqual(sanitize_text("(+alice.b-c@mail.example.com.), -eyJa.b.c- x.eyJd.e.f"),
+                         "(+[EMAIL REDACTED].), -[REDACTED]- x.[REDACTED]")
+        self.assertEqual(sanitize_text("alice@example.com-bob@example.org"), "[EMAIL REDACTED]")
+
+    def test_long_text_without_a_break_takes_linear_time(self):
+        # The server chooses the text, up to --max-response-bytes. Patterns that were tried again at every
+        # character of a long run needed minutes for one response of the default maximum size.
+        credential = ["Bearer SYNTHETIC-credential-1234"]
+        for pump in ("/", "a-", "%E4%BD%A0", "-eyJ", "eyJ-", "A"):
+            run = (pump * 100_000)[:100_000]
+            for name, sanitize in {
+                "value": lambda run=run: sanitize_body(json.dumps({"note": run}), secret_values=credential),
+                "key": lambda run=run: sanitize_body(json.dumps({run: 1}), secret_values=credential),
+                "opt-in": lambda run=run: sanitize_body(run, include_sensitive=True, credential_values=credential),
+                "digest": lambda run=run: evidence_body_sha256(run, credential_values=credential),
+            }.items():
+                with self.subTest(pump=pump, used_as=name):
+                    started = time.perf_counter()
+                    sanitize()
+                    self.assertLess(time.perf_counter() - started, 2.0)
 
 
 if __name__ == "__main__":
