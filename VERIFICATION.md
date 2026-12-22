@@ -5,6 +5,77 @@ Detailed historical release verification records are archived in
 
 ## v2.8.2 security maintenance release acceptance - 2026-12-11
 
+Status: **release candidate on `maint/2.8.2`; not tagged, not published and not
+approved for release.** The candidate that was frozen at
+`c5af76e8ac5dfa49810a1a8860baa78df7b1b9b4` has been changed since, so the checks
+were repeated on 2026-12-22, for `3063ceefbc0d456578f42776f735f7f290ab562e`. The
+commit that adds this record changes only this file.
+
+The tentative release date in the heading above and in `CHANGELOG.md`,
+`2026-12-11`, has passed; the maintainer sets the actual one. Physical Windows
+x64 real-machine acceptance is pending on the final commit.
+
+This candidate is based on `v2.8.1` (`1709c279800292e90ac26a6de967260c940fa21a`).
+It backports three `3.0.0` security fixes and changes nothing else:
+
+- non-401 credential rejections no longer conclude `SECURE`;
+- reports and the digests they record leave out the scanner's own credentials
+  in the echo forms that the report privacy section of
+  [docs/advanced.md](docs/advanced.md#报告隐私与---include-sensitive-evidence)
+  lists, with or without `--include-sensitive-evidence`, within the limits
+  listed there ([#125](https://github.com/ysc070528/granttrace/issues/125)).
+  Reports remain sensitive;
+- default reports redact e-mail addresses, JWTs, `Bearer` and `Basic` values,
+  `password=` style assignments and URLs that touch Chinese or other non-ASCII
+  text.
+
+Changes since `c5af76e`:
+
+- `57e2ec0` and `83cf9ed`: the third fix. It also finds URLs in linear time,
+  which settles limitation (1) of the earlier record for long runs of `/`.
+- `33bf12a` and `ee0053f`: percent-encoded echoes of a credential are redacted
+  whichever characters the server's encoder escapes, and so is what a
+  percent-encoded cookie decodes to.
+- `545bf08` and `796379b`: two side effects of the #125 fix are corrected.
+  Cookie settings and the padding of a base64 credential are no longer replaced
+  all over the evidence, and a short credential no longer renames the report's
+  own fields.
+- `3063cee`: the changelog and the guide describe these changes.
+
+See [CHANGELOG.md](CHANGELOG.md) and the
+[2.8.x security maintenance policy](SECURITY.md#28x-security-maintenance).
+
+Status legend:
+
+- **Verified**: done, with the result shown.
+- **Pending**: not done yet; the row says who does it.
+- **Not applicable**: does not apply to this record.
+- **Blocked**: could not be checked by whoever made this record, for the reason given.
+
+| Check | Status | Result |
+|---|---|---|
+| Affected published versions | Verified | Non-401 credential rejections and the clear-text echoes of #125: as recorded below. In addition, on the tagged sources of `v2.7.1`, `v2.8.0` and `v2.8.1`, each: 7 of 7 probe values that touch Chinese text stay in a default report; 6 of 6 percent-encoded forms of an HTTP Basic password, 4 of 4 of a bearer token with `~!*/` and what the cookie of an Express session decodes to stay in both modes. `3063cee` keeps none of them |
+| Full regression suite, local | Verified | Fresh clone of `3063cee` on Linux x86_64, CPython 3.9.25, 3.12.3 and 3.14.6, matching the `test.yml` matrix of this line. On each: `pytest` 2,086 passed (25,630 subtests on 3.12 and 3.14; the pytest available for 3.9 does not count subtests); 0 failed; 0 skipped. The test files ran in four parallel processes, each file once |
+| Test coverage | Verified | Local `coverage.py` 7.18.0 over `pytest` on 3.12.3 (`branch = true`; required minimum 80%): combined statement+branch **92.35%**; statements **93.87%** (11,889 of 12,665); branches only **89.24%** (5,558 of 6,228). Remote ([run 50991595911](https://github.com/ysc070528/granttrace/actions/runs/50991595911)): **92.21%** on Python 3.9, **92.34%** on 3.12 and **92.35%** on 3.14 |
+| Static analysis and dependency audit | Verified | `ruff check .` (ruff 0.17.8): 0 issues. `mypy` (2.5.0): 0 issues in 37 source files. `pip-audit --strict` (2.10.1): 0 known vulnerabilities (`pyyaml` 6.0.5) |
+| Acceptance scripts | Verified | On 3.12.3, all 8 runs exited 0: `verify_pr42_adversarial.py`; `verify_pr43_integration.py`; `verify_authorization_coverage.py` (authoritative and `--generic-http`); `verify_business_scenarios.py`; `verify_examples.py`; `verify_ci_gate.py`; `verify_install.py` |
+| New tests on the earlier code | Verified | 9 tests are new since `c5af76e`. Against its package (with `sanitize_evidence` as the new `sanitize_record`), 8 of them fail, and so do the two end-to-end tests that gained an encoding; the ninth is a control that must pass on both. The tests of the third fix, of the percent-encoded echoes and of the cookie settings were committed before the fixes |
+| End-to-end probes | Verified | A Node.js 22 server echoes HTTP Basic credentials and an Express session cookie as Node code writes them: `encodeURIComponent`, `encodeURI`, `URLSearchParams`, `querystring.escape`, a nested `next=` parameter, decoded cookies, `JSON.stringify` and `util.inspect`. `3063cee` writes none of them to the HTML, JSON and SARIF reports or the console, in both modes; `c5af76e` writes both passwords to the HTML and JSON reports. A second server echoes nothing; 46 scans of it use 23 ways to write tokens, cookies, API keys, names and passwords, in both modes. The verdicts are the same in all of them, and the same as with `v2.8.1` and `c5af76e`. The evidence is that of a plain bearer token except in 9 scans, where the configured name or password is an ordinary word of the responses (`en`, `test`, `user`, `owner`) |
+| Wheel and `sdist` | Verified | Built from a clean copy with `python -m build` (1.6.1); `twine check --strict` (7.0.0) passed for both |
+| Documentation and workflows | Verified | 43 Markdown files; 212 relative links and anchors; 0 broken. All GitHub Actions pinned to 40-character commit SHAs |
+| Remote CI, CodeQL and Windows portable runs on `3063cee` (`on: push`) | Verified; must pass again on the final commit | GrantTrace CI [run 50991595911](https://github.com/ysc070528/granttrace/actions/runs/50991595911) passed all 6 jobs (`Ruff`, `Mypy`, `Runtime dependency audit`, `test (3.9)`, `test (3.12)`, `test (3.14)`). On CPython 3.9.25, 3.12.16 and 3.14.11 each: `unittest` 2,086 tests OK and `pytest` 2,086 passed. CodeQL [run 50991596060](https://github.com/ysc070528/granttrace/actions/runs/50991596060) and Windows x64 portable [run 50991595981](https://github.com/ysc070528/granttrace/actions/runs/50991595981) also passed (`source_commit: 3063ceefbc0d456578f42776f735f7f290ab562e`, `source_tree_dirty: false`, `version: 2.8.2`). Before tagging, all three workflows must pass on the final commit, and its artifacts are the ones to accept and publish |
+| CodeQL alerts on `maint/2.8.2` | Blocked; Pending maintainer | The code-scanning API was not accessible to the integration that made this record (HTTP 403). The hashing that [#19](https://github.com/ysc070528/granttrace/security/code-scanning/19) reports, dismissed as a false positive, is unchanged: a report's digests are still taken after every configured credential form has been replaced. The maintainer confirms `0` open alerts on `maint/2.8.2` before tagging |
+| Windows x64 portable ZIP on a clean Windows host | Pending | Maintainer, on the final commit: download `GrantTrace-v2.8.2-Windows-x64.zip` from that commit's `GrantTrace Windows portable` run, not from an earlier one, verify its SHA-256 against `SHA256SUMS.txt` and `windows-portable-build.json` (`source_commit` equal to the final commit), and follow [docs/release-checklist.md](docs/release-checklist.md) as described in the earlier record below |
+| Release date in `CHANGELOG.md` and this record | Pending | Maintainer. The `2.8.x` security maintenance end date stays `2027-06-30` |
+| Known non-blocking limitations | Recorded | (1) **Availability**: in a default report, the e-mail pattern still takes quadratic time on a value without a break, as in every `2.8.x` release: 12 minutes, extrapolated, for 1 MiB of percent-encoded text. No credential is disclosed; `3.0.0` has a linear pattern, and the maintenance policy does not cover it. (2) **Plan and role matrix**: `--dry-run` lists at most 100 operations, followed by `[ITEM_LIMIT]`, and the role matrix of a report stops after about 1,000 values. The results of a scan are complete. Fixed in `3.0.0` only. (3) **Credential redaction and report handling**: redaction covers the echo forms and limits in [docs/advanced.md](docs/advanced.md#报告隐私与---include-sensitive-evidence); reports are written with default process permissions and remain sensitive data; Windows portable binaries are not code-signed. (4) **Cross-platform tests** and (5) **test path**: as (3) and (4) in the earlier record below |
+| Tag, GitHub Release, PyPI and post-release checks | Pending | Not tagged and not published. The conditions are those of the earlier record below, on the final commit |
+
+### Record of the candidate frozen at `c5af76e`
+
+The record below was made before the changes listed above, and is kept as it
+was. Its **Pending** rows show the state at that time; the table above gives the
+current state.
+
 Status: **frozen pre-release candidate on `maint/2.8.2`; not tagged, not
 published and not approved for release.** Tentative target release date:
 `2026-12-11` (UTC; must be updated if actual publication is delayed). Physical
@@ -39,13 +110,6 @@ triggers and all six original `2.8.x` CI jobs). None of those commits, nor this
 documentation-only freeze commit (`CHANGELOG.md`, `VERIFICATION.md`,
 `README.md`, `README.zh-CN.md`), modifies any product or test source file
 relative to `a9ba07f` / `b3a599e`.
-
-Status legend:
-
-- **Verified**: done, with the result shown.
-- **Pending**: not done yet; the row says who does it.
-- **Not applicable**: does not apply to this record.
-- **Blocked**: could not be checked by whoever made this record, for the reason given.
 
 | Check | Status | Result |
 |---|---|---|
