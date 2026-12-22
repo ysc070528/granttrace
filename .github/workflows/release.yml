@@ -10,7 +10,7 @@ on:
         required: true
         default: v3.0.0
         type: choice
-        options: [v2.4.0, v2.4.1, v2.5.0, v2.5.1, v2.5.2, v2.5.3, v2.6.0, v2.7.0, v2.7.1, v2.8.0, v2.8.1, v3.0.0]
+        options: [v2.4.0, v2.4.1, v2.5.0, v2.5.1, v2.5.2, v2.5.3, v2.6.0, v2.7.0, v2.7.1, v2.8.0, v2.8.1, v2.8.2, v3.0.0]
 
 permissions:
   contents: read
@@ -57,9 +57,9 @@ jobs:
                       "Manual publishing must run the reviewed workflow from main")
               tag = event.get("inputs", {}).get("tag")
               require(tag in ("v2.4.0", "v2.4.1", "v2.5.0", "v2.5.1", "v2.5.2", "v2.5.3", "v2.6.0", "v2.7.0", "v2.7.1",
-                              "v2.8.0", "v2.8.1", "v3.0.0"),
+                              "v2.8.0", "v2.8.1", "v2.8.2", "v3.0.0"),
                       "Manual publishing only supports v2.4.0, v2.4.1, v2.5.0, v2.5.1, v2.5.2, v2.5.3, v2.6.0, v2.7.0, "
-                      "v2.7.1, v2.8.0, v2.8.1 or v3.0.0")
+                      "v2.7.1, v2.8.0, v2.8.1, v2.8.2 or v3.0.0")
           elif os.environ["GITHUB_EVENT_NAME"] == "release":
               release = event["release"]
               require(event["action"] == "published"
