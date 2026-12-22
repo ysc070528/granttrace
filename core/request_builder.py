@@ -20,7 +20,9 @@ from typing import TYPE_CHECKING, Any, Callable, Dict, FrozenSet, List, Mapping,
 
 from core.config_validator import ConfigValidator
 from core.evidence import (
+    MIN_DERIVED_SECRET_LENGTH,
     is_auth_credential_key,
+    is_cookie_credential,
     is_credential_parameter,
     is_resource_identifier_key,
     is_sensitive_key,
@@ -171,11 +173,17 @@ class RequestBuilderMixin:
             if scheme.get("in") == "cookie" and scheme.get("name")
         }
 
-    def _is_auth_cookie(self, name: str) -> bool:
-        norm_name = str(name).strip().lower()
-        if norm_name in self._spec_auth_cookie_names():
-            return True
+    def _names_auth_cookie(self, name: str) -> bool:
+        """Whether a security scheme, or the name itself, says that a cookie authenticates."""
+        lowered = str(name).strip().lower()
+        return lowered in self._spec_auth_cookie_names() or any(
+            word in lowered.replace("-", "_") for word in ConfigValidator.STANDARD_AUTH_COOKIE_WORDS)
 
+    def _is_auth_cookie(self, name: str) -> bool:
+        """The same, or an identity sends a cookie of that name in its Cookie header."""
+        if self._names_auth_cookie(name):
+            return True
+        norm_name = str(name).strip().lower()
         for identity_name, identity in self.identities.items():
             entries = (list(identity.values()) if identity_name == "roles" and isinstance(identity, dict)
                        else [identity])
@@ -188,9 +196,7 @@ class RequestBuilderMixin:
                             c_name = part.split("=", 1)[0].strip().lower()
                             if c_name == norm_name:
                                 return True
-
-        normalized = norm_name.replace("-", "_")
-        return any(word in normalized for word in ConfigValidator.STANDARD_AUTH_COOKIE_WORDS)
+        return False
 
     def _validate_identities(self) -> None:
         missing = {"owner", "visitor", "anonymous"} - set(self.identities)
@@ -278,11 +284,10 @@ class RequestBuilderMixin:
             if scheme_match and scheme_match.group(1).strip():
                 secrets.add(scheme_match.group(1).strip())
             if is_cookie:
-                for part in text.split(";"):
-                    if "=" in part:
-                        c_val = part.split("=", 1)[1].strip().strip('"')
-                        if c_val:
-                            secrets.add(c_val)
+                for c_name, c_val in parse_cookie_header(text):
+                    c_val = c_val.strip('"')
+                    if is_cookie_credential(c_name, c_val) or (c_val and c_name.lower() in declared_names):
+                        secrets.add(c_val)
 
         def collect_all_scalars(node: Any, depth: int, seen: Set[int], *, is_cookie: bool = False) -> None:
             if depth > 20:
@@ -300,7 +305,7 @@ class RequestBuilderMixin:
 
         def walk_structured(
             node: Any,
-            matcher: Callable[[str], bool],
+            matcher: Callable[[str, Any], bool],
             depth: int = 0,
             seen: Optional[Set[int]] = None,
         ) -> None:
@@ -314,7 +319,7 @@ class RequestBuilderMixin:
                 next_seen = active_seen | {obj_id}
                 for raw_key, child in node.items():
                     key_str = str(raw_key)
-                    if matcher(key_str):
+                    if matcher(key_str, child):
                         collect_all_scalars(
                             child,
                             depth + 1,
@@ -343,20 +348,22 @@ class RequestBuilderMixin:
             if isinstance(extra, list):
                 declared_names.update(item.strip().lower() for item in extra if isinstance(item, str))
 
-        def param_matcher(name: str) -> bool:
+        def param_matcher(name: str, value: Any) -> bool:
             if is_resource_identifier_key(name) and name.strip().lower() not in declared_names:
                 # session_id or ticket_id selects the object a request reads: a resource value
                 # that keyed comparison fingerprints, still redacted from output as sensitive.
                 return include_business_pii and is_sensitive_key(name)
             is_auth = (
                 self._is_auth_header(name)
-                or self._is_auth_cookie(name)
+                or self._names_auth_cookie(name)
+                # Known only from a Cookie header, which holds settings ("lang=en") as well.
+                or (len(str(value)) >= MIN_DERIVED_SECRET_LENGTH and self._is_auth_cookie(name))
                 or self._is_auth_query_parameter(name)
                 or is_auth_credential_key(name)
             )
             return is_auth or (include_business_pii and is_sensitive_key(name))
 
-        def body_matcher(name: str) -> bool:
+        def body_matcher(name: str, _value: Any) -> bool:
             return is_credential_parameter(name) or (include_business_pii and is_sensitive_key(name))
 
         for identity_name, identity in self.identities.items():
