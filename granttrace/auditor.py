@@ -1561,8 +1561,19 @@ class APISentinelAuditor(RequestBuilderMixin, ResultRecorderMixin):
         """Return a sanitized copy of rbac_matrix for reporting."""
         with self._result_lock:
             matrix = copy.deepcopy(self.rbac_matrix)
-        return sanitize_record(matrix, include_sensitive=self.include_sensitive_evidence,
-                               secret_values=self._secret_values, credential_values=self._configured_secrets)
+        records = (self._safe_operation_record(key, record) for key, record in matrix.items())
+        return {record["endpoint"]: record for record in records}
+
+    def _safe_operation_record(self, key: str, record: Dict[str, Any]) -> Dict[str, Any]:
+        """The record of one operation in the plan or the role matrix without sensitive values.
+
+        Each operation is sanitized on its own: the size limits of the evidence boundary are meant for one
+        record, and would cut off the operations of a large specification.
+        """
+        safe = sanitize_record(record, self.include_sensitive_evidence, self._secret_values,
+                               credential_values=self._configured_secrets)
+        safe["endpoint"] = sanitize_operation_key(key, self._configured_secrets)
+        return safe
 
     def _audit_endpoint_bola(self, ep: Dict[str, Any]) -> None:
         method = str(ep.get("method", "")).upper()
@@ -2508,7 +2519,7 @@ class APISentinelAuditor(RequestBuilderMixin, ResultRecorderMixin):
         for ep in self.parser.get_endpoints():
             key = self._operation_key(ep)
             readback = self.readback_config.get(key, {})
-            entry = {"endpoint": key, "check": "UNSUPPORTED", "writes_enabled": False}
+            entry: Dict[str, Any] = {"endpoint": key, "check": "UNSUPPORTED", "writes_enabled": False}
             authorization_fields.append({})
             if ep.get("unresolved_schema_error"):
                 sanitized_err = sanitize_error_message(ep["unresolved_schema_error"])
@@ -2616,7 +2627,7 @@ class APISentinelAuditor(RequestBuilderMixin, ResultRecorderMixin):
             entries.append(entry)
         plan: Dict[str, Any] = {"mode": "DRY_RUN", "requests_sent": 0,
                                 "note": "Local plan only; not a successful scan or a recovery guarantee",
-                                "target": self.target_base_url, "operations": entries}
+                                "target": self.target_base_url}
         warnings = target_path_warnings(self.target_base_url)
         if warnings:
             # Only when there is one, so that the plan of an ordinary target keeps its exact shape.
@@ -2625,9 +2636,8 @@ class APISentinelAuditor(RequestBuilderMixin, ResultRecorderMixin):
                                     credential_values=self._configured_secrets)
         # The authorization records hold sanitized operation keys and fixed codes only; they are added
         # after the plan is sanitized, whose key-name rule reads "authorization" as a credential (RC-2, RC-3).
-        for entry, fields in zip(sanitized.get("operations", []), authorization_fields):
-            if isinstance(entry, dict) and fields:
-                entry.update(fields)
+        sanitized["operations"] = [{**self._safe_operation_record(entry["endpoint"], entry), **fields}
+                                   for entry, fields in zip(entries, authorization_fields)]
         if self.target_path_authorization:
             sanitized["target_path_authorization"] = dict(self.target_path_authorization)
         sanitized["read_authorization"] = self.read_authorization_record()

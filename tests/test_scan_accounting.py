@@ -110,6 +110,23 @@ class ScanAccountingTests(unittest.TestCase):
         self.assertIn("安全策略阻止执行 · 请求尝试：0 次", report)
         self.assertIn("缺少有效资源 ID · 请求尝试：4 次", report)
 
+    def test_plan_and_role_matrix_list_every_operation_of_a_large_specification(self):
+        # The evidence boundary keeps 100 entries and 1,000 values of one record, which cut both of them off.
+        paths = {f"/users/{number}/status": {"get": {"security": [{"bearer": []}], "responses": {}}}
+                 for number in range(250)}
+        self.spec.write_text(json.dumps({"openapi": "3.0.3", "paths": paths}), encoding="utf-8")
+        operations = [f"GET {path}" for path in paths]
+        # A short credential must not change the names of the operations either ("us" in "users" and "status").
+        auditor = self.auditor(identities_config={"owner": {"token": "Bearer us"}, "visitor": {"token": "Bearer visitor"},
+                                                  "anonymous": {}})
+        plan = auditor.build_plan()
+        self.assertEqual([entry["endpoint"] for entry in plan["operations"]], operations)
+        self.assertEqual({entry["authorization_source"] for entry in plan["operations"]}, {"operator_blanket"})
+        roles = {f"role{number}": {"status": 200, "access": "ALLOWED"} for number in range(12)}
+        for operation in operations:
+            auditor.rbac_matrix[operation] = {"endpoint": operation, "method": "GET", "roles": dict(roles)}
+        self.assertEqual(auditor.rbac_matrix_record(), auditor.rbac_matrix)
+
     def test_duplicate_primary_results_and_recovery_do_not_inflate_endpoint_coverage(self):
         auditor = self.auditor()
         ep = {"method": "GET", "path": "/items/{id}"}

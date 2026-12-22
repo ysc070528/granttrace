@@ -265,6 +265,12 @@ credential-rejection handling below.
   time, an estimated ten minutes to an hour for 1 MiB (the default response
   limit), and now takes about a second or less.
 - The commands in the remote reference guide lacked the `--target` a scan needs.
+- The plan and the role matrix list every operation of a large specification.
+  Limits meant for the evidence of one result were applied to all operations
+  together: `plan` ended after 100 operations with `[ITEM_LIMIT]`, and the role
+  matrix of the HTML and JSON reports stopped after about 1,000 values, for
+  example after 24 operations with five roles. The results of a scan were
+  complete.
 - Test accounts called `owner` and `visitor` no longer cost a report part of
   its evidence. A configured credential or personal value was also replaced in
   the report's own field names, so that `evidence.owner` and `evidence.visitor`
