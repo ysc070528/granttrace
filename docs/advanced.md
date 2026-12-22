@@ -574,8 +574,8 @@ the limits below:
 - authentication headers: names that look like a credential, headers declared
   by an `apiKey` `in: header` security scheme or listed in
   `auth_header_names`, and every role header;
-- session cookies: each value of the `Cookie` header, and `apiKey`
-  `in: cookie` parameters;
+- session cookies: the `Cookie` header and each cookie in it (see the limits
+  for short values), and `apiKey` `in: cookie` parameters;
 - configured parameter and body values whose names identify a credential
   (such as `api_token`, `client_secret` or `password`), also when they are
   sent in a request URL;
@@ -583,26 +583,31 @@ the limits below:
 
 A server can echo a credential in another shape. Echoes that are URL- or
 form-encoded (whichever characters the encoder escapes, with upper- or
-lower-case hex digits, up to three times over), JSON-escaped or base64-encoded (standard or URL-safe,
-with or without padding), what a percent-encoded cookie decodes to (Express
-sends a session as `s%3A...`), the decoded `user:password` of an HTTP Basic
-credential and its password, values nested anywhere in a JSON body (also when
-they are written with `\uXXXX` or `\/` escapes), a JSON number equal to a
-numeric credential, and credentials inside text bodies and URLs are replaced
-by `[REDACTED]`; the rest of the response is kept. The SHA-256 recorded with
-each response (`sha256`) and the digest that stands in for an omitted body are
-taken after these values are replaced; when a JSON response spells one with
-escapes, the digest is that of its redacted,
-canonical JSON form. A report therefore holds no digest of a credential, nor
-of a response that contains one in these forms; a response without them keeps
-the digest of the bytes received. The report writer checks every result,
-finding and role matrix entry once more before it writes a report.
+lower-case hex digits, up to three times over), JSON-escaped or base64-encoded
+(standard or URL-safe, with or without padding), what a percent-encoded cookie
+decodes to (Express sends a session as `s%3A...`), the decoded `user:password`
+of an HTTP Basic credential and its password, values nested anywhere in a JSON
+body (also when they are written with `\uXXXX` or `\/` escapes), a JSON number
+equal to a numeric credential, and credentials inside text bodies and URLs are
+replaced by `[REDACTED]`; the rest of the response is kept. The SHA-256
+recorded with each response (`sha256`) and the digest that stands in for an
+omitted body are taken after these values are replaced; when a JSON response
+spells one with escapes, the digest is that of its redacted, canonical JSON
+form. A report therefore holds no digest of a credential, nor of a response
+that contains one in these forms; a response without them keeps the digest of
+the bytes received. The report writer checks every result, finding and role
+matrix entry once more before it writes a report.
 
 Limits:
 
 - Base64 forms, the parts of an HTTP Basic credential and what a
   percent-encoded credential decodes to are matched from 8 characters on; a
   credential as configured is matched whatever its length.
+- The value of one cookie of a `Cookie` header is matched on its own from 8
+  characters on, or from 4 when the cookie's name identifies a credential
+  (such as `session` or `token`). A shorter one, usually a setting such as
+  `lang=en`, is matched only within the complete header, unless the
+  specification declares that cookie as a credential.
 - The value of a token after a scheme word other than `Bearer`, `Basic` and
   `Token` (such as `ApiKey` or `DPoP`) is matched on its own from 8 characters
   on; a shorter one is matched only together with its scheme word.
@@ -621,10 +626,9 @@ Limits:
   longer needed.
 - Reports written with this option by releases before 3.0.0 can contain the
   configured credentials in clear text, and default reports of those releases
-  encoded or decoded echoes of them; reports of both kinds can hold
-  digests of responses that echoed them (see the
-  [changelog](../CHANGELOG.md)). Delete such reports or rotate the
-  credentials they contain.
+  encoded or decoded echoes of them; reports of both kinds can hold digests of
+  responses that echoed them (see the [changelog](../CHANGELOG.md)). Delete
+  such reports or rotate the credentials they contain.
 
 ## Reading the results
 

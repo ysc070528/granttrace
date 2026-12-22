@@ -32,6 +32,9 @@ PROPERTY_EVIDENCE_LOCK = threading.RLock()
 # inside an HTTP Basic credential) are matched only from this length on: shorter strings occur in
 # ordinary text. The credential as configured is matched whatever its length.
 MIN_DERIVED_SECRET_LENGTH = 8
+# The value of one cookie in a Cookie header is matched from the same length on, and from this one when the
+# name of the cookie identifies a credential: a browser also sends settings ("lang=en; cookie_consent=1").
+MIN_NAMED_COOKIE_LENGTH = 4
 
 SENSITIVE_KEYS = {
     "authorization", "password", "passwd", "secret", "cookie", "token", "api_key",
@@ -218,6 +221,18 @@ def _credential_forms(credential_values: Iterable[str]) -> tuple[str, ...]:
     return values + tuple(without_scheme)
 
 
+def is_cookie_credential(name: str, value: str) -> bool:
+    """Whether the value of one cookie is redacted on its own, not only within the complete ``Cookie`` header.
+
+    A setting such as "en" or "1", or the "=" that pads a base64 token, would be replaced all over the evidence.
+    """
+    if not value.strip("="):
+        return False
+    # "cookie" in the name of a cookie ("cookie_consent") says nothing about its value.
+    named = is_auth_credential_key(re.sub(r"(?i)cookies?", "", name.strip()))
+    return len(value) >= (MIN_NAMED_COOKIE_LENGTH if named else MIN_DERIVED_SECRET_LENGTH)
+
+
 def _secret_variants(secret_values: Iterable[str]) -> tuple[str, ...]:
     # A generator must be consumed once, not once per leaf. Cover common encoded
     # echoes and tokens echoed without their Authorization scheme as well.
@@ -231,7 +246,8 @@ def _secret_variants(secret_values: Iterable[str]) -> tuple[str, ...]:
         # string; retain the original secret even when parsing fails.
         if _COOKIE_HEADER.fullmatch(value):
             for pair in _COOKIE_PAIR_PATTERN.finditer(value):
-                component = pair.group().partition("=")[2].lstrip()
+                name, _, component = pair.group().partition("=")
+                component = component.lstrip()
                 if component.startswith('"'):
                     # SimpleCookie interprets request-cookie names such as
                     # path/domain/secure as Set-Cookie attributes. Use a
@@ -244,7 +260,7 @@ def _secret_variants(secret_values: Iterable[str]) -> tuple[str, ...]:
                     if "credential" not in cookie:
                         continue
                     component = cookie["credential"].value
-                if component:
+                if is_cookie_credential(name, component):
                     values.add(component)
     # A server can also echo what a percent-encoded cookie decodes to, what an HTTP Basic credential encodes,
     # or a credential in base64.

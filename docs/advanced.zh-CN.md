@@ -286,7 +286,7 @@ HTML 和 JSON 报告默认只保留最小化、已脱敏的证据：非 JSON 响
 
 - 每个身份和角色的 `token`（Bearer、Basic、Token 或其他方案，带或不带方案名；其他方案名后较短取值的情况见下方限制）；
 - 认证头：名称看起来像凭据的头、`apiKey` `in: header` 安全方案声明的头、`auth_header_names` 列出的头，以及所有角色头；
-- 会话 Cookie：`Cookie` 头中的每个取值，以及 `apiKey` `in: cookie` 参数；
+- 会话 Cookie：`Cookie` 头及其中的每个 Cookie（较短取值的情况见下方限制），以及 `apiKey` `in: cookie` 参数；
 - 名称表明是凭据的已配置参数和请求体取值（例如 `api_token`、`client_secret`、`password`），包括放在请求 URL 中发送的情况；
 - 上述位置中通过 `${NAME}` 读取的环境变量取值。
 
@@ -295,6 +295,7 @@ HTML 和 JSON 报告默认只保留最小化、已脱敏的证据：非 JSON 响
 限制：
 
 - base64 形式、HTTP Basic 凭据的组成部分，以及百分号编码的凭据解码后的取值，从 8 个字符起匹配；按配置原样出现的凭据不论长短都会匹配。
+- `Cookie` 头中单个 Cookie 的取值从 8 个字符起单独匹配；名称表明是凭据的（如 `session`、`token`）从 4 个字符起。更短的取值通常是 `lang=en` 这类设置，只在完整的 `Cookie` 头中匹配；规范声明为凭据的 Cookie 不受此限制。
 - `Bearer`、`Basic`、`Token` 以外的方案名（如 `ApiKey`、`DPoP`）之后的令牌取值，从 8 个字符起才会单独匹配；更短的取值只在与方案名一起出现时匹配。
 - `\uXXXX` 和 `\/` 转义只在按 JSON 解析的正文中解码；未按 JSON 解析的文本（如 JavaScript 或 HTML 正文，或嵌套在 JSON 字符串中的 JSON）按原样匹配。
 - 服务器变换过的凭据（哈希、加密、截断，或编码在更大的 base64 或压缩数据块中）无法识别。

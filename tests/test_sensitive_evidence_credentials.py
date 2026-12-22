@@ -502,6 +502,33 @@ class CredentialFormCoverageTests(unittest.TestCase):
             with self.subTest(echo=echo, layer="report writer"):
                 self.assertEqual(redact_credentials(record, [cookie]), expected)
 
+    def test_base64_padding_and_cookie_settings_are_not_redacted_all_over_the_evidence(self):
+        padded = base64.b64encode(b"visitor:SYNTHETIC-pw-1").decode()
+        self.assertTrue(padded.endswith("=="))
+        session = "SYNTHETIC-session-5b1d9e"
+        body = json.dumps({"id": 7101, "state": "open", "count": 1, "formula": "a = b"})
+        url = "https://h.test/orders/7101?page=1"
+        browser = f"lang=en; v=1; cookie_consent=1; cookieconsent_status=open; session={session}; has_session=1"
+        for credential in ("Basic " + padded, "Bearer " + padded, padded, browser):
+            for include_sensitive in (False, True):
+                with self.subTest(credential=credential, include_sensitive=include_sensitive):
+                    options = {"include_sensitive": include_sensitive, "secret_values": [credential],
+                               "credential_values": [credential]}
+                    self.assertEqual(json.loads(sanitize_body(body, **options)), json.loads(body))
+                    self.assertEqual(sanitize_text("total = 1, see /orders/7101", **options),
+                                     "total = 1, see /orders/7101")
+                    self.assertEqual(sanitize_url(url, **options), url if include_sensitive
+                                     else url.replace("page=1", "page=%5BREDACTED%5D"))
+                    for echo in (padded, session):
+                        if echo in credential:
+                            self.assertEqual(sanitize_text(f"got {echo}!", **options), f"got {REDACTED}!")
+
+    def test_a_short_cookie_is_redacted_when_its_name_identifies_a_credential(self):
+        for include_sensitive in (False, True):
+            with self.subTest(include_sensitive=include_sensitive):
+                self.assertEqual(sanitize_text("sid ab12 is open", include_sensitive=include_sensitive,
+                                               credential_values=["lang=en; sid=ab12"]), f"sid {REDACTED} is open")
+
     def test_digest_of_a_url_echo_is_taken_with_the_url_decoded(self):
         # A URL inside a text body can encode a credential in a way no listed form spells.
         partly = quote(self.ENCODED)  # '/' left as is
@@ -547,6 +574,26 @@ def offline_auditor(include_sensitive_evidence: bool, visitor_token: str = ADMIN
         identities_config={"owner": {"id": "1001", "token": OWNER_TOKEN, "parameters": {"user_id": "1001"}},
                            "visitor": {"id": "1002", "token": visitor_token, "parameters": {"user_id": "1002"}},
                            "anonymous": {"id": None, "parameters": {}}})
+
+
+class ConfiguredCredentialTests(unittest.TestCase):
+    """Which values of a configuration a scan treats as its credentials."""
+
+    def test_a_browser_cookie_header_adds_its_sessions_and_not_its_settings(self):
+        header = ("lang=en; theme=dark; cookie_consent=1; sidebar=open; gate=ab; token=xyz789; "
+                  "PHPSESSID=SYNTHETICsession; quoted=\"SYNTHETIC-quoted\"")
+        spec = {"openapi": "3.0.3", "info": {"title": "t", "version": "1"}, "paths": {},
+                "components": {"securitySchemes": {"gate": {"type": "apiKey", "in": "cookie", "name": "gate"}}}}
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "spec.json"
+            path.write_text(json.dumps(spec), encoding="utf-8")
+            auditor = APISentinelAuditor(str(path), "http://127.0.0.1:8080", identities_config={
+                "owner": {"id": "1", "headers": {"Cookie": header}, "parameters": {"lang": "en", "theme": "dark"}},
+                "visitor": {"id": "2", "token": "Bearer SYNTHETIC-visitor"}, "anonymous": {}})
+        # "gate" is declared by the specification, so its value counts however short it is.
+        self.assertEqual(auditor.config_secret_values(), {
+            header, "ab", "xyz789", "SYNTHETICsession", "SYNTHETIC-quoted",
+            "Bearer SYNTHETIC-visitor", "SYNTHETIC-visitor"})
 
 
 class EvidenceDigestTests(unittest.TestCase):

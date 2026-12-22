@@ -111,31 +111,32 @@ credential-rejection handling below.
     forms and for the digests, and from their tagged sources for the
     percent-encoded echoes and the decoded cookie; earlier releases with the
     option are expected to behave the same and were not tested.
-  - **Compatibility impact:** reports written with the option show
-    `[REDACTED]` where a configured credential was echoed, and
-    `api_token=%5BREDACTED%5D` style values in evidence URLs. The `sha256`
-    of a response that echoed a configured credential, and the digest of such
-    an omitted body, is now the digest of the redacted text: it no longer
-    matches the bytes received or earlier reports; for a JSON response whose
-    escapes spelled a credential it is the digest of the redacted JSON
-    re-serialized with sorted keys. A response without credentials keeps the
-    digest of the bytes received. Verdicts are unchanged. The sanitizer
-    functions in `granttrace.evidence` accept a `credential_values` keyword
-    (values redacted even with `include_sensitive=True`), and
-    `redact_credentials()` and `evidence_body_sha256()` are new.
-  - **Remaining limits:** base64 forms, the parts of an HTTP Basic
-    credential and what a percent-encoded cookie decodes to are matched from 8
-    characters on, and so is a token's value after a scheme word other than
-    Bearer, Basic and Token; `\uXXXX` and `\/` escapes are decoded only where a
-    body is parsed as JSON; a credential the server hashes, encrypts, truncates or
-    embeds in a larger encoded block is not recognised; a configured value
-    whose name does not identify a credential (such as `tenant` or
-    `signature`) is business data and is kept with the option. Reports are
-    written with the process's default file permissions. Reports written by
-    earlier releases can contain these credentials: in clear text with the
-    option, and as base64, percent-encoded or decoded echoes without it; in
-    both modes they can hold digests of responses that echoed them. Delete such
-    reports or rotate those credentials.
+  - **Compatibility impact:** reports written with the option show `[REDACTED]`
+    where a configured credential was echoed, and `api_token=%5BREDACTED%5D`
+    style values in evidence URLs. The `sha256` of a response that echoed a
+    configured credential, and the digest of such an omitted body, is now the
+    digest of the redacted text: it no longer matches the bytes received or
+    earlier reports; for a JSON response whose escapes spelled a credential it
+    is the digest of the redacted JSON re-serialized with sorted keys. A
+    response without credentials keeps the digest of the bytes received.
+    Verdicts are unchanged. The sanitizer functions in `granttrace.evidence`
+    accept a `credential_values` keyword (values redacted even with
+    `include_sensitive=True`), and `redact_credentials()` and
+    `evidence_body_sha256()` are new.
+  - **Remaining limits:** base64 forms, the parts of an HTTP Basic credential
+    and what a percent-encoded cookie decodes to are matched from 8 characters
+    on, and so are a token's value after a scheme word other than Bearer, Basic
+    and Token and the value of one cookie of a `Cookie` header (from 4 when its
+    name identifies a credential); `\uXXXX` and `\/` escapes are decoded only
+    where a body is parsed as JSON; a credential the server hashes, encrypts,
+    truncates or embeds in a larger encoded block is not recognised; a
+    configured value whose name does not identify a credential (such as
+    `tenant` or `signature`) is business data and is kept with the option.
+    Reports are written with the process's default file permissions. Reports
+    written by earlier releases can contain these credentials: in clear text
+    with the option, and as base64, percent-encoded or decoded echoes without
+    it; in both modes they can hold digests of responses that echoed them.
+    Delete such reports or rotate those credentials.
 - **Default reports redact values that touch Chinese or other non-ASCII text.**
   An e-mail address, a JWT, a `Bearer` or `Basic` value, a `password=` style
   assignment or a URL directly next to such a character, as in
@@ -264,6 +265,15 @@ credential-rejection handling below.
   time, an estimated ten minutes to an hour for 1 MiB (the default response
   limit), and now takes about a second or less.
 - The commands in the remote reference guide lacked the `--target` a scan needs.
+- Cookie settings no longer blank out the evidence. A `Cookie` header copied
+  from a browser often holds settings such as `lang=en; cookie_consent=1` next
+  to the session. Each of their values was redacted wherever it occurred, so
+  `open` was reported as `op[REDACTED]` and a count of `1` as `[REDACTED]`; an
+  API key that ends with `==` did the same to every `=`. The value of one
+  cookie is now matched on its own from 8 characters on, or from 4 when the
+  cookie's name identifies a credential (`session`, `token`, ...); a cookie
+  that the specification declares as a credential is matched whatever its
+  length.
 
 ## 2.8.1 - 2026-12-02
 
