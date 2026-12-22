@@ -74,8 +74,8 @@ CREDENTIALS = {
 
 def encoded_forms(value: str) -> dict[str, str]:
     raw = value.encode("utf-8")
-    return {"raw": value, "url": quote(value, safe=""), "form": quote_plus(value, safe=""),
-            "json": json.dumps(value)[1:-1], "base64": base64.b64encode(raw).decode(),
+    return {"raw": value, "url": quote(value, safe=""), "url with '/' kept": quote(value),
+            "form": quote_plus(value, safe=""), "json": json.dumps(value)[1:-1], "base64": base64.b64encode(raw).decode(),
             "base64url": base64.urlsafe_b64encode(raw).decode(),
             "base64 unpadded": base64.b64encode(raw).decode().rstrip("=")}
 
@@ -190,7 +190,7 @@ class EchoingAPI:
             "line": f"Authorization: {auth}; X-Api-Key: {key}; Cookie: {cookie}; "
                     f"X-Session-Ticket: {headers.get('X-Session-Ticket')}",
             "nested": {"level1": [{"level2": {"value": bare}}, {"cookie": cookie.partition("=")[2]}]},
-            "url": quote(bare, safe=""), "form": quote_plus(key, safe=""),
+            "url": quote(bare, safe=""), "url_path": quote(bare), "form": quote_plus(key, safe=""),
             "b64": base64.b64encode(bare.encode()).decode(), "b64url": base64.urlsafe_b64encode(key.encode()).decode(),
             "query": "api_token=" + ",".join(parse_qs(parts.query).get("api_token", [])),
             "authorization_header": auth,
@@ -454,6 +454,82 @@ class CredentialFormCoverageTests(unittest.TestCase):
                          "[UNPARSEABLE BODY OMITTED; sha256="
                          + sha256_hex(f"echo={REDACTED}\nrow business-row-keep\n") + "]")
 
+    # What URL encoders write for one password. They differ in the characters that they leave as they are.
+    PASSWORD = "it's (50%) *sale*! a~b/c+d&e"
+    PERCENT_ENCODED = {
+        "Python quote": "it%27s%20%2850%25%29%20%2Asale%2A%21%20a~b/c%2Bd%26e",
+        "Python quote_plus, Go QueryEscape, Ruby CGI.escape": "it%27s+%2850%25%29+%2Asale%2A%21+a~b%2Fc%2Bd%26e",
+        "PHP rawurlencode, Ruby url_encode": "it%27s%20%2850%25%29%20%2Asale%2A%21%20a~b%2Fc%2Bd%26e",
+        "PHP urlencode": "it%27s+%2850%25%29+%2Asale%2A%21+a%7Eb%2Fc%2Bd%26e",
+        "JavaScript encodeURIComponent": "it's%20(50%25)%20*sale*!%20a~b%2Fc%2Bd%26e",
+        "JavaScript encodeURI": "it's%20(50%25)%20*sale*!%20a~b/c+d&e",
+        "URLSearchParams, HTML form, Java URLEncoder": "it%27s+%2850%25%29+*sale*%21+a%7Eb%2Fc%2Bd%26e",
+        "Go PathEscape": "it%27s%20%2850%25%29%20%2Asale%2A%21%20a~b%2Fc+d&e",
+        ".NET WebUtility.UrlEncode": "it%27s+(50%25)+*sale*!+a%7Eb%2Fc%2Bd%26e",
+        ".NET HttpUtility.UrlEncode": "it%27s+(50%25)+*sale*!+a%7eb%2fc%2bd%26e",
+        "hex digits in mixed case": "it%27s%20%2850%25%29%20%2asale%2A%21%20a%7eb%2Fc%2bd%26e",
+        "encodeURIComponent twice": "it's%2520(50%2525)%2520*sale*!%2520a~b%252Fc%252Bd%2526e",
+        "HTML form, then encodeURIComponent": "it%2527s%2B%252850%2525%2529%2B*sale*%2521%2Ba%257Eb%252Fc%252Bd%2526e",
+    }
+
+    def test_percent_encoded_echoes_are_redacted_whichever_characters_are_escaped(self):
+        credential = "Basic " + base64.b64encode(f"visitor:{self.PASSWORD}".encode()).decode()
+        for encoder, echo in self.PERCENT_ENCODED.items():
+            record = {"note": f"100% of {echo} from client", "count": 3}
+            expected = {"note": f"100% of {REDACTED} from client", "count": 3}
+            text = f"100% of {echo}\nrow business-row-keep\n"
+            for include_sensitive in (False, True):
+                with self.subTest(encoder=encoder, include_sensitive=include_sensitive):
+                    self.assertEqual(json.loads(sanitize_body(json.dumps(record), include_sensitive=include_sensitive,
+                                                              credential_values=[credential])), expected)
+                    self.assertEqual(evidence_body_sha256(text, include_sensitive, credential_values=[credential]),
+                                     sha256_hex(f"100% of {REDACTED}\nrow business-row-keep\n"))
+            with self.subTest(encoder=encoder, layer="report writer"):
+                self.assertEqual(redact_credentials(record, [credential]), expected)
+
+    def test_a_cookie_configured_percent_encoded_is_redacted_where_it_is_echoed_decoded(self):
+        # Express signs a session as "s:<id>.<signature>" and sends it percent-encoded; req.cookies has it decoded.
+        cookie = "connect.sid=s%3ASYNTHETIC-session.SYNTHETIC%2Bsignature%2F9; theme=dark"
+        for echo in ("s%3ASYNTHETIC-session.SYNTHETIC%2Bsignature%2F9", "s:SYNTHETIC-session.SYNTHETIC+signature/9",
+                     "s%3aSYNTHETIC-session.SYNTHETIC%2bsignature/9",
+                     base64.b64encode(b"s:SYNTHETIC-session.SYNTHETIC+signature/9").decode()):
+            record = {"note": f"unknown session {echo}", "theme_name": "dark-blue"}
+            expected = {"note": f"unknown session {REDACTED}", "theme_name": "dark-blue"}
+            for include_sensitive in (False, True):
+                with self.subTest(echo=echo, include_sensitive=include_sensitive):
+                    safe = json.loads(sanitize_body(json.dumps(record), include_sensitive=include_sensitive,
+                                                    credential_values=[cookie]))
+                    self.assertEqual(safe["note"], expected["note"])
+            with self.subTest(echo=echo, layer="report writer"):
+                self.assertEqual(redact_credentials(record, [cookie]), expected)
+
+    def test_base64_padding_and_cookie_settings_are_not_redacted_all_over_the_evidence(self):
+        padded = base64.b64encode(b"visitor:SYNTHETIC-pw-1").decode()
+        self.assertTrue(padded.endswith("=="))
+        session = "SYNTHETIC-session-5b1d9e"
+        body = json.dumps({"id": 7101, "state": "open", "count": 1, "formula": "a = b"})
+        url = "https://h.test/orders/7101?page=1"
+        browser = f"lang=en; v=1; cookie_consent=1; cookieconsent_status=open; session={session}; has_session=1"
+        for credential in ("Basic " + padded, "Bearer " + padded, padded, browser):
+            for include_sensitive in (False, True):
+                with self.subTest(credential=credential, include_sensitive=include_sensitive):
+                    options = {"include_sensitive": include_sensitive, "secret_values": [credential],
+                               "credential_values": [credential]}
+                    self.assertEqual(json.loads(sanitize_body(body, **options)), json.loads(body))
+                    self.assertEqual(sanitize_text("total = 1, see /orders/7101", **options),
+                                     "total = 1, see /orders/7101")
+                    self.assertEqual(sanitize_url(url, **options), url if include_sensitive
+                                     else url.replace("page=1", "page=%5BREDACTED%5D"))
+                    for echo in (padded, session):
+                        if echo in credential:
+                            self.assertEqual(sanitize_text(f"got {echo}!", **options), f"got {REDACTED}!")
+
+    def test_a_short_cookie_is_redacted_when_its_name_identifies_a_credential(self):
+        for include_sensitive in (False, True):
+            with self.subTest(include_sensitive=include_sensitive):
+                self.assertEqual(sanitize_text("sid ab12 is open", include_sensitive=include_sensitive,
+                                               credential_values=["lang=en; sid=ab12"]), f"sid {REDACTED} is open")
+
     def test_digest_of_a_url_echo_is_taken_with_the_url_decoded(self):
         # A URL inside a text body can encode a credential in a way no listed form spells.
         partly = quote(self.ENCODED)  # '/' left as is
@@ -499,6 +575,26 @@ def offline_auditor(include_sensitive_evidence: bool, visitor_token: str = ADMIN
         identities_config={"owner": {"id": "1001", "token": OWNER_TOKEN, "parameters": {"user_id": "1001"}},
                            "visitor": {"id": "1002", "token": visitor_token, "parameters": {"user_id": "1002"}},
                            "anonymous": {"id": None, "parameters": {}}})
+
+
+class ConfiguredCredentialTests(unittest.TestCase):
+    """Which values of a configuration a scan treats as its credentials."""
+
+    def test_a_browser_cookie_header_adds_its_sessions_and_not_its_settings(self):
+        header = ("lang=en; theme=dark; cookie_consent=1; sidebar=open; gate=ab; token=xyz789; "
+                  "PHPSESSID=SYNTHETICsession; quoted=\"SYNTHETIC-quoted\"")
+        spec = {"openapi": "3.0.3", "info": {"title": "t", "version": "1"}, "paths": {},
+                "components": {"securitySchemes": {"gate": {"type": "apiKey", "in": "cookie", "name": "gate"}}}}
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "spec.json"
+            path.write_text(json.dumps(spec), encoding="utf-8")
+            auditor = APISentinelAuditor(str(path), "http://127.0.0.1:8080", identities_config={
+                "owner": {"id": "1", "headers": {"Cookie": header}, "parameters": {"lang": "en", "theme": "dark"}},
+                "visitor": {"id": "2", "token": "Bearer SYNTHETIC-visitor"}, "anonymous": {}})
+        # "gate" is declared by the specification, so its value counts however short it is.
+        self.assertEqual(auditor.config_secret_values(), {
+            header, "ab", "xyz789", "SYNTHETICsession", "SYNTHETIC-quoted",
+            "Bearer SYNTHETIC-visitor", "SYNTHETIC-visitor"})
 
 
 class EvidenceDigestTests(unittest.TestCase):
