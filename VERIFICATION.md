@@ -3,6 +3,56 @@
 Detailed historical release verification records are archived in
 [release verification history](docs/history/release-verification-history.md).
 
+## v2.8.2 security maintenance release acceptance - 2026-12-11
+
+Status: **release candidate on `maint/2.8.x`; not tagged, not published and not
+approved for release.** The tentative release date in the heading above and in
+`CHANGELOG.md`, `2026-12-11`, has passed; the maintainer sets the actual one.
+
+This candidate is based on `v2.8.1` (`1709c279800292e90ac26a6de967260c940fa21a`).
+It backports three `3.0.0` security fixes and changes nothing else in the
+product:
+
+- non-401 credential rejections no longer conclude `SECURE`;
+- reports and the digests they record leave out the scanner's own credentials
+  in the echo forms that the report privacy section of
+  [docs/advanced.md](docs/advanced.md#报告隐私与---include-sensitive-evidence)
+  lists, with or without `--include-sensitive-evidence`, within the limits
+  listed there ([#125](https://github.com/ysc070528/granttrace/issues/125)).
+  Reports remain sensitive;
+- default reports redact e-mail addresses, JWTs, `Bearer` and `Basic` values,
+  `password=` style assignments and URLs that touch Chinese or other non-ASCII
+  text.
+
+The results below are for `1ed503d46a7d7a97de0a721fd9ce913d0c5c6a43`,
+recorded on 2026-12-22. The commit that adds this record changes only this
+file. See [CHANGELOG.md](CHANGELOG.md) and the
+[2.8.x security maintenance policy](SECURITY.md#28x-security-maintenance).
+
+Status legend:
+
+- **Verified**: done, with the result shown.
+- **Pending**: not done yet; the row says who does it.
+
+| Check | Status | Result |
+|---|---|---|
+| Affected published versions | Verified | Tags `v2.8.0` and `v2.8.1` and the wheels from PyPI, recorded on 2026-12-09. Non-401 credential rejections: 10 of 23 invariants hold; 8 of 12 credential-rejection signals conclude `SECURE`. Issue #125: configured credentials are written 48 times by default and 244 times with `--include-sensitive-evidence`, plus 56 digests of credential-echoing responses in each mode. On the tagged sources of `v2.7.1`, `v2.8.0` and `v2.8.1`, each: 7 of 7 probe values that touch Chinese text stay in a default report, an HTTP Basic password stays as written by 5 of 5 URL encoders (Python, PHP, JavaScript, Java and .NET), and so does what the cookie of an Express session decodes to. `1ed503d` keeps none of them |
+| Full regression suite, local | Verified | Fresh clone of `1ed503d` on Linux x86_64, CPython 3.9.25, 3.12.3 and 3.14.6, matching the `test.yml` matrix of this line. On each: `pytest` 2,086 passed (25,630 subtests on 3.12 and 3.14; the pytest available for 3.9 does not count subtests); 0 failed; 0 skipped. The test files ran in four parallel processes, each file once |
+| Test coverage | Verified | Local `coverage.py` 7.18.0 over `pytest` on 3.12.3 (`branch = true`; required minimum 80%): combined statement+branch **92.35%**; statements **93.87%** (11,889 of 12,665); branches only **89.24%** (5,558 of 6,228). Remote ([run 51114740799](https://github.com/ysc070528/granttrace/actions/runs/51114740799)): **92.21%** on Python 3.9, **92.35%** on 3.12 and 3.14 |
+| Static analysis and dependency audit | Verified | `ruff check .` (ruff 0.17.8): 0 issues. `mypy` (2.5.0): 0 issues in 37 source files. `pip-audit --strict` (2.10.1): 0 known vulnerabilities (`pyyaml` 6.0.5) |
+| Acceptance scripts | Verified | On 3.12.3, all 8 runs exited 0: `verify_pr42_adversarial.py`; `verify_pr43_integration.py`; `verify_authorization_coverage.py` (authoritative and `--generic-http`); `verify_business_scenarios.py`; `verify_examples.py`; `verify_ci_gate.py`; `verify_install.py` |
+| Regression tests first | Verified | Each fix's tests were committed before the fix and fail without it. Credential rejections (`d11f86d`): 2 tests and 227 subtests. Credential forms (`e5504e4`): 9 tests and 2 subtests. Digests (`1b66421`): 3 tests and 2 subtests. Tokens of other schemes, lower-case percent-encoding and JSON escapes (`aece026`): 5 of the 28 tests in `tests/test_sensitive_evidence_credentials.py`. 9 tests are new since `19a5320`; against its package (with `sanitize_evidence` as the new `sanitize_record`), 8 of them fail, and so do the two end-to-end tests that gained an encoding. The ninth is a control that must pass on both |
+| End-to-end probes of the first two fixes | Verified | Recorded on 2026-12-09 for the product and test sources of `786e6af`. Non-401 credential rejections: 23 of 23 invariants hold. Issue #125: 0 credentials and 0 credential-dependent digests in 11 outputs, in both modes; business evidence kept with the option; the same verdicts in both modes; 9 of 9 invariants hold. Tokens of other authentication schemes echoed without the scheme word (ApiKey, DPoP, MAC), lower-case percent-encoding and JSON escapes: 156 of 156 unit and 11 of 11 end-to-end invariants hold. These probes cover the forms they list, not every transformation a server can apply |
+| End-to-end probes on `1ed503d` | Verified | A Node.js 22 server echoes HTTP Basic credentials and an Express session cookie as Node code writes them: `encodeURIComponent`, `encodeURI`, `URLSearchParams`, `querystring.escape`, a nested `next=` parameter, decoded cookies, `JSON.stringify` and `util.inspect`. `1ed503d` writes none of them to the HTML, JSON and SARIF reports or the console, in both modes; `19a5320` writes both passwords to the HTML and JSON reports. A second server echoes nothing; 46 scans of it use 23 ways to write tokens, cookies, API keys, names and passwords, in both modes. The verdicts are the same in all of them, and the same as with `v2.8.1`. The evidence is that of a plain bearer token except in 9 scans, where the configured name or password is an ordinary word of the responses (`en`, `test`, `user`, `owner`) |
+| Wheel, `sdist` and release checks | Verified | Built from a clean copy with `python -m build` (1.6.1); `twine check --strict` (7.0.0) passed for both. The name, version (`2.8.2` in `pyproject.toml` and `core/__init__.py`) and metadata checks of the release workflow, replayed on these files, passed |
+| Documentation and workflows | Verified | 43 Markdown files; 211 relative links and anchors, and 58 links to files on `main`; 0 broken. All GitHub Actions pinned to 40-character commit SHAs |
+| Remote CI, CodeQL and Windows portable runs on `1ed503d` (`on: push`) | Verified; must pass again on the final commit | GrantTrace CI [run 51114740799](https://github.com/ysc070528/granttrace/actions/runs/51114740799) passed all 6 jobs (`Ruff`, `Mypy`, `Runtime dependency audit`, `test (3.9)`, `test (3.12)`, `test (3.14)`). On CPython 3.9.25, 3.12.16 and 3.14.11 each: `unittest` 2,086 tests OK and `pytest` 2,086 passed. CodeQL [run 51114740971](https://github.com/ysc070528/granttrace/actions/runs/51114740971) and Windows x64 portable [run 51114741004](https://github.com/ysc070528/granttrace/actions/runs/51114741004) also passed (`source_commit: 1ed503d46a7d7a97de0a721fd9ce913d0c5c6a43`, `source_tree_dirty: false`, `version: 2.8.2`). Before tagging, all three workflows must pass on the final commit, and its artifacts are the ones to accept and publish |
+| CodeQL alerts on `maint/2.8.x` | Pending | Maintainer. The two alerts of this line were reviewed and dismissed on 2026-12-11: [#19](https://github.com/ysc070528/granttrace/security/code-scanning/19) (`core/evidence.py`, `py/weak-sensitive-data-hashing`, false positive: the digests are taken after the known credential forms have been replaced) and [#18](https://github.com/ysc070528/granttrace/security/code-scanning/18) (a helper in `tests/test_sensitive_evidence_credentials.py` that hashes synthetic values, used in tests). `0` open alerts on `maint/2.8.x` are confirmed before tagging |
+| Windows x64 portable ZIP on a clean Windows host | Pending | Maintainer, on the final commit: download `GrantTrace-v2.8.2-Windows-x64.zip` from that commit's `GrantTrace Windows portable` run, not from an earlier one, and verify its SHA-256 against `SHA256SUMS.txt` and `windows-portable-build.json` (`source_commit` equal to the final commit). Extract it into clean paths, run `Start-Demo.bat`, open the HTML report offline, run the CLI and `diff` checks with an isolated `PATH`, and clean up, per [docs/release-checklist.md](docs/release-checklist.md). Record the result outside the repository with the commit, run ID and ZIP SHA-256, and archive it here after release in a documentation-only change |
+| Release date in `CHANGELOG.md` and this record | Pending | Maintainer. The `2.8.x` security maintenance end date stays `2027-06-30` ([SECURITY.md](SECURITY.md#28x-security-maintenance)) |
+| Known non-blocking limitations | Recorded | (1) **Availability**: in a default report, the e-mail pattern takes quadratic time on a value without a break, as in every `2.8.x` release: an estimated 10 to 20 minutes for 1 MiB of percent-encoded text. No credential is disclosed; `3.0.0` has a linear pattern, and the maintenance policy does not cover it. (2) **Plan and role matrix**: `--dry-run` lists at most 100 operations, followed by `[ITEM_LIMIT]`, and the role matrix of a report stops after about 1,000 values. The results of a scan are complete. Fixed in `3.0.0` only. (3) **Credential redaction and report handling**: redaction covers the echo forms and limits in [docs/advanced.md](docs/advanced.md#报告隐私与---include-sensitive-evidence); reports are written with default process permissions and remain sensitive data; Windows portable binaries are not code-signed. (4) **Cross-platform tests**: full macOS and Windows `pytest` portability stays in `3.x`; on `2.8.x`, `test.yml` runs on Linux with Python 3.9, 3.12 and 3.14, and Windows is covered by the portable build and the check on a Windows host. (5) **Test path**: `tests/test_onboarding_cli.py` expects a working directory whose path does not contain `granttrace` (tests only; no product impact) |
+| Tag, GitHub Release, PyPI and post-release checks | Pending | Not tagged and not published. `v2.8.2` is released before `v3.0.0` and is marked `latest` on GitHub Releases until `v3.0.0` takes over. Requires green `GrantTrace CI`, `CodeQL` (`0` open alerts on `maint/2.8.x`) and `GrantTrace Windows portable` runs on the final commit, an accepted check of that commit's ZIP on a physical Windows x64 machine, verified GitHub `pypi` environment protection rules, and separate maintainer release authorization. If the release event does not publish to PyPI, `release.yml` is started by hand from `main`, which accepts `v2.8.2` once `fix/credential-redaction-3.0.0` is merged |
+
 ## v2.8.1 pre-release acceptance - 2026-12-02
 
 Status: **release candidate prepared on `release/v2.8.1`** (see [CHANGELOG.md](CHANGELOG.md) for the full 2.8.1 scope).
