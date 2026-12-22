@@ -59,6 +59,22 @@ class ParameterSerializationTests(unittest.TestCase):
                 kind = "object" if isinstance(value, dict) else "array"
                 self.assertEqual(serialize_path_parameter(metadata("path", kind, style=style, explode=explode), value), expected)
 
+    def test_path_values_without_any_content_are_rejected_in_every_style(self):
+        # They used to become "", "." or "..": a request for the collection or a parent resource.
+        for style in ("simple", "label", "matrix"):
+            for explode in (False, True):
+                for value in ([""], ["", ""], {"": ""}):
+                    with self.subTest(style=style, explode=explode, value=value):
+                        kind = "object" if isinstance(value, dict) else "array"
+                        with self.assertRaisesRegex(ParameterSerializationError, "Empty path parameter"):
+                            serialize_path_parameter(metadata("path", kind, style=style, explode=explode), value)
+        with self.assertRaisesRegex(ParameterSerializationError, "Empty path parameter"):
+            serialize_path_parameter({"name": "ids", "in": "path", "type": "array", "items": {"type": "string"}},
+                                     [""], swagger2=True)
+        self.assertEqual(serialize_path_parameter(metadata("path"), ["a", ""]), "a,")
+        self.assertEqual(serialize_path_parameter(metadata("path"), [0, False]), "0,false")
+        self.assertEqual(serialize_query_parameter(metadata(), [""]), [("ids", "")])
+
     def test_query_objects_and_delimited_styles(self):
         value = {"R": 100, "G": False}
         self.assertEqual(serialize_query_parameter(metadata(kind="object"), value), [("R", "100"), ("G", "false")])

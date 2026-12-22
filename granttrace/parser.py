@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Set, Tuple, Union
 from urllib.parse import unquote, urlsplit
 
+from granttrace.models import unique_json_loads
 from granttrace.remote_refs import (
     RemoteRefConfig,
     RemoteRefDisabledError,
@@ -35,7 +36,7 @@ from granttrace.remote_refs import (
     sanitize_ref_url,
     split_remote_ref,
 )
-from granttrace.yaml_safety import safe_load_yaml
+from granttrace.yaml_safety import YAMLDuplicateKeyError, safe_load_yaml
 
 
 class OpenAPIParser:
@@ -99,8 +100,10 @@ class OpenAPIParser:
                         data = safe_load_yaml(handle)
                     except yaml.YAMLError as exc:
                         raise ValueError("Invalid YAML specification") from exc
+                    except YAMLDuplicateKeyError as exc:
+                        raise ValueError(f"Invalid YAML specification '{file_path}': {exc}") from exc
                 else:
-                    data = json.load(handle)
+                    data = unique_json_loads(handle.read())
         except json.JSONDecodeError as exc:
             raise ValueError(f"Invalid JSON specification '{file_path}': {exc}") from exc
         except RecursionError as exc:
@@ -117,7 +120,10 @@ class OpenAPIParser:
             return f"OpenAPI {self.raw_spec['openapi']}"
         if "swagger" in self.raw_spec:
             return f"Swagger {self.raw_spec['swagger']}"
-        return "Unknown Specification"
+        # Read as a specification without operations, the wrong file would pass as a scan with no findings.
+        raise ValueError(
+            f"'{self._spec_file}' is not an OpenAPI document: it has no 'openapi' or 'swagger' version field"
+        )
 
     @staticmethod
     def _decode_pointer_part(value: str) -> str:
@@ -614,6 +620,26 @@ class OpenAPIParser:
 
         return resolved
 
+    @staticmethod
+    def _referenced_object(
+        kind: str, ref_uri: object, value: Any, context: Union[Path, str], remote_depth: int
+    ) -> Dict[str, Any]:
+        """Return the object a ``$ref`` resolved to.
+
+        Another type, or the marker of a reference cycle, is an error: read as an
+        empty definition, it would drop the operations or parameters it stands for.
+        """
+        if not isinstance(value, dict):
+            problem = f"resolved to non-object: {type(value).__name__}"
+        elif "$ref" in value:
+            problem = "could not be fully resolved"
+        else:
+            return value
+        message = f"{kind} $ref '{ref_uri}' {problem}"
+        if isinstance(context, str) or remote_depth > 0:
+            raise RemoteRefResolutionError(message)
+        raise ValueError(message)
+
     def _resolve_parameter(
         self,
         parameter: Any,
@@ -635,20 +661,9 @@ class OpenAPIParser:
             resolved, param_context, current_remote_depth = self._resolve_ref_chain(
                 ref_uri, param_context, 20, remote_depth=current_remote_depth
             )
-            if not isinstance(resolved, dict):
-                if isinstance(param_context, str) or current_remote_depth > 0:
-                    raise RemoteRefResolutionError(
-                        f"Parameter $ref '{ref_uri}' resolved to non-object: {type(resolved).__name__}"
-                    )
-                raise ValueError(f"Parameter $ref '{ref_uri}' resolved to non-object: {type(resolved).__name__}")
-            if "$ref" in resolved and set(resolved) == {"$ref"}:
-                if isinstance(param_context, str) or current_remote_depth > 0:
-                    raise RemoteRefResolutionError(
-                        f"Parameter $ref '{ref_uri}' could not be fully resolved"
-                    )
-                raise ValueError(f"Parameter $ref '{ref_uri}' could not be fully resolved")
+            referenced = self._referenced_object("Parameter", ref_uri, resolved, param_context, current_remote_depth)
             siblings = self._reference_siblings(current, schema=False)
-            current = dict(resolved)
+            current = dict(referenced)
             current.update(siblings)
 
         schema = current.get("schema")
@@ -714,20 +729,9 @@ class OpenAPIParser:
             resolved, request_context, current_remote_depth = self._resolve_ref_chain(
                 body_ref, request_context, 20, remote_depth=current_remote_depth
             )
-            if not isinstance(resolved, dict):
-                if isinstance(request_context, str) or current_remote_depth > 0:
-                    raise RemoteRefResolutionError(
-                        f"requestBody $ref '{body_ref}' resolved to non-object: {type(resolved).__name__}"
-                    )
-                raise ValueError(f"requestBody $ref '{body_ref}' resolved to non-object: {type(resolved).__name__}")
-            if "$ref" in resolved and set(resolved) == {"$ref"}:
-                if isinstance(request_context, str) or current_remote_depth > 0:
-                    raise RemoteRefResolutionError(
-                        f"requestBody $ref '{body_ref}' could not be fully resolved"
-                    )
-                raise ValueError(f"requestBody $ref '{body_ref}' could not be fully resolved")
+            referenced = self._referenced_object("requestBody", body_ref, resolved, request_context, current_remote_depth)
             siblings = self._reference_siblings(request_body, schema=False)
-            request_body = dict(resolved)
+            request_body = dict(referenced)
             request_body.update(siblings)
 
         if isinstance(request_body, dict):
@@ -802,13 +806,15 @@ class OpenAPIParser:
             path_error: Optional[str] = None
             if "$ref" in path_item:
                 try:
-                    resolved, path_context, _ = self._resolve_ref_chain(
+                    resolved, path_context, remote_depth = self._resolve_ref_chain(
                         path_item["$ref"], self._spec_file, 20
                     )
-                    if isinstance(resolved, dict):
-                        siblings = self._reference_siblings(path_item, schema=False)
-                        path_item = dict(resolved)
-                        path_item.update(siblings)
+                    referenced = self._referenced_object(
+                        f"Path item '{path_url}'", path_item["$ref"], resolved, path_context, remote_depth
+                    )
+                    siblings = self._reference_siblings(path_item, schema=False)
+                    path_item = dict(referenced)
+                    path_item.update(siblings)
                 except RemoteRefOfflineBlockedError as exc:
                     path_error = sanitize_error_message(str(exc))
                 except (RemoteRefDisabledError, RemoteRefNotAllowedHostError, RemoteRefSecurityError):

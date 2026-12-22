@@ -166,6 +166,22 @@ credential-rejection handling below.
   NetBox 4.7.6 snapshot, 304 of 307 GET operations move from `UNKNOWN` to `READ`
   and none of the `WRITE` operations moves. Existing `read_authorizations`
   entries for them keep working.
+- **Ambiguous and unusable input is an error.** Some inputs were accepted while
+  a part of them was ignored, so a scan could look complete and test less than
+  the files describe. These now stop with exit code 2 before any request:
+  - a repeated key in the configuration, in the specification or in a local
+    document it references (JSON and YAML). Only the last value counted: a path
+    written twice lost the operations of its first entry, and a second
+    `members` list replaced the first one. The message gives the line and
+    column. In a remote document, the reference stays unresolved and its
+    operations are `INCONCLUSIVE`;
+  - a specification file without an `openapi` or `swagger` field, which was
+    read as a specification without operations;
+  - a path item whose `$ref` is circular or does not lead to an object, which
+    was left out of the plan and the report;
+  - a token or header value with characters outside ISO-8859-1. An HTTP header
+    cannot carry them, so every request ended in `ERROR`
+    (`UnicodeEncodeError`).
 - **The 2.x flags still work.** `--init-config`, `--validate-config` and
   `--dry-run` behave as before; new scripts should use the commands. See
   [Upgrading from 2.x to 3.0](docs/advanced.md#upgrading-from-2x-to-30).
@@ -228,6 +244,15 @@ credential-rejection handling below.
 
 ### Fixed
 
+- A path parameter whose configured array or object holds only empty strings is
+  refused, as an empty string already was. It was serialized to an empty path
+  segment, so the check of one resource could request the collection.
+- A configuration file may start with a UTF-8 byte order mark, as Windows
+  PowerShell 5.1 and some editors write it; the specification loader already
+  accepted one.
+- `plan` and `scan` warn when the specification declares no operation.
+- A configuration nested too deeply for the JSON parser stops `plan` and `scan`
+  with an error message instead of a traceback.
 - A response that contains a long text without a break, such as percent-encoded
   text or a run of `/`, no longer stalls the scan. Redacting it took quadratic
   time, an estimated ten minutes to an hour for 1 MiB (the default response

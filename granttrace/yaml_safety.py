@@ -1,4 +1,4 @@
-"""Bounded YAML loading for OpenAPI documents from untrusted sources.
+"""Bounded, unambiguous YAML loading for OpenAPI documents from untrusted sources.
 
 YAML anchors and aliases let one parsed node stand for many references.
 PyYAML expands merge keys (``<<``) while constructing Python objects, and the
@@ -12,6 +12,10 @@ aliases may add at most ``max(MAX_ALIAS_EXPANSION_NODES,
 MAX_ALIAS_EXPANSION_RATIO * own_nodes)`` nodes beyond the document's own
 nodes, so later processing stays proportional to the input. Recursive aliases
 are rejected. Documents without aliases are never limited, however large.
+
+A mapping that repeats a key is rejected too. YAML requires unique keys, but
+PyYAML keeps the last value silently: a path written twice would lose the
+operations of its first entry without a trace in the plan or the report.
 """
 
 from __future__ import annotations
@@ -28,6 +32,10 @@ MAX_ALIAS_EXPANSION_RATIO = 10
 
 class YAMLAliasExpansionError(ValueError):
     """YAML aliases expand beyond the supported bound or refer to themselves."""
+
+
+class YAMLDuplicateKeyError(ValueError):
+    """A YAML mapping repeats a key."""
 
 
 def _children(node: Any) -> List[Any]:
@@ -83,8 +91,35 @@ def check_alias_expansion(
         )
 
 
+def check_unique_keys(root: Any) -> None:
+    """Reject a composed YAML node graph in which a mapping repeats a key.
+
+    Merge keys (``<<``) do not count: a mapping may use several, and its own
+    keys override merged ones by design.
+    """
+    visited: Set[int] = set()
+    pending: List[Any] = [root]
+    while pending:
+        node = pending.pop()
+        if id(node) in visited:
+            continue
+        visited.add(id(node))
+        if node.id == "mapping":
+            keys: Set[Tuple[str, str]] = set()
+            for key, _ in node.value:
+                if key.id != "scalar" or key.tag == "tag:yaml.org,2002:merge":
+                    continue
+                if (key.tag, key.value) in keys:
+                    raise YAMLDuplicateKeyError(
+                        f"Mapping repeats a key: line {key.start_mark.line + 1} "
+                        f"column {key.start_mark.column + 1}"
+                    )
+                keys.add((key.tag, key.value))
+        pending.extend(_children(node))
+
+
 def safe_load_yaml(stream: Union[str, bytes, IO[str]]) -> Any:
-    """``yaml.safe_load`` with the alias expansion check before construction."""
+    """``yaml.safe_load`` with the alias expansion and unique key checks before construction."""
     import yaml
 
     loader = yaml.SafeLoader(stream)
@@ -93,6 +128,7 @@ def safe_load_yaml(stream: Union[str, bytes, IO[str]]) -> Any:
         if node is None:
             return None
         check_alias_expansion(node)
+        check_unique_keys(node)
         return loader.construct_document(node)
     finally:
         loader.dispose()

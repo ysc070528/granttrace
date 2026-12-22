@@ -342,7 +342,7 @@ granttrace plan --spec openapi.json --config config.json --export-json plan.json
 - 公开接口需显式 `security: []`，或在 bola 策略中设置 expected_public: true；这不能覆盖规范已声明的鉴权要求。403 正文含业务数据、历史日志中的拒绝词、匿名公开投影之外的私有增量，均不被误当作安全。
 - RFC 9457（RFC 7807）Problem Details 形式的 401/403（`application/problem+json`，connexion 默认如此，ASP.NET Core、Spring 可配置为如此）视为干净拒绝的条件：只含 `type`、`title`、`status`、`detail` 和追踪 ID；`status` 为 401 或 403；`type` 为 `about:blank` 或 HTTP RFC 状态码链接；`title`、`detail` 为拒绝语句。出现其他扩展成员、自定义 type URI 或说明性文字时仍按可疑处理；带 `instance` 的拒绝（如 Spring 默认附带请求路径）也按可疑处理，因为检查不知道请求路径，无法区分它指向本次请求的资源还是其他用户的资源。
 - 默认不把任意 *_id 视为资源归属证据。仅在确认业务含义后配置 `{"bola": {"GET /records/{id}": {"resource_id_paths": ["data.id"]}}}`；支持 items[].id，已知请求回显/metadata/trace 路径始终排除。
-- OpenAPI 3.1 schema $ref siblings 分别按来源解析、按约束交集处理；3.0/Swagger 结构性 siblings 明确拒绝，请改写为 allOf。缺失引用不再静默转成空 schema。
+- OpenAPI 3.1 schema $ref siblings 分别按来源解析、按约束交集处理；3.0/Swagger 结构性 siblings 明确拒绝，请改写为 allOf。缺失引用不再静默转成空 schema；自 3.0 起，路径项的 `$ref` 形成循环或没有指向对象时同样报错，不再被直接略过。
 - readOnly 特权字段仍属于攻击候选，但普通基线不包含 readOnly。生成器递归验证样本，无法合成的复杂 schema 显式失败，不以非法样本证明安全。
 - 默认省略非 JSON、损坏/截断的正文，仅保留摘要；URL 查询值、错误文本、camelCase 密钥、已知凭据也会清理。任意业务自由文本无法保证完全脱敏，报告仍是敏感资料。
 - 本工具不是数据库事务：强制终止进程、并发业务修改、迟到异步任务、通知/邮件/审计日志，以及读回未暴露的状态无法通用撤销。必须使用专用、可丢弃且隔离的测试资源。
@@ -359,6 +359,8 @@ granttrace plan --spec openapi.json --config config.json --export-json plan.json
 | `import core.auditor`、`import api_sentinel` | `import granttrace`（`granttrace.GrantTraceAuditor`、`granttrace.ConfigValidator`、`granttrace.main`）；模块位于 `granttrace.*` |
 | `python mock_server/server.py` | `python -m granttrace.mock_server`，规范与配置位于 `examples/mock-server/` |
 | 凭据直接写在配置中 | 仍然支持；也可在 `identities` 下用 `${NAME}` 从环境变量读取 |
+| 配置或规范中键重复时只有最后一个取值生效，其余被忽略 | 报错并给出行列号，不发送任何请求 |
+| 没有 `openapi` 或 `swagger` 字段的规范文件按“没有接口”处理 | 报错，不发送任何请求 |
 | Python 3.9 | Python 3.10 及以上 |
 
 除扫描必须提供 `--target` 外，2.x 参数写法继续可用。完整列表见 [CHANGELOG](../CHANGELOG.md)。

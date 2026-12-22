@@ -90,6 +90,25 @@ class ConfigValidatorTests(unittest.TestCase):
         self.assertFalse(result.is_valid)
         self.assertTrue(any("line breaks" in e.message for e in result.errors))
 
+    def test_credentials_that_a_header_cannot_carry_are_rejected(self):
+        # A scan with one reported every operation as ERROR (UnicodeEncodeError) and exited with 0.
+        for value in ("Bearer \u4ee4\u724c", "Bearer \uff21\uff22\uff23", "Bearer \u201cabc\u201d", "Bearer a\u2026"):
+            for location, identity in (("token", {"token": value}), ("headers.X-Api-Key", {"headers": {"X-Api-Key": value}})):
+                for path, extra in ((f"identities.owner.{location}", {"owner": identity}),
+                                    (f"identities.roles.admin.{location}", {"roles": {"admin": identity}})):
+                    with self.subTest(value=value, path=path):
+                        result = ConfigValidator.validate({"identities": {
+                            "owner": {"token": "Bearer 1"}, "visitor": {"token": "Bearer 2"}, "anonymous": {}, **extra}})
+                        self.assertFalse(result.is_valid)
+                        [issue] = [error for error in result.errors if error.path == path]
+                        self.assertIn("an HTTP header cannot carry", issue.message)
+                        self.assertNotIn(value.split(" ")[1], repr([vars(error) for error in result.errors]))
+
+    def test_latin_1_credentials_stay_valid(self):
+        result = ConfigValidator.validate({"identities": {
+            "owner": {"token": "Bearer caf\u00e9"}, "visitor": {"token": "Bearer 2"}, "anonymous": {}}})
+        self.assertTrue(result.is_valid, result.errors)
+
     def test_anonymous_with_credentials_rejected(self):
         config = {
             "identities": {

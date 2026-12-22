@@ -77,7 +77,7 @@ from urllib.parse import unquote, unquote_plus, urlsplit
 
 from granttrace import __version__
 from granttrace.evidence import is_credential_parameter, sanitize_operation_key
-from granttrace.models import parse_operation_key
+from granttrace.models import parse_operation_key, unique_json_loads
 from granttrace.scan_safety import AUTHORIZATION_SOURCES, read_authorization_key, read_decision
 
 COMPARISON_SCHEMA_VERSION = 1
@@ -559,17 +559,7 @@ def _strict_json(text: str) -> Any:
             raise ValueError("JSON number exceeds the finite range")
         return number
 
-    def unique_object(pairs: List[Tuple[str, Any]]) -> Dict[str, Any]:
-        result: Dict[str, Any] = {}
-        for name, value in pairs:
-            if name in result:
-                # Parsers disagree on which duplicate wins; a report must not read differently elsewhere.
-                raise ValueError("duplicate object key")
-            result[name] = value
-        return result
-
-    return json.loads(text, parse_constant=reject_constant, parse_float=finite_float,
-                      object_pairs_hook=unique_object)
+    return unique_json_loads(text, parse_constant=reject_constant, parse_float=finite_float)
 
 
 def load_report(path: str) -> Dict[str, Any]:

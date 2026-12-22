@@ -4,9 +4,13 @@ from __future__ import annotations
 
 import json
 import math
+import re
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Any, Dict, Optional, Tuple
+from typing import Any, Dict, List, Optional, Set, Tuple
+
+# A JSON string, with the colon that follows it when it is an object key, or a brace.
+_JSON_KEY_OR_BRACE = re.compile(r'("[^"\\]*(?:\\.[^"\\]*)*")(\s*:)?|[{}]')
 
 
 def strict_json_loads(text: str) -> Any:
@@ -21,6 +25,48 @@ def strict_json_loads(text: str) -> Any:
         return number
 
     return json.loads(text, parse_constant=reject_constant, parse_float=finite_float)
+
+
+class _RepeatedKey(ValueError):
+    pass
+
+
+def _unique_object(pairs: List[Tuple[str, Any]]) -> Dict[str, Any]:
+    result: Dict[str, Any] = {}
+    for name, value in pairs:
+        if name in result:
+            raise _RepeatedKey
+        result[name] = value
+    return result
+
+
+def _repeated_key_position(text: str) -> int:
+    """Where the first repeated key of a JSON document starts."""
+    objects: List[Set[str]] = []
+    for token in _JSON_KEY_OR_BRACE.finditer(text):
+        if token.group() == "{":
+            objects.append(set())
+        elif token.group() == "}":
+            objects.pop()
+        elif token.group(2) is not None:
+            name = json.loads(token.group(1))
+            if name in objects[-1]:
+                return token.start()
+            objects[-1].add(name)
+    return 0
+
+
+def unique_json_loads(text: str, **options: Any) -> Any:
+    """``json.loads`` that refuses an object with a repeated key.
+
+    Parsers disagree on which of the values counts, and ``json`` silently keeps
+    the last one, so the document would not mean what its reader sees. The
+    ``JSONDecodeError`` gives the position of the key, not its name.
+    """
+    try:
+        return json.loads(text, object_pairs_hook=_unique_object, **options)
+    except _RepeatedKey:
+        raise json.JSONDecodeError("Object repeats a key", text, _repeated_key_position(text)) from None
 
 
 def json_values_equal(left, right) -> bool:
