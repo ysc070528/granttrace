@@ -16,7 +16,7 @@ import threading
 from decimal import Decimal, InvalidOperation
 from http.cookies import CookieError, SimpleCookie
 from functools import lru_cache
-from typing import Any, Iterable
+from typing import Any, Callable, Iterable
 from urllib.parse import quote, quote_plus, unquote, unquote_plus, urlencode, urlsplit, urlunsplit
 
 from core.models import parse_operation_key
@@ -48,16 +48,21 @@ URL_KEYS = {"url", "uri", "target", "endpoint_url", "request_url", "response_url
 FIELD_PATH_KEYS = {"private_data_paths", "owner_private_data_paths", "matched_private_data_paths"}
 _FIELD_PATH = re.compile(r"(?:[A-Za-z_][A-Za-z0-9_]*|\[\d+\])(?:\.[A-Za-z_][A-Za-z0-9_]*|\[\d+\])*")
 
-_URL_PATTERN = re.compile(
-    r"(?i)\b(?:https?|wss?)://[^\s<>\"']+|(?<!\w)/[^\s<>\"']*\?[^\s<>\"']*"
-)
+# In the patterns below, a word starts after anything but an ASCII letter, digit or "_". To \b and \w a
+# Chinese character is a word character as well, and Chinese is written without a space before "Bearer"
+# or an address.
+# A URL ends at white space, a quote or an angle bracket; only a run with a "/" can hold one. Its start is
+# looked for once per run: tried again at every "/" of a Chinese text, a pattern takes quadratic time.
+_URL_RUN = re.compile(r"(?<![^\s<>\"'])[^\s<>\"'/]*/[^\s<>\"']*")
+_ABSOLUTE_URL = re.compile(r"(?i)(?<![A-Za-z0-9_])(?:https?|wss?)://(?=.)")
+_URL_PATH = re.compile(r"(?<![A-Za-z0-9_])/")
 _SENSITIVE_ASSIGNMENT = re.compile(
-    r"""(?ix)(?<![\w])['"]?
+    r"""(?ix)(?<![A-Za-z0-9_])['"]?
     (password|passwd|secret|access[_ -]?token|refresh[_ -]?token|token|
      api[_ -]?key|private[_ -]?key|authorization|cookie|full[_ -]?name|
      first[_ -]?name|last[_ -]?name|phone(?:[_ -]?number)?|mobile|salary|
      ssn|email|address|national[_ -]?id|id[_ -]?number)
-    ['"]?\s*[:=]\s*
+    ['"]?\s*[:=\uff1a\uff1d]\s*  # also the full-width forms
     (?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^;\r\n&}\]]+)
     """
 )
@@ -69,13 +74,13 @@ _NUMERIC_SECRET = re.compile(r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?")
 _PRIVATE_KEY_BLOCK = re.compile(
     r"-----BEGIN (?:[A-Z ]+ )?PRIVATE KEY-----.*?(?:-----END (?:[A-Z ]+ )?PRIVATE KEY-----|$)", re.DOTALL,
 )
-_AUTH_SCHEME_VALUE = re.compile(r"(?i)\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]+")
+_AUTH_SCHEME_VALUE = re.compile(r"(?i)(?<![A-Za-z0-9_])(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]+")
 # A credential of an Authorization header: an auth-scheme token, then its value (RFC 9110 section 11.4).
 _AUTH_SCHEME_CREDENTIAL = re.compile(r"[!#$%&'*+\-.^_`|~0-9A-Za-z]+[ \t]+(\S.*)", re.DOTALL)
 # Percent-encoding hex digits are case-insensitive (RFC 3986 section 2.1).
 _PERCENT_ESCAPE = re.compile(r"%[0-9A-F]{2}")
-_JWT = re.compile(r"\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b")
-_EMAIL = re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")
+_JWT = re.compile(r"(?a)\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b")
+_EMAIL = re.compile(r"(?a)\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")
 _CN_MOBILE = re.compile(r"(?<!\d)(?:\+?86[- ]?)?1[3-9]\d{9}(?!\d)")
 _US_SSN = re.compile(r"(?<!\d)\d{3}-\d{2}-\d{4}(?!\d)")
 
@@ -173,6 +178,17 @@ def _base64_forms(value: str) -> tuple[str, ...]:
     standard = base64.b64encode(raw).decode("ascii")
     urlsafe = base64.urlsafe_b64encode(raw).decode("ascii")
     return standard, standard.rstrip("="), urlsafe, urlsafe.rstrip("=")
+
+
+def _replace_urls(text: str, replace: Callable[[str], str]) -> str:
+    """``text`` with every absolute URL, and every path that has a query, replaced."""
+    def in_run(match: re.Match[str]) -> str:
+        run = match.group()
+        starts = [found.start() for found in (_ABSOLUTE_URL.search(run), _URL_PATH.search(run, 0, max(run.rfind("?"), 0)))
+                  if found]
+        return run[:min(starts)] + replace(run[min(starts):]) if starts else run
+
+    return _URL_RUN.sub(in_run, text)
 
 
 def _as_values(values: Iterable[str]) -> tuple[str, ...]:
@@ -341,7 +357,7 @@ class _Sanitizer:
         """Opt-in: the text as it was, without the configured credentials."""
         if not self.secrets:
             return text
-        text = _URL_PATTERN.sub(lambda match: self._credential_free_url(match.group()), text)
+        text = _replace_urls(text, self._credential_free_url)
         return self._replace_known_secrets(text)
 
     def url(self, url: str) -> str:
@@ -396,7 +412,7 @@ class _Sanitizer:
                 if isinstance(parsed, (dict, list)):
                     safe = self.payload(parsed, depth + 1, business_payload)
                     return self._limit_text(json.dumps(safe, ensure_ascii=False, sort_keys=True))
-            text = _URL_PATTERN.sub(lambda match: self.url(match.group()), text)
+            text = _replace_urls(text, self.url)
             text = self._scrub_inline(text)
         else:
             text = self._credential_free_text(text)
@@ -812,7 +828,8 @@ def safe_diagnostic_value(value: Any, depth: int = 0, secret_values: Iterable[st
     if isinstance(value, str):
         sanitized = sanitize_text(value, secret_values=secret_values)
         if any(w in sanitized.lower() for w in ("bearer ", "basic ", "token ", "key ", "cookie:", "session:")):
-            sanitized = re.sub(r"(?i)\b(Bearer|Basic|Token|Key|Session|Cookie:?)\s+[^\s,;]+", r"\1 [REDACTED]", sanitized)
+            sanitized = re.sub(r"(?i)(?<![A-Za-z0-9_])(Bearer|Basic|Token|Key|Session|Cookie:?)\s+[^\s,;]+",
+                               r"\1 [REDACTED]", sanitized)
         # Scrub assignments like api_key=xyz or secret=xyz
         sanitized = _SENSITIVE_ASSIGNMENT.sub(lambda m: m.group(1) + "=" + REDACTED, sanitized)
         # Also clean raw JWT

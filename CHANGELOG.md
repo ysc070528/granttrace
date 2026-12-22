@@ -2,7 +2,7 @@
 
 ## 2.8.2 - 2026-12-11
 
-Security maintenance release for the `2.8.x` line. It backports two security
+Security maintenance release for the `2.8.x` line. It backports three security
 fixes developed for `3.0.0` and changes nothing else; see the
 [2.8.x security maintenance policy](SECURITY.md#28x-security-maintenance).
 
@@ -101,6 +101,17 @@ fixes developed for `3.0.0` and changes nothing else; see the
     clear text with the option, and as base64 or decoded HTTP Basic echoes
     without it; in both modes they can hold digests of responses that echoed
     them. Delete such reports or rotate those credentials.
+- **Default reports redact values that touch Chinese or other non-ASCII text.**
+  An e-mail address, a JWT, a `Bearer` or `Basic` value, a `password=` style
+  assignment or a URL directly next to such a character, as in
+  `我的邮箱是alice@example.com` or `默认password=...`, was kept: the patterns
+  counted the character as part of the word. They now end a word at every
+  non-ASCII character, and an assignment may use a full-width `：` or `＝`.
+  Known credentials do not depend on these patterns, and the redaction of
+  ASCII text is unchanged. URLs are now looked for in linear time, because a
+  Chinese text with many `/` would otherwise have become slow to redact.
+  - **Affected versions:** `2.7.1`, `2.8.0` and `2.8.1` were measured: their
+    default reports of such APIs can contain these values.
 
 ## 2.8.1 - 2026-12-02
 

@@ -260,7 +260,7 @@ HTML 的确认漏洞卡片提供 **cURL 复现模板**（默认英文界面显�
 
 ## 报告隐私与 --include-sensitive-evidence
 
-HTML 和 JSON 报告默认只保留最小化、已脱敏的证据：非 JSON 响应正文替换为摘要，URL 查询值替换为 `[REDACTED]`，敏感字段名和常见模式（邮箱、手机号、JWT、`password=` 赋值）脱敏，已知的秘密值全部删除。
+HTML 和 JSON 报告默认只保留最小化、已脱敏的证据：非 JSON 响应正文替换为摘要，URL 查询值替换为 `[REDACTED]`，敏感字段名和常见模式（邮箱、手机号、JWT、`Bearer` 与 `Basic` 取值、`password=` 赋值，紧挨中文等非 ASCII 文字时同样适用）脱敏，已知的秘密值全部删除。
 
 `--include-sensitive-evidence`（默认关闭）为调查保留这些证据：完整响应正文（包括非 JSON 正文）、看起来敏感的字段、个人数据和 URL 查询值。
 
