@@ -5,7 +5,7 @@
 [![Python](https://img.shields.io/badge/python-3.9%2B-blue)](https://pypi.org/project/granttrace/)
 [![License](https://img.shields.io/badge/license-Apache--2.0-green)](https://github.com/ysc070528/granttrace/blob/main/LICENSE)
 
-**English** | [简体中文](https://github.com/ysc070528/granttrace/blob/main/README.zh-CN.md)
+**English** | [简体中文](https://github.com/ysc070528/granttrace/blob/v2.8.2/README.zh-CN.md)
 
 **Evidence-driven, read-only authorization testing for OpenAPI APIs.**
 
@@ -16,7 +16,7 @@ when the responses prove them and plans every request offline first. Against
 your API it sends GET and eligible HEAD requests, plus query-style POSTs only
 where you declare them read-only; it never sends PATCH, PUT or DELETE.
 
-<img src="https://raw.githubusercontent.com/ysc070528/granttrace/main/docs/assets/report-preview.png" alt="GrantTrace HTML report: summary, coverage and per-endpoint results" width="900">
+<img src="https://raw.githubusercontent.com/ysc070528/granttrace/v2.8.2/docs/assets/report-preview.png" alt="GrantTrace HTML report: summary, coverage and per-endpoint results" width="900">
 
 ```bash
 python -m pip install granttrace
@@ -26,7 +26,7 @@ granttrace demo     # a disposable local API; no configuration or credentials ne
 The demo starts a throwaway API on `127.0.0.1` with fictional data, finds the
 BOLA and the mass assignment flaw planted in it, restores its data, stops, and
 writes an HTML and a JSON report. These are the demo's own test flaws, not
-results from a real API. A [sample report](https://github.com/ysc070528/granttrace/blob/main/examples/sample_report.html)
+results from a real API. A [sample report](https://github.com/ysc070528/granttrace/blob/v2.8.2/examples/sample_report.html)
 from the demo is in the repository; GitHub shows its HTML source, so download
 the raw file and open it in a browser.
 
@@ -67,9 +67,10 @@ the raw file and open it in a browser.
   `--dry-run` shows what would be requested while sending nothing.
 - **Reports people can act on.** Each result explains what was compared; each
   confirmed finding comes with remediation, retest steps, a cURL template and
-  minimized evidence. The credentials GrantTrace sends are redacted in the echo
-  forms, and within the limits, that the documentation's report privacy section
-  lists; `--include-sensitive-evidence` keeps only other sensitive evidence. JSON
+  minimized evidence. The credentials GrantTrace sends are redacted, in the
+  forms and within the limits listed under
+  [report privacy](https://github.com/ysc070528/granttrace/blob/v2.8.2/docs/advanced.md#报告隐私与---include-sensitive-evidence)
+  (Chinese); `--include-sensitive-evidence` keeps other sensitive evidence. JSON
   serves automation and SARIF serves code scanning.
 - **Honest coverage.** Reports show attempted and conclusive coverage
   separately. No confirmed findings does not mean an API is secure.
@@ -105,11 +106,11 @@ other than declared read-only queries; DELETE tests; writes against external API
   from the [latest release](https://github.com/ysc070528/granttrace/releases/latest),
   unzip the whole archive and double-click `Start-Demo.bat`. The program is not
   code-signed yet, so SmartScreen may warn about it; check the download against
-  the release's `SHA256SUMS.txt`. See [Windows portable](https://github.com/ysc070528/granttrace/blob/main/docs/windows-portable.md) (Chinese).
+  the release's `SHA256SUMS.txt`. See [Windows portable](https://github.com/ysc070528/granttrace/blob/v2.8.2/docs/windows-portable.md) (Chinese).
 
-This README describes the `main` branch; the
-[changelog](https://github.com/ysc070528/granttrace/blob/main/CHANGELOG.md) lists
-what each release contains.
+This README describes 2.8.2; the
+[changelog](https://github.com/ysc070528/granttrace/blob/v2.8.2/CHANGELOG.md) lists
+what each release contains. The `main` branch holds 3.0.
 
 ## Audit your own API
 
@@ -140,7 +141,7 @@ granttrace --spec openapi.yaml --config config.local.json \
 A specification cannot say who owns a resource or who may read it: that comes
 from you. Shared resources and administrator access can be legitimate; declare
 them in the configuration rather than treating them as findings. The
-[configuration guide](https://github.com/ysc070528/granttrace/blob/main/docs/configuration.md) (Chinese)
+[configuration guide](https://github.com/ysc070528/granttrace/blob/v2.8.2/docs/configuration.md) (Chinese)
 covers identities, API keys and cookies, policies and the evidence each check
 needs.
 
@@ -151,14 +152,14 @@ needs.
   defaults to English (`--report-lang zh-CN` renders Simplified Chinese).
 - **JSON** (`--export-json`): every result with its evidence, for automation.
 - **SARIF 2.1.0** (`--export-sarif`): confirmed findings only, for GitHub code
-  scanning. See [SARIF export](docs/advanced.md#sarif-导出) (Chinese).
+  scanning. See [SARIF export](https://github.com/ysc070528/granttrace/blob/v2.8.2/docs/advanced.md#sarif-导出) (Chinese).
 - **Comparison** (`granttrace diff BASELINE.json CURRENT.json`): compares two
   JSON reports offline and lists confirmed findings as new, persisting, resolved
   or not comparable. A skipped or inconclusive result never counts as fixed.
   Findings are only compared when both scans provably used the same target,
   test accounts and configuration (set `GRANTTRACE_COMPARISON_KEY` for both
   scans), or when you state that explicitly. See
-  [comparing scans](docs/advanced.md#对比两次扫描granttrace-diff) (Chinese).
+  [comparing scans](https://github.com/ysc070528/granttrace/blob/v2.8.2/docs/advanced.md#对比两次扫描granttrace-diff) (Chinese).
 - **Security gate for CI** (`granttrace diff ... --fail-on-new
   --fail-on-coverage-decrease`): stops a pipeline on new confirmed findings, a
   decrease in conclusive coverage or, optionally, findings that cannot be
@@ -167,9 +168,9 @@ needs.
   not pass unless `--gate-allow-assumptions` is explicitly supplied (which
   labels the decision as unverified). `--github-actions` adds annotations and a
   step summary. See the
-  [CI security gate](https://github.com/ysc070528/granttrace/blob/main/docs/ci-gate.md).
+  [CI security gate](https://github.com/ysc070528/granttrace/blob/v2.8.2/docs/ci-gate.md).
 
-<img src="https://raw.githubusercontent.com/ysc070528/granttrace/main/docs/assets/report-finding.png" alt="A confirmed BOLA finding with remediation, retest steps, a cURL template and redacted evidence" width="700">
+<img src="https://raw.githubusercontent.com/ysc070528/granttrace/v2.8.2/docs/assets/report-finding.png" alt="A confirmed BOLA finding with remediation, retest steps, a cURL template and redacted evidence" width="700">
 
 HTML reports are generated in English by default; pass `--report-lang zh-CN` for
 Simplified Chinese interface labels and remediation guidance.
@@ -190,26 +191,26 @@ passed. Report vulnerabilities in GrantTrace itself privately, as described in
 
 ## Documentation
 
-- [Configuration guide](https://github.com/ysc070528/granttrace/blob/main/docs/configuration.md) (Chinese)
-- [Read-only request policy](https://github.com/ysc070528/granttrace/blob/main/docs/read-only-request-policy.md)
-- [Command line, outputs and SARIF](https://github.com/ysc070528/granttrace/blob/main/docs/advanced.md) (Chinese)
-- [Security regression gate in CI](https://github.com/ysc070528/granttrace/blob/main/docs/ci-gate.md)
-- [Parameter serialization](https://github.com/ysc070528/granttrace/blob/main/docs/parameter-serialization.md) (Chinese)
-- [Property-level checks (BOPLA)](https://github.com/ysc070528/granttrace/blob/main/docs/bopla-readonly.md) (Chinese)
-- [Remote `$ref` resolution](https://github.com/ysc070528/granttrace/blob/main/docs/remote-references.md)
-- [Authorization evidence hardening](https://github.com/ysc070528/granttrace/blob/main/docs/authorization-audit-hardening.md) (v2.5.2 audit record)
-- [Business scenario acceptance](https://github.com/ysc070528/granttrace/blob/main/docs/business-scenarios.md) (Chinese)
-- [Case study: VAmPI](https://github.com/ysc070528/granttrace/blob/main/docs/case-studies/vampi.md): what a scan of a deliberately vulnerable API found and missed
-- [Case study: crAPI](https://github.com/ysc070528/granttrace/blob/main/docs/case-studies/crapi.md): the same for OWASP's microservice API
-- [How GrantTrace compares](https://github.com/ysc070528/granttrace/blob/main/docs/comparison.md) with Autorize, AuthMatrix, ZAP and Akto
-- [Example reports and benchmark helpers](https://github.com/ysc070528/granttrace/blob/main/examples/README.md)
-- [Windows portable](https://github.com/ysc070528/granttrace/blob/main/docs/windows-portable.md) (Chinese)
-- [Verification records](https://github.com/ysc070528/granttrace/blob/main/VERIFICATION.md)
+- [Configuration guide](https://github.com/ysc070528/granttrace/blob/v2.8.2/docs/configuration.md) (Chinese)
+- [Read-only request policy](https://github.com/ysc070528/granttrace/blob/v2.8.2/docs/read-only-request-policy.md)
+- [Command line, outputs and SARIF](https://github.com/ysc070528/granttrace/blob/v2.8.2/docs/advanced.md) (Chinese)
+- [Security regression gate in CI](https://github.com/ysc070528/granttrace/blob/v2.8.2/docs/ci-gate.md)
+- [Parameter serialization](https://github.com/ysc070528/granttrace/blob/v2.8.2/docs/parameter-serialization.md) (Chinese)
+- [Property-level checks (BOPLA)](https://github.com/ysc070528/granttrace/blob/v2.8.2/docs/bopla-readonly.md) (Chinese)
+- [Remote `$ref` resolution](https://github.com/ysc070528/granttrace/blob/v2.8.2/docs/remote-references.md)
+- [Authorization evidence hardening](https://github.com/ysc070528/granttrace/blob/v2.8.2/docs/authorization-audit-hardening.md) (v2.5.2 audit record)
+- [Business scenario acceptance](https://github.com/ysc070528/granttrace/blob/v2.8.2/docs/business-scenarios.md) (Chinese)
+- [Case study: VAmPI](https://github.com/ysc070528/granttrace/blob/v2.8.2/docs/case-studies/vampi.md): what a scan of a deliberately vulnerable API found and missed
+- [Case study: crAPI](https://github.com/ysc070528/granttrace/blob/v2.8.2/docs/case-studies/crapi.md): the same for OWASP's microservice API
+- [How GrantTrace compares](https://github.com/ysc070528/granttrace/blob/v2.8.2/docs/comparison.md) with Autorize, AuthMatrix, ZAP and Akto
+- [Example reports and benchmark helpers](https://github.com/ysc070528/granttrace/blob/v2.8.2/examples/README.md)
+- [Windows portable](https://github.com/ysc070528/granttrace/blob/v2.8.2/docs/windows-portable.md) (Chinese)
+- [Verification records](https://github.com/ysc070528/granttrace/blob/v2.8.2/VERIFICATION.md)
 
 ## Development
 
 ```bash
-git clone https://github.com/ysc070528/granttrace.git
+git clone --branch v2.8.2 https://github.com/ysc070528/granttrace.git
 cd granttrace
 python -m pip install -e ".[dev]" "setuptools>=77" wheel
 python -m pytest
