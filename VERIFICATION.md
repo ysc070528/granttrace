@@ -3,11 +3,11 @@
 Detailed historical release verification records are archived in
 [release verification history](docs/history/release-verification-history.md).
 
-## v2.8.2 security maintenance release acceptance - 2026-12-11
+## v2.8.2 security maintenance release acceptance - 2026-12-23
 
 Status: **release candidate on `maint/2.8.x`; not tagged, not published and not
-approved for release.** The tentative release date in the heading above and in
-`CHANGELOG.md`, `2026-12-11`, has passed; the maintainer sets the actual one.
+approved for release.** The maintainer set the release date in the heading
+above and in `CHANGELOG.md`.
 
 This candidate is based on `v2.8.1` (`1709c279800292e90ac26a6de967260c940fa21a`).
 It backports three `3.0.0` security fixes and changes nothing else in the
@@ -25,8 +25,8 @@ product:
   text.
 
 The results below are for `1ed503d46a7d7a97de0a721fd9ce913d0c5c6a43`,
-recorded on 2026-12-22. The commit that adds this record changes only this
-file. See [CHANGELOG.md](CHANGELOG.md) and the
+recorded on 2026-12-22. The commits after it change only this file and the
+release date in `CHANGELOG.md`. See [CHANGELOG.md](CHANGELOG.md) and the
 [2.8.x security maintenance policy](SECURITY.md#28x-security-maintenance).
 
 Status legend:
@@ -49,7 +49,7 @@ Status legend:
 | Remote CI, CodeQL and Windows portable runs on `1ed503d` (`on: push`) | Verified; must pass again on the final commit | GrantTrace CI [run 51114740799](https://github.com/ysc070528/granttrace/actions/runs/51114740799) passed all 6 jobs (`Ruff`, `Mypy`, `Runtime dependency audit`, `test (3.9)`, `test (3.12)`, `test (3.14)`). On CPython 3.9.25, 3.12.16 and 3.14.11 each: `unittest` 2,086 tests OK and `pytest` 2,086 passed. CodeQL [run 51114740971](https://github.com/ysc070528/granttrace/actions/runs/51114740971) and Windows x64 portable [run 51114741004](https://github.com/ysc070528/granttrace/actions/runs/51114741004) also passed (`source_commit: 1ed503d46a7d7a97de0a721fd9ce913d0c5c6a43`, `source_tree_dirty: false`, `version: 2.8.2`). Before tagging, all three workflows must pass on the final commit, and its artifacts are the ones to accept and publish |
 | CodeQL alerts on `maint/2.8.x` | Pending | Maintainer. The two alerts of this line were reviewed and dismissed on 2026-12-11: [#19](https://github.com/ysc070528/granttrace/security/code-scanning/19) (`core/evidence.py`, `py/weak-sensitive-data-hashing`, false positive: the digests are taken after the known credential forms have been replaced) and [#18](https://github.com/ysc070528/granttrace/security/code-scanning/18) (a helper in `tests/test_sensitive_evidence_credentials.py` that hashes synthetic values, used in tests). `0` open alerts on `maint/2.8.x` are confirmed before tagging |
 | Windows x64 portable ZIP on a clean Windows host | Pending | Maintainer, on the final commit: download `GrantTrace-v2.8.2-Windows-x64.zip` from that commit's `GrantTrace Windows portable` run, not from an earlier one, and verify its SHA-256 against `SHA256SUMS.txt` and `windows-portable-build.json` (`source_commit` equal to the final commit). Extract it into clean paths, run `Start-Demo.bat`, open the HTML report offline, run the CLI and `diff` checks with an isolated `PATH`, and clean up, per [docs/release-checklist.md](docs/release-checklist.md). Record the result outside the repository with the commit, run ID and ZIP SHA-256, and archive it here after release in a documentation-only change |
-| Release date in `CHANGELOG.md` and this record | Pending | Maintainer. The `2.8.x` security maintenance end date stays `2027-06-30` ([SECURITY.md](SECURITY.md#28x-security-maintenance)) |
+| Release date in `CHANGELOG.md` and this record | Verified | `2026-12-23` (UTC), set by the maintainer; to be changed if the release is published on another day. The `2.8.x` security maintenance end date stays `2027-06-30` ([SECURITY.md](SECURITY.md#28x-security-maintenance)) |
 | Known non-blocking limitations | Recorded | (1) **Availability**: in a default report, the e-mail pattern takes quadratic time on a value without a break, as in every `2.8.x` release: an estimated 10 to 20 minutes for 1 MiB of percent-encoded text. No credential is disclosed; `3.0.0` has a linear pattern, and the maintenance policy does not cover it. (2) **Plan and role matrix**: `--dry-run` lists at most 100 operations, followed by `[ITEM_LIMIT]`, and the role matrix of a report stops after about 1,000 values. The results of a scan are complete. Fixed in `3.0.0` only. (3) **Credential redaction and report handling**: redaction covers the echo forms and limits in [docs/advanced.md](docs/advanced.md#报告隐私与---include-sensitive-evidence); reports are written with default process permissions and remain sensitive data; Windows portable binaries are not code-signed. (4) **Cross-platform tests**: full macOS and Windows `pytest` portability stays in `3.x`; on `2.8.x`, `test.yml` runs on Linux with Python 3.9, 3.12 and 3.14, and Windows is covered by the portable build and the check on a Windows host. (5) **Test path**: `tests/test_onboarding_cli.py` expects a working directory whose path does not contain `granttrace` (tests only; no product impact) |
 | Tag, GitHub Release, PyPI and post-release checks | Pending | Not tagged and not published. `v2.8.2` is released before `v3.0.0` and is marked `latest` on GitHub Releases until `v3.0.0` takes over. Requires green `GrantTrace CI`, `CodeQL` (`0` open alerts on `maint/2.8.x`) and `GrantTrace Windows portable` runs on the final commit, an accepted check of that commit's ZIP on a physical Windows x64 machine, verified GitHub `pypi` environment protection rules, and separate maintainer release authorization. If the release event does not publish to PyPI, `release.yml` is started by hand from `main`, which accepts `v2.8.2` once `fix/credential-redaction-3.0.0` is merged |
 
