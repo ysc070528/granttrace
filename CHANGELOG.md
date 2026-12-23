@@ -1,6 +1,6 @@
 # Changelog
 
-## 3.0.0 - TBD
+## 3.0.0 - 2026-12-23
 
 GrantTrace now has one command per step (`init`, `validate`, `plan`, `scan`,
 `diff`, `demo`), a scan needs an explicit target, credentials can come from
@@ -13,139 +13,23 @@ credential-rejection handling below.
 
 ### Security
 
-- **Non-401 credential-rejection signals no longer conclude `SECURE`.**
-  Previously (affecting `2.8.0` and `2.8.1`), only HTTP `401` or a denial
-  identical to Anonymous's was treated as an unaccepted credential. When a
-  target API rejected an expired, revoked or invalid Visitor or role
-  credential with an HTTP `200` JSON envelope carrying business code `401`
-  (for example `{"code": 401, "message": "token expired"}`) or an HTTP `403`
-  carrying an authentication-failure message (such as `"Token expired"` or
-  `"invalid token"`) that differed from Anonymous's denial, BFLA, RBAC,
-  Visitor BOPLA, non-object BOLA and object-level BOLA with a valid
-  own-resource baseline could report `SECURE`, allowing an expired role token
-  to make a previously confirmed RBAC finding appear `RESOLVED` in
-  `granttrace diff --fail-on-new --fail-on-coverage-decrease`.
-  Authentication-failure patterns and authorization-denial patterns are now
-  separated: explicit credential rejections (HTTP `401`, JSON denial envelope
-  business/status code `401`, and authentication-failure messages such as
-  token missing/invalid/expired/revoked, invalid/expired credentials,
-  authentication required/failed, and unauthenticated/not authenticated) are
-  always reported as `INCONCLUSIVE` (`reason_category: missing_baseline`,
-  `decision_evidence.subject_denied_with_401: true`) regardless of any
-  own-resource baseline. The legacy flag name `subject_denied_with_401` is
-  retained for backward compatibility (and evidence-redaction allowlist
-  stability) and means "the credential was rejected", not exclusively HTTP
-  `401`. Genuine authorization denials (`403 Forbidden`, `200 {"code": 403}`,
-  `insufficient permissions`, `access denied`,
-  `not authorized to access this resource`) continue to conclude `SECURE`
-  (note that bare `"Not authorized"` remains `INCONCLUSIVE`, as in prior
-  versions).
-  - **Affected historical versions:** `2.8.0`–`2.8.1`.
-  - **Compatibility impact:**
-    - Scans against APIs returning non-401 credential-rejection envelopes or
-      authentication-failure `403` bodies now report `INCONCLUSIVE` instead of
-      `SECURE` for affected checks; when comparing against earlier baseline
-      reports with `granttrace diff`, conclusive coverage may decrease until
-      valid credentials are supplied.
-    - When `Anonymous` receives one of the newly recognized
-      authentication-failure phrases (such as `"Unauthenticated"` or
-      `"Token has been revoked"`), some `BROKEN_AUTH` and `BOLA` checks (where
-      a valid Visitor receives a distinct authorization denial) move from
-      `INCONCLUSIVE` (or `LOW_SUSPICION`) to `SECURE` (`SECURE_ENFORCED` for
-      object BOLA).
-    - On `2xx` business responses, if an envelope-level field (`status`,
-      `message`, `reason`, `detail`, `description`, `msg`, or `error` at top
-      level or under a wrapper such as `data`/`result`) has an exact full-value
-      match to a newly added phrase (such as `"unauthenticated"`,
-      `"expired credentials"`, or `"token revoked"`), GrantTrace classifies it
-      as a denial rather than valid business data, which can downgrade a real
-      unauthorized exposure from `CONFIRMED` to `INCONCLUSIVE` (a known
-      pre-existing envelope-matching limitation widened by the new vocabulary,
-      tracked for `3.0.1`; it never reports `SECURE`).
-  - **Remaining limits:** If an API rejects an expired or invalid credential
-    with a response treated as an authorization denial (such as empty `403`,
-    `403 {}`, `Forbidden`, `Unauthorized`, `Access denied`, or `未授权`) that
-    differs from Anonymous's denial or occurs with a valid own-resource
-    baseline, it can still be treated as an authorization denial and may
-    conclude `SECURE`. Unrecognized `403` messages outside the denial
-    vocabulary remain `INCONCLUSIVE`.
-- **The scanner's own credentials are redacted from reports and their digests in
-  the listed echo forms, with or without `--include-sensitive-evidence`
-  ([#125](https://github.com/ysc070528/granttrace/issues/125)).**
-  Previously, with `--include-sensitive-evidence`, the HTML and JSON reports
-  kept the credentials GrantTrace was configured to send wherever they
-  appeared: echoed by the server in response bodies (raw, URL- or
-  form-encoded, JSON-escaped, base64, nested, as a JSON number or in a
-  non-JSON body) and in evidence URLs such as `evidence.target_url` and
-  `findings[].target_url` when a credential-named parameter (for example
-  `api_token`) was sent in the query. Without the option, base64-encoded
-  echoes of a credential and the decoded `user:password` (and password) of an
-  HTTP Basic credential were also kept. In both modes, the SHA-256 recorded
-  with each response (`sha256`) and the digest that replaced an omitted body
-  were taken over the raw response, so a report kept an unsalted digest of
-  every response that echoed a credential; for a short or predictable
-  response, such as one that echoes an HTTP Basic password, that digest lets a
-  low-entropy credential be confirmed offline. Tokens (any scheme),
-  authentication headers (credential-like names, `apiKey` header schemes,
-  `auth_header_names`, every role header), session cookies, credential-named
-  parameter and body values and `${NAME}` values are now redacted in both
-  modes in all of these forms, at the evidence boundary and once more by the
-  report writer, and both digests are taken after they are replaced. A token
-  of a scheme other than Bearer, Basic and Token is also matched without its
-  scheme word, and a JSON response whose `\uXXXX` or `\/` escapes spell a
-  credential is digested in its redacted, canonical JSON form. Percent-encoded
-  echoes are recognised whichever characters the server's encoder escapes:
-  JavaScript, Java, PHP, .NET, Go and Python differ in `!*'()~` and `/`, so a
-  password such as `Spring@2026!` was kept in the form that
-  `encodeURIComponent` gives it. A cookie that is sent percent-encoded, such as
-  the `s%3A...` session of Express, is also recognised where the server echoes
-  what it decodes to; default reports kept that in clear text. The option still
-  keeps response bodies, personal data, sensitive-looking fields and ordinary
-  query values.
-  SARIF output and cURL templates were already free of credentials. The
-  option's `--help` and
-  [docs/advanced.md](docs/advanced.md#report-privacy-and---include-sensitive-evidence)
-  now say what it keeps and how to store such reports.
-  - **Affected historical versions:** `2.7.1`, `2.8.0` and `2.8.1` were
-    measured (published PyPI wheels and tagged sources), for the clear-text
-    forms and for the digests, and from their tagged sources for the
-    percent-encoded echoes and the decoded cookie; earlier releases with the
-    option are expected to behave the same and were not tested.
-  - **Compatibility impact:** reports written with the option show `[REDACTED]`
-    where a configured credential was echoed, and `api_token=%5BREDACTED%5D`
-    style values in evidence URLs. The `sha256` of a response that echoed a
-    configured credential, and the digest of such an omitted body, is now the
-    digest of the redacted text: it no longer matches the bytes received or
-    earlier reports; for a JSON response whose escapes spelled a credential it
-    is the digest of the redacted JSON re-serialized with sorted keys. A
-    response without credentials keeps the digest of the bytes received.
-    Verdicts are unchanged. The sanitizer functions in `granttrace.evidence`
-    accept a `credential_values` keyword (values redacted even with
-    `include_sensitive=True`), and `redact_credentials()`,
-    `evidence_body_sha256()` and `sanitize_record()` are new.
-  - **Remaining limits:** base64 forms, the parts of an HTTP Basic credential
-    and what a percent-encoded cookie decodes to are matched from 8 characters
-    on, and so are a token's value after a scheme word other than Bearer, Basic
-    and Token and the value of one cookie of a `Cookie` header (from 4 when its
-    name identifies a credential); `\uXXXX` and `\/` escapes are decoded only
-    where a body is parsed as JSON; a credential the server hashes, encrypts,
-    truncates or embeds in a larger encoded block is not recognised; a
-    configured value whose name does not identify a credential (such as
-    `tenant` or `signature`) is business data and is kept with the option.
-    Reports are written with the process's default file permissions. Reports
-    written by earlier releases can contain these credentials: in clear text
-    with the option, and as base64, percent-encoded or decoded echoes without
-    it; in both modes they can hold digests of responses that echoed them.
-    Delete such reports or rotate those credentials.
-- **Default reports redact values that touch Chinese or other non-ASCII text.**
-  An e-mail address, a JWT, a `Bearer` or `Basic` value, a `password=` style
-  assignment or a URL directly next to such a character, as in
-  `我的邮箱是alice@example.com` or `默认password=...`, was kept: the patterns
-  counted the character as part of the word. They now end a word at every
-  non-ASCII character, and an assignment may use a full-width `：` or `＝`.
-  Known credentials do not depend on these patterns. `2.7.1`, `2.8.0` and
-  `2.8.1` were measured and are affected: their default reports of such APIs
-  can contain these values.
+3.0.0 contains the three security fixes of [2.8.2](#282---2026-12-23). The entry
+of that release names the affected versions, the compatibility notes and the
+remaining limits. After upgrading, delete the reports that releases before 2.8.2
+wrote, or rotate the credentials they were run with.
+
+- **A rejected credential no longer counts as `SECURE`.** When an API rejected an
+  expired, revoked or invalid credential with HTTP `403` or a `200` envelope
+  instead of `401`, BFLA, RBAC, BOLA and Visitor BOPLA checks could report
+  `SECURE`. They are now `INCONCLUSIVE`.
+- **Reports no longer contain the credentials GrantTrace was configured to send**
+  ([#125](https://github.com/ysc070528/granttrace/issues/125)), in the echo forms
+  listed under
+  [report privacy](docs/advanced.md#report-privacy-and---include-sensitive-evidence),
+  with or without `--include-sensitive-evidence`.
+- **Default reports redact values that touch Chinese or other non-ASCII text**:
+  e-mail addresses, JWTs, `Bearer` and `Basic` values, `password=` style
+  assignments and URLs.
 
 ### Upgrade notes
 
@@ -261,32 +145,96 @@ credential-rejection handling below.
 - A configuration nested too deeply for the JSON parser stops `plan` and `scan`
   with an error message instead of a traceback.
 - A response that contains a long text without a break, such as percent-encoded
-  text or a run of `/`, no longer stalls the scan. Redacting it took quadratic
-  time, an estimated ten minutes to an hour for 1 MiB (the default response
-  limit), and now takes about a second or less.
+  text or a run of `/`, no longer stalls the scan. Redacting 1 MiB of it took an
+  estimated ten minutes to an hour and now takes about a second.
 - The commands in the remote reference guide lacked the `--target` a scan needs.
 - The plan and the role matrix list every operation of a large specification.
-  Limits meant for the evidence of one result were applied to all operations
-  together: `plan` ended after 100 operations with `[ITEM_LIMIT]`, and the role
-  matrix of the HTML and JSON reports stopped after about 1,000 values, for
-  example after 24 operations with five roles. The results of a scan were
-  complete.
-- Test accounts called `owner` and `visitor` no longer cost a report part of
-  its evidence. A configured credential or personal value was also replaced in
-  the report's own field names, so that `evidence.owner` and `evidence.visitor`
-  both became `evidence.[REDACTED]` and one of the two was lost, and `us`
-  turned `status` into `stat[REDACTED]`. Values shorter than 8 characters no
-  longer change the field names, nor the names of the operations in the plan
-  and the role matrix.
-- Cookie settings no longer blank out the evidence. A `Cookie` header copied
-  from a browser often holds settings such as `lang=en; cookie_consent=1` next
-  to the session. Each of their values was redacted wherever it occurred, so
-  `open` was reported as `op[REDACTED]` and a count of `1` as `[REDACTED]`; an
-  API key that ends with `==` did the same to every `=`. The value of one
-  cookie is now matched on its own from 8 characters on, or from 4 when the
-  cookie's name identifies a credential (`session`, `token`, ...); a cookie
-  that the specification declares as a credential is matched whatever its
-  length.
+  `plan` ended after 100 operations with `[ITEM_LIMIT]`, and the role matrix of
+  the HTML and JSON reports stopped after about 1,000 values, for example after 24
+  operations with five roles. The results of a scan were complete.
+- A short configured value no longer damages the report. With a test account
+  called `owner`, the report's own field `evidence.owner` was renamed to
+  `evidence.[REDACTED]` and a part of the evidence was lost. Values shorter than 8
+  characters no longer change field names or the names of operations.
+- A `Cookie` header copied from a browser no longer blanks out the evidence.
+  Settings such as `lang=en` were redacted wherever they occurred, so `open`
+  became `op[REDACTED]`. The value of one cookie is now matched on its own from 8
+  characters on, or from 4 when its name identifies a credential (`session`,
+  `token`, ...); a cookie that the specification declares as a credential is
+  matched whatever its length.
+
+## 2.8.2 - 2026-12-23
+
+Security release for the `2.8.x` line. It backports three fixes developed for
+`3.0.0` and changes nothing else; see the
+[2.8.x security maintenance policy](SECURITY.md#28x-security-maintenance).
+
+After upgrading, delete the reports that earlier releases wrote, or rotate the
+credentials they were run with: those reports can contain them, with or without
+`--include-sensitive-evidence`.
+
+### Security
+
+- **A rejected credential no longer counts as `SECURE`.** An API can reject an
+  expired, revoked or invalid credential without HTTP `401`: with HTTP `403` and
+  a message such as `"Token expired"`, or with HTTP `200` and an envelope such
+  as `{"code": 401, "message": "token expired"}`. When such an answer differed
+  from Anonymous's denial, BFLA, RBAC, BOLA and Visitor BOPLA checks could
+  report `SECURE`, and an expired role token could make a confirmed RBAC finding
+  appear `RESOLVED` in `granttrace diff`. These checks are now `INCONCLUSIVE`
+  (`reason_category: missing_baseline`). Authorization denials, such as
+  `403 Forbidden`, `{"code": 403}` or `insufficient permissions`, still conclude
+  `SECURE`.
+  - **Affected versions:** `2.8.0` and `2.8.1`.
+  - **Compatibility:** conclusive coverage in `granttrace diff` may decrease
+    until valid credentials are supplied.
+    `decision_evidence.subject_denied_with_401` keeps its name and now means
+    "the credential was rejected". When Anonymous receives one of the newly
+    recognized messages, some `BROKEN_AUTH` and `BOLA` checks can move from
+    `INCONCLUSIVE` to `SECURE`. A `2xx` business response whose envelope field
+    is exactly one of these messages is treated as a denial, which can turn a
+    `CONFIRMED` exposure into `INCONCLUSIVE` (never `SECURE`).
+  - **Remaining limit:** a rejection that looks like an authorization denial (an
+    empty `403`, `Forbidden`, `Unauthorized`, `Access denied`) and differs from
+    Anonymous's denial can still conclude `SECURE`.
+- **Reports no longer contain the credentials GrantTrace was configured to send**
+  ([#125](https://github.com/ysc070528/granttrace/issues/125)), in the echo
+  forms listed under
+  [report privacy](docs/advanced.md#report-privacy-and---include-sensitive-evidence),
+  with or without `--include-sensitive-evidence`. Earlier releases kept
+  credentials that the server echoed:
+  - with the option, in clear text or encoded, in response bodies and evidence
+    URLs;
+  - without the option, as base64 or percent-encoded text, as the decoded
+    `user:password` of HTTP Basic, and as the decoded value of a percent-encoded
+    session cookie, as Express sends it;
+  - in both modes, in the SHA-256 recorded with a response. It was taken before
+    redaction, so a weak password in a short response could be confirmed
+    offline.
+
+  Tokens of any scheme, authentication headers, session cookies and
+  credential-named parameters and body values are now replaced first, and the
+  digests are taken afterwards. The option still keeps response bodies, personal
+  data, sensitive-looking fields and ordinary query values.
+  - **Affected versions:** `2.7.1`, `2.8.0` and `2.8.1` were measured. Earlier
+    releases are expected to behave the same; they were not tested and get no
+    fix.
+  - **Compatibility:** verdicts are unchanged. The `sha256` of a response that
+    echoed a credential is now that of the redacted text, so it no longer
+    matches the bytes received or earlier reports. A cookie setting such as
+    `lang=en` no longer replaces every `en` in a report, and values shorter than
+    8 characters no longer change the report's own field names.
+  - **Remaining limits:** a credential that the server hashes, encrypts,
+    truncates or embeds in a larger encoded block is not recognized. Base64
+    forms and the parts of an HTTP Basic credential are matched from 8
+    characters on. The documentation lists all limits.
+- **Default reports redact values that touch Chinese or other non-ASCII text**,
+  as in `我的邮箱是alice@example.com` or `默认password=...`. E-mail addresses,
+  JWTs, `Bearer` and `Basic` values, `password=` style assignments and URLs next
+  to such a character were kept, because the patterns counted it as part of the
+  word. An assignment may also use a full-width `：` or `＝`. The redaction of
+  ASCII text is unchanged.
+  - **Affected versions:** `2.7.1`, `2.8.0` and `2.8.1` were measured.
 
 ## 2.8.1 - 2026-12-02
 
@@ -1627,7 +1575,9 @@ mass-assignment route so the end-to-end flow can be verified safely on loopback.
 
 ## Release comparisons
 
-- [Unreleased](https://github.com/ysc070528/granttrace/compare/v2.8.1...HEAD)
+- [Unreleased](https://github.com/ysc070528/granttrace/compare/v3.0.0...HEAD)
+- [3.0.0](https://github.com/ysc070528/granttrace/compare/v2.8.2...v3.0.0)
+- [2.8.2](https://github.com/ysc070528/granttrace/compare/v2.8.1...v2.8.2)
 - [2.8.1](https://github.com/ysc070528/granttrace/compare/v2.8.0...v2.8.1)
 - [2.8.0](https://github.com/ysc070528/granttrace/compare/v2.7.1...v2.8.0)
 - [2.7.1](https://github.com/ysc070528/granttrace/compare/v2.7.0...v2.7.1)
