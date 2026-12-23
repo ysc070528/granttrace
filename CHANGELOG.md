@@ -1412,7 +1412,8 @@ mass-assignment route so the end-to-end flow can be verified safely on loopback.
 
 ## Release comparisons
 
-- [Unreleased](https://github.com/ysc070528/granttrace/compare/v2.8.1...HEAD)
+- [Unreleased](https://github.com/ysc070528/granttrace/compare/v2.8.2...HEAD)
+- [2.8.2](https://github.com/ysc070528/granttrace/compare/v2.8.1...v2.8.2)
 - [2.8.1](https://github.com/ysc070528/granttrace/compare/v2.8.0...v2.8.1)
 - [2.8.0](https://github.com/ysc070528/granttrace/compare/v2.7.1...v2.8.0)
 - [2.7.1](https://github.com/ysc070528/granttrace/compare/v2.7.0...v2.7.1)

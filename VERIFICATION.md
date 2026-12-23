@@ -26,9 +26,10 @@ Known limitations, fixed in `3.0.0` only:
 - Redacting a very long text without a break is slow in a default report: an estimated 10 to 20 minutes for 1 MiB of percent-encoded text.
 - `--dry-run` lists at most 100 operations, and the role matrix of a report stops after about 1,000 values. The results of a scan are complete.
 
-## v2.8.1 pre-release acceptance - 2026-12-02
+## v2.8.1 release and pre-release acceptance - 2026-12-03
 
-Status: **release candidate prepared on `release/v2.8.1`** (see [CHANGELOG.md](CHANGELOG.md) for the full 2.8.1 scope).
+Status: **published** ([GitHub Release `v2.8.1`](https://github.com/ysc070528/granttrace/releases/tag/v2.8.1) and [PyPI `granttrace 2.8.1`](https://pypi.org/project/granttrace/2.8.1/)).
+Release commit: `1709c279800292e90ac26a6de967260c940fa21a` on `main` (see [CHANGELOG.md](CHANGELOG.md) for the full 2.8.1 scope; published wheel and `sdist` match tag `v2.8.1` and the Windows x64 portable ZIP matches `SHA256SUMS.txt`). Pre-release acceptance recorded on 2026-12-02:
 
 | Check | Result |
 |---|---|
