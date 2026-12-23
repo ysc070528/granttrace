@@ -76,7 +76,8 @@ Mass Assignment 测试需要写入资源，GrantTrace 只在能独立核验资�
   SmartScreen 可能提示风险；请用同一 Release 的 `SHA256SUMS.txt` 核对下载文件。
   详见 [Windows 便携包说明](https://github.com/ysc070528/granttrace/blob/main/docs/windows-portable.zh-CN.md)。
 
-本文描述 `main` 分支；各版本包含的改动见 [CHANGELOG](https://github.com/ysc070528/granttrace/blob/main/CHANGELOG.md)。
+本文描述 3.0；使用 `2.8.x` 请看 [2.8.2 的 README](https://github.com/ysc070528/granttrace/blob/v2.8.2/README.zh-CN.md)。
+各版本包含的改动见 [CHANGELOG](https://github.com/ysc070528/granttrace/blob/main/CHANGELOG.md)。
 从 2.x 升级请看[升级对照表](https://github.com/ysc070528/granttrace/blob/main/docs/advanced.zh-CN.md#从-2x-升级到-30)。
 
 ## 审计自己的 API

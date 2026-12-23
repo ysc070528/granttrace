@@ -116,9 +116,10 @@ writes against external APIs.
   code-signed yet, so SmartScreen may warn about it; verify the archive against
   the release's `SHA256SUMS.txt`. See [Windows portable](https://github.com/ysc070528/granttrace/blob/main/docs/windows-portable.md).
 
-This README describes the `main` branch; the
-[changelog](https://github.com/ysc070528/granttrace/blob/main/CHANGELOG.md) lists
-what each release contains. Upgrading from 2.x? See
+This README describes 3.0; for the `2.8.x` releases, read the
+[README of 2.8.2](https://github.com/ysc070528/granttrace/blob/v2.8.2/README.md).
+The [changelog](https://github.com/ysc070528/granttrace/blob/main/CHANGELOG.md)
+lists what each release contains. Upgrading from 2.x? See
 [Upgrading from 2.x to 3.0](https://github.com/ysc070528/granttrace/blob/main/docs/advanced.md#upgrading-from-2x-to-30).
 
 ## Audit your own API
